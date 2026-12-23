@@ -43,7 +43,10 @@ class MainActivity : Activity() {
         return try { if(c.responseCode !in 200..299) throw Exception("HTTP "+c.responseCode); c.inputStream.bufferedReader().use { it.readText().take(16000) } } finally { c.disconnect() }
     }
     private fun researchCoin(qry:String):String {
-        val q=java.net.URLEncoder.encode(qry,"UTF-8")
+        val extracted = Regex("(?i)(?:монет[ауы]?|токен[а-я]*|coin|token|по|про|об|анализ[а-я]*|проверь|исследуй|расскажи)\\s+([A-Za-z0-9]{2,40})").find(qry)?.groupValues?.get(1)
+        val known = Regex("(?i)(bitcoin|ethereum|solana|dogecoin|binance coin|ripple|btc|eth|sol|xrp|doge|bnb|ada|avax|dot|link|ton|sui|near|trx|ltc|shib|pepe)").find(qry)?.value
+        val searchTerm = extracted ?: known ?: qry
+        val q=java.net.URLEncoder.encode(searchTerm,"UTF-8")
         val b=StringBuilder()
         scanStage("CoinGecko · поиск монеты")
         try {
