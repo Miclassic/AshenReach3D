@@ -145,7 +145,7 @@ class MainActivity : Activity() {
         val composeMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
         if (composeMatch != null) {
             val appName = composeMatch.groupValues[1].trim()
-            val messageText = composeMatch.groupValues[2].trim().trim('«', '»', '"', '\\'')
+            val messageText = composeMatch.groupValues[2].trim().removeSurrounding("«", "»").removeSurrounding("\"").removeSurrounding("'")
             if (appName.isNotBlank() && messageText.isNotBlank()) {
                 input.setText("")
                 addMessage("Ты", prompt)
@@ -160,7 +160,7 @@ class MainActivity : Activity() {
 
         // Handle simple app-launch commands locally; do not rely on the language model
         // to know Android package IDs.
-        val launchMatch = Regex("""(?iu)^\\s*(?:пожалуйста[,]?\\s*)?(?:открой|открыть|запусти|запустить)\\s+(?:мне\\s+)?(?:приложение\\s+)?(.+?)\\s*[.!?]*$""").find(prompt)
+        val launchMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s*[.!?]*$""").find(prompt)
         if (launchMatch != null) {
             val appName = launchMatch.groupValues[1].trim()
                 .removeSuffix(" на телефоне").removeSuffix(" на смартфоне").trim()
