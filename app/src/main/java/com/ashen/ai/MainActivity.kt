@@ -167,7 +167,7 @@ class MainActivity : Activity() {
                 val reply = parsed.optString("reply", "План готов.")
                 val actions = parsed.optJSONArray("actions") ?: JSONArray()
                 runOnUiThread { pending = actions; addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
-            } catch (e: Exception) { runOnUiThread { status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ GigaChat: ${e.message}") } }
+            } catch (e: Exception) { runOnUiThread { status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ Groq: ${e.message}") } }
         }
     }
 
