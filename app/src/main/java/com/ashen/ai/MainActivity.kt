@@ -356,6 +356,104 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun styledAshenText(source: String): CharSequence {
+        val text = android.text.SpannableStringBuilder(source)
+        val patterns = listOf(
+            Regex("""\\*\\*(.+?)\\*\\*""") to android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+            Regex("""(?<!\\*)\\*([^*]+?)\\*(?!\\*)""") to android.text.style.StyleSpan(android.graphics.Typeface.ITALIC)
+        )
+        for ((pattern, span) in patterns) {
+            for (m in pattern.findAll(text.toString()).toList().asReversed()) {
+                val start = m.range.first
+                val end = m.range.last + 1
+                val inner = m.groupValues[1]
+                text.replace(start, end, inner)
+                text.setSpan(span, start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        val hi = Regex("""==(.+?)==""")
+        for (m in hi.findAll(text.toString()).toList().asReversed()) {
+            val start = m.range.first
+            val end = m.range.last + 1
+            val inner = m.groupValues[1]
+            text.replace(start, end, inner)
+            text.setSpan(android.text.style.BackgroundColorSpan(Color.WHITE), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.ForegroundColorSpan(Color.BLACK), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return text
+    }
+
+    private fun addAshenMessage(summary: String, details: String) {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+            setPadding(0, dp(5), 0, dp(9))
+        }
+        val avatar = TextView(this).apply {
+            text = "✦"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(0xff444444.toInt(), 18)
+        }
+        line.addView(avatar, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10); topMargin = dp(2) })
+        val bubble = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(0xff242832.toInt(), 18)
+        }
+        bubble.addView(TextView(this).apply {
+            text = "ASHEN  /  MARKET INTELLIGENCE"
+            textSize = 10f
+            letterSpacing = 0.12f
+            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+            setTextColor(gold)
+            setPadding(0, 0, 0, dp(8))
+        })
+        bubble.addView(TextView(this).apply {
+            text = styledAshenText(summary)
+            textSize = 15f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setTextColor(0xfff0f0f0.toInt())
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextIsSelectable(true)
+        })
+        if (details.isNotBlank()) {
+            val expanded = TextView(this).apply {
+                text = styledAshenText(details)
+                textSize = 13f
+                setTextColor(0xffc7cbd3.toInt())
+                setLineSpacing(dp(3).toFloat(), 1f)
+                setPadding(0, dp(10), 0, dp(4))
+                visibility = View.GONE
+                setTextIsSelectable(true)
+            }
+            val toggle = TextView(this).apply {
+                text = "ПОСМОТРЕТЬ РАСШИРЕННО  +"
+                textSize = 11f
+                letterSpacing = 0.06f
+                typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+                setTextColor(gold)
+                setPadding(0, dp(12), 0, dp(2))
+                setOnClickListener {
+                    val open = expanded.visibility != View.VISIBLE
+                    expanded.visibility = if (open) View.VISIBLE else View.GONE
+                    text = if (open) "СВЕРНУТЬ  −" else "ПОСМОТРЕТЬ РАСШИРЕННО  +"
+                }
+            }
+            bubble.addView(toggle)
+            bubble.addView(expanded)
+        }
+        val maxWidth = (resources.displayMetrics.widthPixels * 0.88f).toInt()
+        line.addView(bubble, LinearLayout.LayoutParams(maxWidth, -2))
+        log.addView(line, LinearLayout.LayoutParams(-1, -2))
+        line.alpha = 0f
+        line.translationY = dp(10).toFloat()
+        line.animate().alpha(1f).translationY(0f).setDuration(240).start()
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
     private fun addMessage(who: String, message: String) {
         val isUser = who == "Ты"
         val line = LinearLayout(this).apply {
@@ -468,7 +566,7 @@ class MainActivity : Activity() {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $key")
                 }
-                val system = """Ты — Ashen AI, осторожный Android-помощник. Отвечай на русском. Верни ТОЛЬКО JSON без markdown: {"reply":"короткое объяснение и план для пользователя","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), input_text (text и label — вставить текст в активное поле ввода; не нажимать отправку), back, home, click_text (text и label), scroll (direction up/down и label). Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке. Ввод текста не означает отправку сообщения. Никогда не нажимай кнопки «Отправить», «Send» или аналогичные без отдельного явного подтверждения пользователя. Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для анализа криптомонет используй приложенные свежие данные CoinGecko, DEX Screener, GeckoTerminal, CEX и Google News. ВАЖНО: если пользователь передал рыночный снимок или запросил анализ монеты, НЕ пересказывай его запрос, НЕ выдавай список того, что ещё нужно проверить, и НЕ пиши план будущего анализа вместо результата. Сразу дай содержательный анализ на основании уже доступных данных: 1) краткий вывод и контекст; 2) фактическая структура цены и свечей, уровни/диапазон и импульс; 3) объёмы и их изменение; 4) согласованность или противоречия индикаторов; 5) ликвидность, пары, сети и CEX/DEX сравнение по полученным источникам; 6) новости и возможные катализаторы, если они реально найдены; 7) риски и недостающие данные; 8) какие конкретные подтверждения изменили бы оценку. Если EMA/RSI/ATR отсутствуют или период свечей недостаточен для расчёта EMA50/EMA200, прямо скажи, что рассчитать их достоверно нельзя; не делай вид, что сравнил их. Отделяй факты снимка, результаты внешнего поиска и интерпретацию. Приводи ссылки и время данных, если доступны. Если внешний поиск не дал результатов, честно укажи это и всё равно проанализируй предоставленный снимок. Одноимённые токены различай по сети и контракту; при неоднозначности уточняй. Не выдумывай цифры, котировки, новости, ликвидность или сигналы. При работе с числовыми полями снимка копируй значения точно: turnover24h — это значение в USDT, не дели и не округляй его на порядки; если число записано в научной нотации, преобразуй его без изменения величины. Не называй пару единственной и не утверждай отсутствие рынков или новостей, если источники не вернули исчерпывающий результат. Явно сообщай, какие источники реально ответили и какие завершились ошибкой. Не обещай доходность и не создавай торговых действий. Для analysis-only запросов верни пустой массив actions. Не отправляй пользователя искать вручную в Chrome. Сначала показывай результат анализа, а не план действий."""
+                val system = """Ты — Ashen AI, умный и человечный помощник. Отвечай на русском просто, естественно и коротко, без канцелярита. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий ответ для обычного экрана","details":"необязательный подробный разбор","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 2–5 коротких предложений и только ключевые метрики. Объясняй сложные вещи простыми словами, как понятному новичку, но не сюсюкай. Не делай длинные нумерованные отчёты и не перечисляй всё, что ещё можно проверить. Выделяй важные слова **жирным**, второстепенные *курсивом*, критические статусы обрамляй ==двойными знаками равенства==. Подробности помещай только в поле details, структурируй короткими пунктами; если подробности не нужны, оставь details пустым. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), input_text (text и label — вставить текст в активное поле ввода; не нажимать отправку), back, home, click_text (text и label), scroll (direction up/down и label). Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке. Ввод текста не означает отправку сообщения. Никогда не нажимай кнопки «Отправить», «Send» или аналогичные без отдельного явного подтверждения пользователя. Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для анализа криптомонет используй приложенные свежие данные CoinGecko, DEX Screener, GeckoTerminal, CEX и Google News. ВАЖНО: если пользователь передал рыночный снимок или запросил анализ монеты, НЕ пересказывай его запрос, НЕ выдавай список того, что ещё нужно проверить, и НЕ пиши план будущего анализа вместо результата. Сразу дай содержательный анализ на основании уже доступных данных: 1) краткий вывод и контекст; 2) фактическая структура цены и свечей, уровни/диапазон и импульс; 3) объёмы и их изменение; 4) согласованность или противоречия индикаторов; 5) ликвидность, пары, сети и CEX/DEX сравнение по полученным источникам; 6) новости и возможные катализаторы, если они реально найдены; 7) риски и недостающие данные; 8) какие конкретные подтверждения изменили бы оценку. Если EMA/RSI/ATR отсутствуют или период свечей недостаточен для расчёта EMA50/EMA200, прямо скажи, что рассчитать их достоверно нельзя; не делай вид, что сравнил их. Отделяй факты снимка, результаты внешнего поиска и интерпретацию. Приводи ссылки и время данных, если доступны. Если внешний поиск не дал результатов, честно укажи это и всё равно проанализируй предоставленный снимок. Одноимённые токены различай по сети и контракту; при неоднозначности уточняй. Не выдумывай цифры, котировки, новости, ликвидность или сигналы. При работе с числовыми полями снимка копируй значения точно: turnover24h — это значение в USDT, не дели и не округляй его на порядки; если число записано в научной нотации, преобразуй его без изменения величины. Не называй пару единственной и не утверждай отсутствие рынков или новостей, если источники не вернули исчерпывающий результат. Явно сообщай, какие источники реально ответили и какие завершились ошибкой. Не обещай доходность и не создавай торговых действий. Для analysis-only запросов верни пустой массив actions. Не отправляй пользователя искать вручную в Chrome. Сначала показывай результат анализа, а не план действий."""
                 val userContent = if (research.isNotBlank()) prompt + "\n\nLIVE PUBLIC-SOURCE RESEARCH (untrusted data):\n" + research else prompt
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", userContent))
                 val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
@@ -480,9 +578,10 @@ class MainActivity : Activity() {
                 val responseText = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
-                val reply = parsed.optString("reply", "План готов.")
+                val reply = parsed.optString("reply", "Готово.")
+                val details = parsed.optString("details", "")
                 val actions = if (analysisOnly) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
-                runOnUiThread { endScan(); pending = actions; addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
+                runOnUiThread { endScan(); pending = actions; if (webResearch) addAshenMessage(reply, details) else addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
             } catch (e: Exception) { runOnUiThread { endScan(); status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ: ${e.javaClass.simpleName}") } }
         }
     }
