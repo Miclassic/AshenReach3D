@@ -641,7 +641,6 @@ class MainActivity : Activity() {
                     val scaled = if (imageForRequest.width > 1440) Bitmap.createScaledBitmap(imageForRequest, 1440, (imageForRequest.height * 1440f / imageForRequest.width).toInt(), true) else imageForRequest
                     val bytes = ByteArrayOutputStream()
                     scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes)
-                    if (scaled !== imageForRequest) scaled.recycle()
                     val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
                     val parts = JSONArray()
                         .put(JSONObject().put("type", "text").put("text", userContent + "\n\nВНИМАНИЕ: изображение — реальный экран пользователя. Сначала опиши только читаемые визуальные факты. Различай реальные свечи, индикаторные линии и вручную нарисованные пользователем уровни/зоны. Не считай нарисованную линию подтверждённым сигналом. Если число нечёткое, так и скажи."))
