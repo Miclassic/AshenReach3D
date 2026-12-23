@@ -239,8 +239,8 @@ class MainActivity : Activity() {
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("Состояние Ashen")
                     .setMessage(status.text.toString() + "\\n\\nGroq: " +
-                        if ((prefs.getString("api_key", "") ?: "").isNotBlank()) "ключ сохранён" else "ключ не добавлен" +
-                        "\\nУправление экраном: " + if (AgentAccessibilityService.instance != null) "включено" else "не подключено")
+                        (if ((prefs.getString("api_key", "") ?: "").isNotBlank()) "ключ сохранён" else "ключ не добавлен") +
+                        "\\nУправление экраном: " + (if (AgentAccessibilityService.instance != null) "включено" else "не подключено"))
                     .setPositiveButton("ОК", null).show()
                 true
             }
