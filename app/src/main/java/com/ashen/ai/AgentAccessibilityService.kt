@@ -12,10 +12,28 @@ class AgentAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
-    fun openApp(packageName: String): Boolean {
-        if (packageName.isBlank()) return false
+    fun openApp(packageName: String, appName: String = ""): Boolean {
         return try {
-            val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+            // First try an exact Android package ID, if the model supplied one.
+            var resolvedPackage = packageName.takeIf { it.isNotBlank() && packageManager.getLaunchIntentForPackage(it) != null }
+
+            // Otherwise resolve the human-readable app name against installed launcher apps.
+            if (resolvedPackage == null) {
+                val query = (appName.ifBlank { packageName }).trim()
+                if (query.isBlank()) return false
+                val apps = packageManager.getInstalledApplications(0)
+                val matches = apps.mapNotNull { info ->
+                    val launchIntent = packageManager.getLaunchIntentForPackage(info.packageName) ?: return@mapNotNull null
+                    val label = packageManager.getApplicationLabel(info).toString()
+                    val exact = label.equals(query, ignoreCase = true)
+                    val contains = label.contains(query, ignoreCase = true) || query.contains(label, ignoreCase = true)
+                    if (exact || contains) Triple(info.packageName, label, exact) else null
+                }.sortedWith(compareByDescending<Triple<String, String, Boolean>> { it.third }.thenBy { it.second.length })
+                resolvedPackage = matches.firstOrNull()?.first
+            }
+
+            val target = resolvedPackage ?: return false
+            val launch = packageManager.getLaunchIntentForPackage(target) ?: return false
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(launch)
             true
