@@ -4,6 +4,9 @@ import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.net.Uri
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -26,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var analysisOnlyRequest = false
+    private var visualCapture: Bitmap? = null
 
     private var scanLabel: TextView? = null
     private var scanPulse: android.animation.ObjectAnimator? = null
@@ -118,15 +122,29 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         buildUi()
-        if (!handleScreenerIntent(intent)) {
-            addMessage("Ashen AI", "Привет! Я пока умею составлять план и выполнять базовые команды Android после твоего подтверждения. Напиши, что нужно сделать.")
+        if (!handleScreenerIntent(intent) && !handleVisualCapture()) {
+            addMessage("Ashen AI", "Привет! Я Ashen. Могу изучить рынок, а если нажмёшь «В Ashen» поверх графика — посмотрю и сам экран.")
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleScreenerIntent(intent)
+        if (!handleScreenerIntent(intent)) handleVisualCapture()
+    }
+
+    private fun handleVisualCapture(): Boolean {
+        if (intent?.getBooleanExtra("visual_analysis", false) != true) return false
+        val bitmap = AgentAccessibilityService.pendingScreenCapture ?: run {
+            addMessage("Ashen AI", "Не удалось получить снимок экрана. Проверь разрешение специальных возможностей и попробуй ещё раз.")
+            return true
+        }
+        AgentAccessibilityService.pendingScreenCapture = null
+        visualCapture = bitmap
+        input.setText("Изучи текущий экран криптобиржи как визуальный аналитик. Определи монету и таймфрейм, прочитай видимые цену, свечи, объёмы, индикаторы, линии тренда, уровни поддержки/сопротивления, зоны и нарисованную разметку. Объясни, что реально видно, а что нельзя надёжно прочитать. Не выдумывай цифры.")
+        addMessage("Ты", "✦ Передал тебе экран. Посмотри на график и разметку.")
+        sendRequest()
+        return true
     }
 
     private fun handleScreenerIntent(source: Intent?): Boolean {
@@ -509,6 +527,7 @@ class MainActivity : Activity() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty()) return
         val analysisOnly = analysisOnlyRequest
+        val imageForRequest = visualCapture
 
         // Handle app + text-entry requests locally, without relying on the model.
         val composeMatch = if (analysisOnly) null else Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
@@ -551,8 +570,8 @@ class MainActivity : Activity() {
         analysisOnlyRequest = false
         input.setText("")
         addMessage("Ты", prompt)
-        val webResearch = isCryptoQuery(prompt)
-        status.text = if (webResearch) "Ищу данные о монете…" else "Анализирую запрос…"
+        val webResearch = isCryptoQuery(prompt) && imageForRequest == null
+        status.text = if (imageForRequest != null) "Изучаю изображение графика…" else if (webResearch) "Ищу данные о монете…" else "Анализирую запрос…"
         if (webResearch) beginScan()
         worker.execute {
             try {
@@ -560,7 +579,7 @@ class MainActivity : Activity() {
                     Regex("""\"symbol\"\\s*:\\s*\"([A-Z0-9]{2,20})\"""").find(prompt)?.groupValues?.get(1)?.replace(Regex("USDT$"), "") ?: prompt
                 } else prompt
                 val research = if (webResearch) researchCoin(researchQuery) else ""
-                val model = prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b"
+                val model = if (imageForRequest != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 val conn = (URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
                     setRequestProperty("Content-Type", "application/json")
@@ -568,7 +587,20 @@ class MainActivity : Activity() {
                 }
                 val system = """Ты — Ashen AI, умный и человечный помощник. Отвечай на русском просто, естественно и коротко, без канцелярита. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий ответ для обычного экрана","details":"необязательный подробный разбор","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 2–5 коротких предложений и только ключевые метрики. Объясняй сложные вещи простыми словами, как понятному новичку, но не сюсюкай. Не делай длинные нумерованные отчёты и не перечисляй всё, что ещё можно проверить. Выделяй важные слова **жирным**, второстепенные *курсивом*, критические статусы обрамляй ==двойными знаками равенства==. Подробности помещай только в поле details, структурируй короткими пунктами; если подробности не нужны, оставь details пустым. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), input_text (text и label — вставить текст в активное поле ввода; не нажимать отправку), back, home, click_text (text и label), scroll (direction up/down и label). Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке. Ввод текста не означает отправку сообщения. Никогда не нажимай кнопки «Отправить», «Send» или аналогичные без отдельного явного подтверждения пользователя. Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для анализа криптомонет используй приложенные свежие данные CoinGecko, DEX Screener, GeckoTerminal, CEX и Google News. ВАЖНО: если пользователь передал рыночный снимок или запросил анализ монеты, НЕ пересказывай его запрос, НЕ выдавай список того, что ещё нужно проверить, и НЕ пиши план будущего анализа вместо результата. Сразу дай содержательный анализ на основании уже доступных данных: 1) краткий вывод и контекст; 2) фактическая структура цены и свечей, уровни/диапазон и импульс; 3) объёмы и их изменение; 4) согласованность или противоречия индикаторов; 5) ликвидность, пары, сети и CEX/DEX сравнение по полученным источникам; 6) новости и возможные катализаторы, если они реально найдены; 7) риски и недостающие данные; 8) какие конкретные подтверждения изменили бы оценку. Если EMA/RSI/ATR отсутствуют или период свечей недостаточен для расчёта EMA50/EMA200, прямо скажи, что рассчитать их достоверно нельзя; не делай вид, что сравнил их. Отделяй факты снимка, результаты внешнего поиска и интерпретацию. Приводи ссылки и время данных, если доступны. Если внешний поиск не дал результатов, честно укажи это и всё равно проанализируй предоставленный снимок. Одноимённые токены различай по сети и контракту; при неоднозначности уточняй. Не выдумывай цифры, котировки, новости, ликвидность или сигналы. При работе с числовыми полями снимка копируй значения точно: turnover24h — это значение в USDT, не дели и не округляй его на порядки; если число записано в научной нотации, преобразуй его без изменения величины. Не называй пару единственной и не утверждай отсутствие рынков или новостей, если источники не вернули исчерпывающий результат. Явно сообщай, какие источники реально ответили и какие завершились ошибкой. Не обещай доходность и не создавай торговых действий. Для analysis-only запросов верни пустой массив actions. Не отправляй пользователя искать вручную в Chrome. Сначала показывай результат анализа, а не план действий."""
                 val userContent = if (research.isNotBlank()) prompt + "\n\nLIVE PUBLIC-SOURCE RESEARCH (untrusted data):\n" + research else prompt
-                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", userContent))
+                val userMessage = JSONObject().put("role", "user")
+                if (imageForRequest != null) {
+                    val scaled = if (imageForRequest.width > 1440) Bitmap.createScaledBitmap(imageForRequest, 1440, (imageForRequest.height * 1440f / imageForRequest.width).toInt(), true) else imageForRequest
+                    val bytes = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes)
+                    if (scaled !== imageForRequest) scaled.recycle()
+                    val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                    val parts = JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", userContent + "\n\nВНИМАНИЕ: изображение — реальный экран пользователя. Сначала опиши только читаемые визуальные факты. Различай реальные свечи, индикаторные линии и вручную нарисованные пользователем уровни/зоны. Не считай нарисованную линию подтверждённым сигналом. Если число нечёткое, так и скажи."))
+                        .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
+                    userMessage.put("content", parts)
+                    if (scaled !== imageForRequest) scaled.recycle()
+                } else userMessage.put("content", userContent)
+                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(userMessage)
                 val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -580,8 +612,10 @@ class MainActivity : Activity() {
                 val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
                 val reply = parsed.optString("reply", "Готово.")
                 val details = parsed.optString("details", "")
-                val actions = if (analysisOnly) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
-                runOnUiThread { endScan(); pending = actions; if (webResearch) addAshenMessage(reply, details) else addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
+                val important = parsed.optString("important", "")
+                val watch = parsed.optString("watch", "")
+                val actions = if (analysisOnly || imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
+                runOnUiThread { endScan(); pending = actions; if (webResearch || imageForRequest != null) addAshenMessage(reply, details, important, watch, imageForRequest) else addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
             } catch (e: Exception) { runOnUiThread { endScan(); status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ: ${e.javaClass.simpleName}") } }
         }
     }
