@@ -43,6 +43,8 @@ jobs:
           include-templates: true
 
       - name: Configure Godot Android paths
+        env:
+          ANDROID_HOME: ${{ runner.tool_cache }}/android-sdk
         shell: bash
         run: |
           mkdir -p "$HOME/.config/godot"
@@ -52,9 +54,13 @@ jobs:
           [resource]
           export/android/android_sdk_path = "$ANDROID_HOME"
           export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/force_system_user = true
           EOF
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 || true
           godot --version
           java -version
+          ls "$ANDROID_HOME/ndk"
+          ls "$ANDROID_HOME/cmake"
 
       - name: Import project
         run: godot --headless --editor --path . --quit
