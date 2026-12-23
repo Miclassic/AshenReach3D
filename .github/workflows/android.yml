@@ -21,8 +21,24 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Restore permanent signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ASHEN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ASHEN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ASHEN_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ASHEN_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing ASHEN_KEYSTORE_BASE64 secret" && exit 1)
+          test -n "$KEYSTORE_PASSWORD" || (echo "Missing ASHEN_KEYSTORE_PASSWORD secret" && exit 1)
+          test -n "$KEY_ALIAS" || (echo "Missing ASHEN_KEY_ALIAS secret" && exit 1)
+          test -n "$KEY_PASSWORD" || (echo "Missing ASHEN_KEY_PASSWORD secret" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ashen-release.jks"
+          echo "ASHEN_KEYSTORE_PATH=$RUNNER_TEMP/ashen-release.jks" >> "$GITHUB_ENV"
+          echo "ASHEN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ASHEN_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ASHEN_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+      - name: Build signed debug APK
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
