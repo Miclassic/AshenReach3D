@@ -317,6 +317,7 @@ func _spawn_mob() -> void:
     mob.set_meta("anim", randf() * TAU)
     mob.set_meta("hp", 65.0)
     mob.set_meta("attack_cd", randf_range(0.3, 1.2))
+    mob.set_meta("attack_anim", 0.0)
     var collider := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
     shape.radius = 0.38
@@ -398,8 +399,10 @@ func _physics_process(delta: float) -> void:
         var legs: Array = mob.get_meta("legs")
         var walking := to_hero.length() > 1.5
         var step := sin(anim_time) if walking else sin(anim_time * 0.35) * 0.04
-        arms[0].rotation.x = step * 0.55
-        arms[1].rotation.x = -step * 0.55
+        var attack_pose: float = maxf(0.0, float(mob.get_meta("attack_anim")) - delta)
+        mob.set_meta("attack_anim", attack_pose)
+        arms[0].rotation.x = -1.35 if attack_pose > 0.0 else step * 0.55
+        arms[1].rotation.x = -1.35 if attack_pose > 0.0 else -step * 0.55
         legs[0].rotation.x = -step * 0.5
         legs[1].rotation.x = step * 0.5
         mob.get_meta("visual").position.y = absf(step) * 0.035
@@ -413,8 +416,7 @@ func _physics_process(delta: float) -> void:
             var enemy_cd: float = maxf(0.0, float(mob.get_meta("attack_cd")) - delta)
             if enemy_cd <= 0.0:
                 mob.set_meta("attack_cd", 1.15)
-                arms[0].rotation.x = -1.6
-                arms[1].rotation.x = -1.6
+                mob.set_meta("attack_anim", 0.34)
                 hp = maxf(0.0, hp - 5.0)
                 hurt_flash = 0.22
                 _spawn_hit_spark(hero.global_position + Vector3.UP * 0.9, Color(1.0, 0.12, 0.035), 0.55)
@@ -523,7 +525,12 @@ func _damage_nearby(damage: float, radius: float) -> void:
             if push.length() > 0.01:
                 mob.velocity = push.normalized() * 5.5
                 mob.move_and_slide()
-            mob.get_meta("visual").rotation.z = 0.16
+            var hit_visual: Node3D = mob.get_meta("visual")
+            hit_visual.rotation.z = 0.22
+            var hit_tween := create_tween()
+            hit_tween.tween_property(hit_visual, "rotation:z", 0.0, 0.18)
+            hit_tween.parallel().tween_property(hit_visual, "position:y", 0.22, 0.07)
+            hit_tween.tween_property(hit_visual, "position:y", 0.0, 0.12)
             _spawn_hit_spark(mob.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.32, 0.08), 0.8)
             if remaining <= 0:
                 mob.queue_free()
