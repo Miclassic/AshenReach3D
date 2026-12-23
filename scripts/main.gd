@@ -72,8 +72,16 @@ func _build_world() -> void:
     for i in range(22):
         var a := float(i) * 2.399
         var radius := 9.0 + float(i % 5) * 3.2
-        var pillar := _box(self, "Broken ruin pillar", Vector3(cos(a) * radius, 1.15, sin(a) * radius), Vector3(1.0, 2.3, 1.0), stone_mat)
-        pillar.rotation.z = deg_to_rad(float((i % 3) - 1) * 8.0)
+        var pillar_body := StaticBody3D.new()
+        pillar_body.position = Vector3(cos(a) * radius, 1.15, sin(a) * radius)
+        pillar_body.rotation.z = deg_to_rad(float((i % 3) - 1) * 8.0)
+        add_child(pillar_body)
+        _box(pillar_body, "Broken ruin pillar", Vector3.ZERO, Vector3(1.0, 2.3, 1.0), stone_mat)
+        var pillar_collision := CollisionShape3D.new()
+        var pillar_shape := BoxShape3D.new()
+        pillar_shape.size = Vector3(1.0, 2.3, 1.0)
+        pillar_collision.shape = pillar_shape
+        pillar_body.add_child(pillar_collision)
     var world_env := WorldEnvironment.new()
     var env := Environment.new()
     env.background_mode = Environment.BG_COLOR
@@ -424,19 +432,82 @@ func _attack() -> void:
     _damage_nearby(34.0, 3.2)
 
 func _nova() -> void:
-    if nova_cd > 0:
+    if nova_cd > 0.0:
         return
     nova_cd = 3.5
     _damage_nearby(52.0, 6.5)
+    var ring := MeshInstance3D.new()
+    var torus := TorusMesh.new()
+    torus.inner_radius = 0.08
+    torus.outer_radius = 0.22
+    ring.mesh = torus
+    var glow := StandardMaterial3D.new()
+    glow.albedo_color = Color(0.2, 0.62, 1.0, 0.8)
+    glow.emission_enabled = true
+    glow.emission = Color(0.12, 0.42, 1.0)
+    glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    ring.material_override = glow
+    ring.position = hero.position + Vector3(0, 0.14, 0)
+    ring.rotation.x = deg_to_rad(90)
+    ring.scale = Vector3.ONE * 0.6
+    add_child(ring)
+    var tween := create_tween()
+    tween.set_parallel(true)
+    tween.tween_property(ring, "scale", Vector3.ONE * 28.0, 0.48)
+    tween.tween_property(glow, "albedo_color:a", 0.0, 0.48)
+    tween.chain().tween_callback(ring.queue_free)
     var flash := OmniLight3D.new()
     flash.light_color = Color(0.3, 0.65, 1.0)
     flash.light_energy = 4.0
     flash.omni_range = 7.0
     flash.position = hero.position + Vector3.UP
     add_child(flash)
-    var tween := create_tween()
-    tween.tween_property(flash, "light_energy", 0.0, 0.35)
-    tween.tween_callback(flash.queue_free)
+    var light_tween := create_tween()
+    light_tween.tween_property(flash, "light_energy", 0.0, 0.35)
+    light_tween.tween_callback(flash.queue_free)
+
+func _spawn_slash() -> void:
+    var slash := MeshInstance3D.new()
+    var arc := TorusMesh.new()
+    arc.inner_radius = 0.62
+    arc.outer_radius = 0.78
+    slash.mesh = arc
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = Color(0.7, 0.88, 1.0, 0.92)
+    mat.emission_enabled = true
+    mat.emission = Color(0.25, 0.55, 1.0)
+    mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    slash.material_override = mat
+    slash.position = hero.position + Vector3(0, 1.0, 0)
+    slash.rotation = Vector3(deg_to_rad(90), hero.rotation.y, deg_to_rad(-18))
+    slash.scale = Vector3.ONE * 0.45
+    add_child(slash)
+    var tw := create_tween()
+    tw.set_parallel(true)
+    tw.tween_property(slash, "scale", Vector3.ONE * 2.4, 0.24)
+    tw.tween_property(mat, "albedo_color:a", 0.0, 0.24)
+    tw.chain().tween_callback(slash.queue_free)
+
+func _spawn_hit_spark(at: Vector3, color: Color, size: float) -> void:
+    var spark := MeshInstance3D.new()
+    var mesh := SphereMesh.new()
+    mesh.radius = 0.16
+    mesh.height = 0.32
+    spark.mesh = mesh
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = color
+    mat.emission_enabled = true
+    mat.emission = color
+    mat.emission_energy_multiplier = 2.5
+    spark.material_override = mat
+    spark.position = at
+    spark.scale = Vector3.ONE * 0.2
+    add_child(spark)
+    var tw := create_tween()
+    tw.set_parallel(true)
+    tw.tween_property(spark, "scale", Vector3.ONE * size, 0.22)
+    tw.tween_property(mat, "albedo_color:a", 0.0, 0.22)
+    tw.chain().tween_callback(spark.queue_free)
 
 func _damage_nearby(damage: float, radius: float) -> void:
     for i in range(mobs.size() - 1, -1, -1):
@@ -444,6 +515,13 @@ func _damage_nearby(damage: float, radius: float) -> void:
         if is_instance_valid(mob) and hero.global_position.distance_to(mob.global_position) <= radius:
             var remaining: float = float(mob.get_meta("hp")) - damage
             mob.set_meta("hp", remaining)
+            var push := mob.global_position - hero.global_position
+            push.y = 0.0
+            if push.length() > 0.01:
+                mob.velocity = push.normalized() * 5.5
+                mob.move_and_slide()
+            mob.get_meta("visual").rotation.z = 0.16
+            _spawn_hit_spark(mob.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.32, 0.08), 0.8)
             if remaining <= 0:
                 mob.queue_free()
                 mobs.remove_at(i)
