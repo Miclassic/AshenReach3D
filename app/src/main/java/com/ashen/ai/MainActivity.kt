@@ -359,8 +359,8 @@ class MainActivity : Activity() {
     private fun styledAshenText(source: String): CharSequence {
         val text = android.text.SpannableStringBuilder(source)
         val patterns = listOf(
-            Regex("""\\*\\*(.+?)\\*\\*""") to android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
-            Regex("""(?<!\\*)\\*([^*]+?)\\*(?!\\*)""") to android.text.style.StyleSpan(android.graphics.Typeface.ITALIC)
+            Regex("""\*\*(.+?)\*\*""") to android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+            Regex("""(?<!\*)\*([^*]+?)\*(?!\*)""") to android.text.style.StyleSpan(android.graphics.Typeface.ITALIC)
         )
         for ((pattern, span) in patterns) {
             for (m in pattern.findAll(text.toString()).toList().asReversed()) {
