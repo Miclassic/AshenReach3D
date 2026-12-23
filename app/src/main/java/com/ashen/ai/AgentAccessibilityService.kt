@@ -2,22 +2,131 @@ package com.ashen.ai
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.view.Gravity
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.TextView
 
 class AgentAccessibilityService : AccessibilityService() {
-    companion object { @Volatile var instance: AgentAccessibilityService? = null }
-    override fun onServiceConnected() { super.onServiceConnected(); instance = this }
-    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    companion object {
+        @Volatile var instance: AgentAccessibilityService? = null
+        @Volatile var pendingScreenCapture: Bitmap? = null
+    }
+
+    private var windowManager: WindowManager? = null
+    private var captureButton: TextView? = null
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        showCaptureButton()
+    }
+
+    override fun onDestroy() {
+        removeCaptureButton()
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val pkg = event?.packageName?.toString() ?: return
+        if (pkg == packageName) removeCaptureButton() else showCaptureButton()
+    }
+
     override fun onInterrupt() {}
+
+    private fun showCaptureButton() {
+        if (Build.VERSION.SDK_INT < 30 || captureButton != null) return
+        val wm = windowManager ?: return
+        val button = TextView(this).apply {
+            text = "↗  В Ashen"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(18, 12, 18, 12)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(28, 32, 42))
+                cornerRadius = 48f
+                setStroke(2, Color.rgb(221, 185, 112))
+            }
+            elevation = 12f
+            contentDescription = "Снять экран и отправить график в Ashen AI"
+            setOnClickListener { captureCurrentScreen() }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = 14
+            y = 150
+        }
+        try {
+            wm.addView(button, params)
+            captureButton = button
+        } catch (_: Exception) { captureButton = null }
+    }
+
+    private fun removeCaptureButton() {
+        val button = captureButton ?: return
+        try { windowManager?.removeView(button) } catch (_: Exception) {}
+        captureButton = null
+    }
+
+    private fun captureCurrentScreen() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val button = captureButton
+        button?.text = "Сканирую…"
+        try {
+            takeScreenshot(
+                android.view.Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        try {
+                            val hardware = result.hardwareBuffer
+                            val wrapped = Bitmap.wrapHardwareBuffer(hardware, result.colorSpace)
+                            val bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                            wrapped?.let { if (it !== bitmap) it.recycle() }
+                            hardware.close()
+                            if (bitmap == null) {
+                                button?.text = "↗  В Ashen"
+                                return
+                            }
+                            pendingScreenCapture?.recycle()
+                            pendingScreenCapture = bitmap
+                            val launch = Intent(this@AgentAccessibilityService, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                putExtra("visual_analysis", true)
+                            }
+                            startActivity(launch)
+                        } catch (_: Exception) {
+                            button?.text = "↗  В Ashen"
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        button?.text = "Повторить"
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            button?.text = "↗  В Ashen"
+        }
+    }
 
     fun openApp(packageName: String, appName: String = ""): Boolean {
         return try {
-            // First try an exact Android package ID, if the model supplied one.
             var resolvedPackage = packageName.takeIf { it.isNotBlank() && packageManager.getLaunchIntentForPackage(it) != null }
-
-            // Otherwise resolve the human-readable app name against installed launcher apps.
             if (resolvedPackage == null) {
                 val query = (appName.ifBlank { packageName }).trim()
                 if (query.isBlank()) return false
@@ -31,7 +140,6 @@ class AgentAccessibilityService : AccessibilityService() {
                 }.sortedWith(compareByDescending<Triple<String, String, Boolean>> { it.third }.thenBy { it.second.length })
                 resolvedPackage = matches.firstOrNull()?.first
             }
-
             val target = resolvedPackage ?: return false
             val launch = packageManager.getLaunchIntentForPackage(target) ?: return false
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -44,15 +152,9 @@ class AgentAccessibilityService : AccessibilityService() {
         if (value.isEmpty()) return false
         val root = rootInActiveWindow ?: return false
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val target = if (focused?.isEditable == true && focused.isEnabled) {
-            focused
-        } else {
-            findEditableNode(root)
-        } ?: return false
+        val target = if (focused?.isEditable == true && focused.isEnabled) focused else findEditableNode(root) ?: return false
         if (!target.isFocused) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        val args = android.os.Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-        }
+        val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
         return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
