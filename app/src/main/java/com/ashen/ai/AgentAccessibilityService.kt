@@ -40,6 +40,32 @@ class AgentAccessibilityService : AccessibilityService() {
         } catch (_: Exception) { false }
     }
 
+    fun inputText(value: String): Boolean {
+        if (value.isEmpty()) return false
+        val root = rootInActiveWindow ?: return false
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val target = if (focused?.isEditable == true && focused.isEnabled) {
+            focused
+        } else {
+            findEditableNode(root)
+        } ?: return false
+        if (!target.isFocused) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val args = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }
+        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    private fun findEditableNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable && node.isEnabled) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findEditableNode(child)
+            if (found != null) return found
+        }
+        return null
+    }
+
     fun clickText(target: String): Boolean {
         if (target.isBlank()) return false
         val root = rootInActiveWindow ?: return false
