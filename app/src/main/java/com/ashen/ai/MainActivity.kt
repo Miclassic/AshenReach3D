@@ -37,34 +37,97 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(18, 18, 18, 12) }
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val title = TextView(this).apply { text = "ASHEN AI"; textSize = 23f; setTextColor(gold); typeface = android.graphics.Typeface.DEFAULT_BOLD }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(18, 18, 18, 12)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val top: Int
+                val bottom: Int
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                    top = bars.top
+                    bottom = bars.bottom
+                } else {
+                    @Suppress("DEPRECATION")
+                    top = insets.systemWindowInsetTop
+                    @Suppress("DEPRECATION")
+                    bottom = insets.systemWindowInsetBottom
+                }
+                view.setPadding(18, 18 + top, 18, 12 + bottom)
+                insets
+            }
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, 4, 0, 10) }
+        val title = TextView(this).apply { text = "ASHEN AI"; textSize = 24f; setTextColor(gold); typeface = android.graphics.Typeface.DEFAULT_BOLD; letterSpacing = 0.08f }
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        val settings = Button(this).apply { text = "Настройки"; setOnClickListener { showSettings() } }
+        val settings = Button(this).apply { text = "⚙ Настройки"; textSize = 13f; isAllCaps = false; setOnClickListener { showSettings() } }
         header.addView(settings)
         root.addView(header)
-        status = TextView(this).apply { text = "ИИ не подключён — добавь API-ключ в настройках"; textSize = 12f; setTextColor(0xffaab4c5.toInt()); setPadding(0, 8, 0, 12) }
-        root.addView(status)
-        val scroll = ScrollView(this)
-        log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 8, 0, 8) }
+        status = TextView(this).apply {
+            text = "ИИ не подключён — добавь API-ключ в настройках"
+            textSize = 12f
+            setTextColor(0xffc0cad8.toInt())
+            setPadding(12, 10, 12, 10)
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xff202a39.toInt()); cornerRadius = 16f }
+        }
+        root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 12 })
+        val scroll = ScrollView(this).apply { clipToPadding = false; isFillViewport = false }
+        log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 6, 0, 12) }
         scroll.addView(log)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         input = EditText(this).apply {
-            hint = "Напиши, что нужно сделать…"; setTextColor(Color.WHITE); setHintTextColor(0xff8792a5.toInt())
-            setBackgroundColor(0xff252e3d.toInt()); minLines = 1; maxLines = 4; setPadding(12, 8, 12, 8)
+            hint = "Напиши, что нужно сделать…"
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xff8792a5.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xff252e3d.toInt()); cornerRadius = 18f }
+            minLines = 1
+            maxLines = 4
+            setPadding(14, 12, 14, 12)
         }
         row.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        val send = Button(this).apply { text = "План"; setOnClickListener { sendRequest() } }
+        val send = Button(this).apply { text = "План"; isAllCaps = false; setOnClickListener { sendRequest() } }
         row.addView(send)
         root.addView(row)
+        val accessInfo = TextView(this).apply {
+            text = "Чтобы Ashen AI мог нажимать кнопки и управлять экраном, включи службу специальных возможностей."
+            textSize = 12f
+            setTextColor(0xffaab4c5.toInt())
+            setPadding(2, 10, 2, 4)
+        }
+        root.addView(accessInfo)
         val access = Button(this).apply {
-            text = "Подключить управление экраном"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            text = "Как разрешить управление экраном"
+            isAllCaps = false
+            setOnClickListener { showAccessibilityHelp() }
         }
         root.addView(access)
         setContentView(root)
+    }
+
+    private fun showAccessibilityHelp() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Разрешение на управление экраном")
+            .setMessage(
+                "1. Нажми «Открыть настройки специальных возможностей».\n\n" +
+                "2. Найди в списке «Ashen AI» (иногда раздел называется «Установленные приложения»).\n\n" +
+                "3. Открой Ashen AI и включи переключатель «Использовать службу». Подтверди системное предупреждение Android.\n\n" +
+                "4. Вернись в Ashen AI. После твоего подтверждения приложение сможет выполнять поддерживаемые действия: нажимать элементы по тексту, прокручивать экран, открывать приложения и использовать Назад/Домой.\n\n" +
+                "Включай разрешение только если доверяешь приложению. Отключить его можно в том же меню."
+            )
+            .setPositiveButton("Открыть настройки") { _, _ ->
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .setNegativeButton("Позже", null)
+            .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (AgentAccessibilityService.instance != null) {
+            status.text = "Управление экраном подключено"
+        }
     }
 
     private fun addMessage(who: String, message: String) {
@@ -79,7 +142,7 @@ class MainActivity : Activity() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty()) return
         val key = prefs.getString("api_key", "") ?: ""
-        if (key.isBlank()) { addMessage("Ashen AI", "Сначала добавь ключ GigaChat в «Настройки». Получить его можно на aistudio.google.com."); return }
+        if (key.isBlank()) { addMessage("Ashen AI", "Сначала добавь ключ GigaChat в «Настройки». Вставь сюда новый ключ из кабинета GigaChat."); return }
         input.setText("")
         addMessage("Ты", prompt)
         status.text = "Анализирую запрос…"
