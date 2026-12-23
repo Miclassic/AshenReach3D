@@ -696,7 +696,7 @@ class MainActivity : Activity() {
         }
 
         val key = prefs.getString("api_key", "") ?: ""
-        if (key.isBlank()) { addMessage("Ashen AI", "Сначала добавь бесплатный API-ключ Groq в «Настройки». Получить его можно в консоли Groq."); return }
+        if (key.isBlank()) { AgentAccessibilityService.instance?.onCaptureConsumed(); addMessage("Ashen AI", "Сначала добавь бесплатный API-ключ Groq в «Настройки». Получить его можно в консоли Groq."); return }
         analysisOnlyRequest = false
         input.setText("")
         if (imageForRequest != null) visualCapture = null
