@@ -15,8 +15,23 @@ android {
         applicationId = "com.ashen.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    signingConfigs {
+        create("stable") {
+            storeFile = file(System.getenv("ASHEN_KEYSTORE_PATH") ?: "missing-keystore.jks")
+            storePassword = System.getenv("ASHEN_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ASHEN_KEY_ALIAS")
+            keyPassword = System.getenv("ASHEN_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("stable")
+        }
     }
 
     compileOptions {
