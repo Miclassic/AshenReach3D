@@ -176,7 +176,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(2), dp(12), dp(2), dp(18))
         }
-        chatScroll.addView(log, ScrollView.LayoutParams(-1, -2))
+        chatScroll.addView(log, android.widget.FrameLayout.LayoutParams(-1, -2))
         root.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val composer = LinearLayout(this).apply {
