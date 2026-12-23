@@ -2,6 +2,9 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+dependencies {
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+}
 android {
     namespace = "com.ashen.ai"
     compileSdk = 35
