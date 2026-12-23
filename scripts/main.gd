@@ -338,11 +338,33 @@ func _set_joystick(pos: Vector2) -> void:
     joystick_knob.position = Vector2(50, 50) + move_vector * 42.0
 
 func _process(delta: float) -> void:
+    hero_anim_time += delta
     attack_cd = maxf(0.0, attack_cd - delta)
     nova_cd = maxf(0.0, nova_cd - delta)
+    attack_anim = maxf(0.0, attack_anim - delta)
+    hurt_flash = maxf(0.0, hurt_flash - delta)
     _update_hud()
     camera.position = camera.position.lerp(hero.position + Vector3(0, 18, -18), delta * 5.0)
     camera.look_at(hero.position + Vector3(0, 0.6, 0), Vector3.UP)
+    var moving := move_vector.length() > 0.12
+    var stride := sin(hero_anim_time * 10.0) if moving else sin(hero_anim_time * 2.0) * 0.035
+    hero_left_leg.rotation.x = stride * 0.48
+    hero_right_leg.rotation.x = -stride * 0.48
+    hero_left_arm.rotation.x = -stride * 0.22
+    hero_right_arm.rotation.x = stride * 0.18
+    hero_visual.position.y = absf(stride) * 0.045
+    if attack_anim > 0.0:
+        var swing := 1.0 - attack_anim / 0.34
+        hero_right_arm.rotation.x = lerpf(-1.45, 0.35, swing)
+        hero_right_arm.rotation.z = lerpf(-1.0, 1.25, swing)
+        sword_pivot.rotation.z = lerpf(-0.9, 0.95, swing)
+    else:
+        hero_right_arm.rotation.z = lerpf(hero_right_arm.rotation.z, 0.0, delta * 10.0)
+        sword_pivot.rotation.z = lerpf(sword_pivot.rotation.z, 0.0, delta * 10.0)
+    if hurt_flash > 0.0:
+        hero_visual.rotation.z = sin(hero_anim_time * 55.0) * 0.12
+    else:
+        hero_visual.rotation.z = lerpf(hero_visual.rotation.z, 0.0, delta * 10.0)
 
 func _physics_process(delta: float) -> void:
     var direction := Vector3(-move_vector.x, 0, -move_vector.y)
@@ -359,19 +381,46 @@ func _physics_process(delta: float) -> void:
             continue
         var to_hero: Vector3 = hero.global_position - mob.global_position
         to_hero.y = 0
-        if to_hero.length() > 1.35:
-            mob.position += to_hero.normalized() * 1.8 * delta
+        var anim_time: float = float(mob.get_meta("anim")) + delta * 7.0
+        mob.set_meta("anim", anim_time)
+        var arms: Array = mob.get_meta("arms")
+        var legs: Array = mob.get_meta("legs")
+        var walking := to_hero.length() > 1.5
+        var step := sin(anim_time) if walking else sin(anim_time * 0.35) * 0.04
+        arms[0].rotation.x = step * 0.55
+        arms[1].rotation.x = -step * 0.55
+        legs[0].rotation.x = -step * 0.5
+        legs[1].rotation.x = step * 0.5
+        mob.get_meta("visual").position.y = absf(step) * 0.035
+        if walking:
+            mob.velocity.x = to_hero.normalized().x * 1.65
+            mob.velocity.z = to_hero.normalized().z * 1.65
             mob.look_at(mob.global_position + to_hero, Vector3.UP)
-        elif randf() < delta * 0.9:
-            hp = maxf(0.0, hp - 4.0)
-    if hp <= 0:
-        hp = 100
+        else:
+            mob.velocity.x = 0.0
+            mob.velocity.z = 0.0
+            var enemy_cd: float = maxf(0.0, float(mob.get_meta("attack_cd")) - delta)
+            if enemy_cd <= 0.0:
+                mob.set_meta("attack_cd", 1.15)
+                arms[0].rotation.x = -1.6
+                arms[1].rotation.x = -1.6
+                hp = maxf(0.0, hp - 5.0)
+                hurt_flash = 0.22
+                _spawn_hit_spark(hero.global_position + Vector3.UP * 0.9, Color(1.0, 0.12, 0.035), 0.55)
+            else:
+                mob.set_meta("attack_cd", enemy_cd)
+        mob.move_and_slide()
+    if hp <= 0.0:
+        hp = 100.0
         hero.position = Vector3.ZERO
+        _spawn_hit_spark(hero.global_position + Vector3.UP, Color(0.2, 0.55, 1.0), 1.0)
 
 func _attack() -> void:
     if attack_cd > 0:
         return
-    attack_cd = 0.42
+    attack_cd = 0.48
+    attack_anim = 0.34
+    _spawn_slash()
     _damage_nearby(34.0, 3.2)
 
 func _nova() -> void:
