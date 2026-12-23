@@ -188,7 +188,6 @@ class MainActivity : Activity() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty()) return
         val analysisOnly = analysisOnlyRequest
-        analysisOnlyRequest = false
 
         // Handle app + text-entry requests locally, without relying on the model.
         val composeMatch = if (analysisOnly) null else Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
@@ -228,6 +227,7 @@ class MainActivity : Activity() {
 
         val key = prefs.getString("api_key", "") ?: ""
         if (key.isBlank()) { addMessage("Ashen AI", "Сначала добавь бесплатный API-ключ Groq в «Настройки». Получить его можно в консоли Groq."); return }
+        analysisOnlyRequest = false
         input.setText("")
         addMessage("Ты", prompt)
         status.text = "Анализирую запрос…"
