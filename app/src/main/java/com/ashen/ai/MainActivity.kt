@@ -140,6 +140,26 @@ class MainActivity : Activity() {
     private fun sendRequest() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty()) return
+
+        // Handle simple app-launch commands locally; do not rely on the language model
+        // to know Android package IDs.
+        val launchMatch = Regex("""(?iu)^\\s*(?:пожалуйста[,]?\\s*)?(?:открой|открыть|запусти|запустить)\\s+(?:мне\\s+)?(?:приложение\\s+)?(.+?)\\s*[.!?]*$""").find(prompt)
+        if (launchMatch != null) {
+            val appName = launchMatch.groupValues[1].trim()
+                .removeSuffix(" на телефоне").removeSuffix(" на смартфоне").trim()
+            if (appName.isNotBlank()) {
+                input.setText("")
+                addMessage("Ты", prompt)
+                addMessage("Ashen AI", "Найду установленное приложение «$appName». Проверь план и подтверди открытие.")
+                pending = JSONArray().put(JSONObject()
+                    .put("type", "open_app")
+                    .put("app_name", appName)
+                    .put("label", "Открыть приложение $appName"))
+                showPlanActions()
+                return
+            }
+        }
+
         val key = prefs.getString("api_key", "") ?: ""
         if (key.isBlank()) { addMessage("Ashen AI", "Сначала добавь бесплатный API-ключ Groq в «Настройки». Получить его можно в консоли Groq."); return }
         input.setText("")
