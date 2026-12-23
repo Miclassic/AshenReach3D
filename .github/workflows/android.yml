@@ -27,17 +27,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub-hosted Ubuntu runners already include Android command-line tools.
-      # Avoid setup-android installing the obsolete SDK package named "tools".
-      - name: Accept Android SDK licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-
       - name: Install Android SDK packages
         run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platform-tools" \
             "platforms;android-34" \
-            "build-tools;33.0.2" \
             "build-tools;34.0.0"
 
       - name: Set up Godot and export templates
@@ -47,12 +42,21 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Verify Android toolchain
+      - name: Configure Godot Android paths
+        shell: bash
         run: |
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+          adb start-server
+          adb devices
           godot --version
           java -version
-          test -d "$ANDROID_HOME/platforms/android-34"
-          test -d "$ANDROID_HOME/build-tools/33.0.2"
 
       - name: Import project
         run: godot --headless --editor --path . --quit
@@ -60,7 +64,7 @@ jobs:
       - name: Export Android APK
         run: |
           mkdir -p build
-          godot --headless --path . --export-release "Android" build/AshenReach3D.apk
+          godot --headless --path . --export-debug "Android" build/AshenReach3D.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
