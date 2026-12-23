@@ -21,6 +21,8 @@ class AgentAccessibilityService : AccessibilityService() {
 
     private var windowManager: WindowManager? = null
     private var captureButton: TextView? = null
+    @Volatile private var captureInProgress = false
+    @Volatile private var lastCaptureStartedAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -83,9 +85,13 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
     private fun captureCurrentScreen() {
-        if (Build.VERSION.SDK_INT < 30) return
+        if (Build.VERSION.SDK_INT < 30 || captureInProgress) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastCaptureStartedAt < 2500L) return
+        captureInProgress = true
+        lastCaptureStartedAt = now
         val button = captureButton
-        button?.text = "Сканирую…"
+        button?.apply { isEnabled = false; alpha = 0.65f; text = "Сканирую…" }
         removeCaptureButton()
         try {
             takeScreenshot(
@@ -100,7 +106,8 @@ class AgentAccessibilityService : AccessibilityService() {
                             wrapped?.let { if (it !== bitmap) it.recycle() }
                             hardware.close()
                             if (bitmap == null) {
-                                button?.text = "↗  В Ashen"
+                                captureInProgress = false
+                                showCaptureButton()
                                 return
                             }
                             pendingScreenCapture?.recycle()
@@ -111,19 +118,24 @@ class AgentAccessibilityService : AccessibilityService() {
                             }
                             startActivity(launch)
                         } catch (_: Exception) {
+                            captureInProgress = false
                             showCaptureButton()
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
+                        captureInProgress = false
                         showCaptureButton()
                     }
                 }
             )
         } catch (_: Exception) {
+            captureInProgress = false
             showCaptureButton()
         }
     }
+
+    fun onCaptureConsumed() { captureInProgress = false }
 
     fun openApp(packageName: String, appName: String = ""): Boolean {
         return try {
