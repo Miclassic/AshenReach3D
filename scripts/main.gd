@@ -17,6 +17,15 @@ var joystick_origin := Vector2.ZERO
 var hud: Label
 var joystick_pad: Control
 var joystick_knob: ColorRect
+var hero_visual: Node3D
+var sword_pivot: Node3D
+var hero_left_leg: Node3D
+var hero_right_leg: Node3D
+var hero_left_arm: Node3D
+var hero_right_arm: Node3D
+var hero_anim_time := 0.0
+var attack_anim := 0.0
+var hurt_flash := 0.0
 
 func _ready() -> void:
     _build_world()
@@ -85,37 +94,79 @@ func _build_hero() -> void:
     hero = CharacterBody3D.new()
     hero.name = "Wanderer"
     add_child(hero)
-    var body := MeshInstance3D.new()
-    var capsule := CapsuleMesh.new()
-    capsule.radius = 0.42
-    capsule.height = 1.65
-    body.mesh = capsule
-    body.material_override = _mat(Color(0.12, 0.24, 0.32), 0.38, 0.35)
-    body.position.y = 0.85
-    hero.add_child(body)
-    var head := MeshInstance3D.new()
-    var sphere := SphereMesh.new()
-    sphere.radius = 0.23
-    sphere.height = 0.46
-    head.mesh = sphere
-    head.material_override = _mat(Color(0.68, 0.53, 0.4))
-    head.position.y = 1.78
-    hero.add_child(head)
-    var sword := MeshInstance3D.new()
-    var blade := BoxMesh.new()
-    blade.size = Vector3(0.09, 0.85, 0.13)
-    sword.mesh = blade
-    sword.material_override = _mat(Color(0.72, 0.78, 0.83), 0.22, 0.85)
-    sword.position = Vector3(0.48, 1.0, -0.12)
-    sword.rotation.z = deg_to_rad(-22)
-    hero.add_child(sword)
+    hero_visual = Node3D.new()
+    hero.add_child(hero_visual)
+    var steel := _mat(Color(0.48, 0.57, 0.63), 0.24, 0.88)
+    var dark_steel := _mat(Color(0.10, 0.16, 0.22), 0.32, 0.72)
+    var leather := _mat(Color(0.19, 0.075, 0.035))
+    var cloth := _mat(Color(0.08, 0.19, 0.29))
+    var skin := _mat(Color(0.58, 0.39, 0.29))
+    var gold := _mat(Color(0.72, 0.48, 0.18), 0.28, 0.72)
+    hero_left_leg = _make_pivot(hero_visual, "Left leg", Vector3(-0.19, 0.43, 0))
+    hero_right_leg = _make_pivot(hero_visual, "Right leg", Vector3(0.19, 0.43, 0))
+    _make_capsule(hero_left_leg, "Left greave", Vector3(0, -0.12, 0), 0.11, 0.48, steel)
+    _make_capsule(hero_right_leg, "Right greave", Vector3(0, -0.12, 0), 0.11, 0.48, steel)
+    _make_capsule(hero_visual, "Chainmail", Vector3(0, 0.96, 0), 0.32, 0.98, dark_steel)
+    _make_box(hero_visual, "Chestplate", Vector3(0, 1.04, 0), Vector3(0.65, 0.56, 0.42), steel)
+    _make_box(hero_visual, "Blue surcoat", Vector3(0, 0.94, 0.225), Vector3(0.34, 0.58, 0.035), cloth)
+    _make_box(hero_visual, "Leather belt", Vector3(0, 0.68, 0), Vector3(0.68, 0.11, 0.44), leather)
+    _make_box(hero_visual, "Gold buckle", Vector3(0, 0.69, 0.24), Vector3(0.13, 0.13, 0.04), gold)
+    _make_sphere(hero_visual, "Face", Vector3(0, 1.63, 0), Vector3(0.25, 0.29, 0.24), skin)
+    _make_sphere(hero_visual, "Steel helmet", Vector3(0, 1.82, 0), Vector3(0.30, 0.18, 0.28), steel)
+    _make_box(hero_visual, "Visor", Vector3(0, 1.76, 0.24), Vector3(0.34, 0.07, 0.04), dark_steel)
+    _make_box(hero_visual, "Helmet crest", Vector3(0, 2.02, 0), Vector3(0.07, 0.2, 0.08), gold)
+    hero_left_arm = _make_pivot(hero_visual, "Left arm", Vector3(-0.38, 1.27, 0))
+    hero_right_arm = _make_pivot(hero_visual, "Sword arm", Vector3(0.38, 1.27, 0))
+    _make_capsule(hero_left_arm, "Left sleeve", Vector3(0, -0.24, 0), 0.13, 0.52, cloth)
+    _make_capsule(hero_right_arm, "Right sleeve", Vector3(0, -0.24, 0), 0.13, 0.52, cloth)
+    _make_sphere(hero_visual, "Left pauldron", Vector3(-0.4, 1.28, 0), Vector3(0.22, 0.17, 0.22), steel)
+    _make_sphere(hero_visual, "Right pauldron", Vector3(0.4, 1.28, 0), Vector3(0.22, 0.17, 0.22), steel)
+    sword_pivot = Node3D.new()
+    sword_pivot.position = Vector3(0, -0.48, 0.04)
+    hero_right_arm.add_child(sword_pivot)
+    _make_box(sword_pivot, "Sword grip", Vector3(0, -0.18, 0), Vector3(0.09, 0.32, 0.09), leather)
+    _make_box(sword_pivot, "Sword guard", Vector3(0, -0.02, 0), Vector3(0.34, 0.07, 0.12), gold)
+    _make_box(sword_pivot, "Long blade", Vector3(0, 0.48, 0), Vector3(0.13, 0.92, 0.055), steel)
+    _make_box(hero_visual, "Worn cloak", Vector3(0, 0.98, -0.28), Vector3(0.56, 0.92, 0.09), leather)
     var collider := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
     shape.radius = 0.4
-    shape.height = 1.7
+    shape.height = 1.95
     collider.shape = shape
-    collider.position.y = 0.85
+    collider.position.y = 0.98
     hero.add_child(collider)
+
+func _make_pivot(parent: Node3D, node_name: String, pos: Vector3) -> Node3D:
+    var pivot := Node3D.new()
+    pivot.name = node_name
+    pivot.position = pos
+    parent.add_child(pivot)
+    return pivot
+
+func _make_sphere(parent: Node3D, node_name: String, pos: Vector3, scale_value: Vector3, material: Material) -> MeshInstance3D:
+    var mesh := SphereMesh.new()
+    mesh.radius = 0.5
+    mesh.height = 1.0
+    var node := MeshInstance3D.new()
+    node.name = node_name
+    node.mesh = mesh
+    node.scale = scale_value
+    node.material_override = material
+    node.position = pos
+    parent.add_child(node)
+    return node
+
+func _make_capsule(parent: Node3D, node_name: String, pos: Vector3, radius: float, height: float, material: Material) -> MeshInstance3D:
+    var mesh := CapsuleMesh.new()
+    mesh.radius = radius
+    mesh.height = height
+    var node := MeshInstance3D.new()
+    node.name = node_name
+    node.mesh = mesh
+    node.material_override = material
+    node.position = pos
+    parent.add_child(node)
+    return node
 
 func _build_camera() -> void:
     camera = Camera3D.new()
