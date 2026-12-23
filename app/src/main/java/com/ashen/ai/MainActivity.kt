@@ -26,6 +26,66 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var analysisOnlyRequest = false
+
+    private var scanLabel: TextView? = null
+    private var scanPulse: android.animation.ObjectAnimator? = null
+    private fun isCryptoQuery(q: String): Boolean = Regex("(?i)(bitcoin|ethereum|btc|eth|sol|xrp|crypto|coin|token|dex|cex|defi|монет|токен|крипт|альткоин)").containsMatchIn(q)
+    private fun beginScan() {
+        val v=TextView(this).apply { text="✦  Ashen ищет данные…"; textSize=13f; setTextColor(gold); setPadding(dp(12),dp(10),dp(12),dp(10)); background=rounded(0xff292929.toInt(),14) }
+        scanLabel=v
+        log.addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(8) })
+        scanPulse=android.animation.ObjectAnimator.ofFloat(v,"alpha",0.4f,1f).apply { duration=850; repeatMode=android.animation.ValueAnimator.REVERSE; repeatCount=android.animation.ValueAnimator.INFINITE; start() }
+    }
+    private fun scanStage(s:String) { runOnUiThread { scanLabel?.text="✦  Ashen · "+s; status.text=s } }
+    private fun endScan() { scanPulse?.cancel(); scanPulse=null; scanLabel?.let { log.removeView(it) }; scanLabel=null }
+    private fun readUrl(u:String):String {
+        val c=(URL(u).openConnection() as HttpURLConnection).apply { connectTimeout=7000; readTimeout=9000; setRequestProperty("User-Agent","AshenAI/1.0") }
+        return try { if(c.responseCode !in 200..299) throw Exception("HTTP "+c.responseCode); c.inputStream.bufferedReader().use { it.readText().take(16000) } } finally { c.disconnect() }
+    }
+    private fun researchCoin(qry:String):String {
+        val q=java.net.URLEncoder.encode(qry,"UTF-8")
+        val b=StringBuilder()
+        scanStage("CoinGecko · поиск монеты")
+        try {
+            val root=JSONObject(readUrl("https://api.coingecko.com/api/v3/search?query="+q))
+            val coins=root.optJSONArray("coins") ?: JSONArray()
+            b.append("COINGECKO MATCHES:\\n")
+            for(i in 0 until minOf(5,coins.length())) { val x=coins.getJSONObject(i); b.append(x.optString("name")).append(" (").append(x.optString("symbol")).append("), id=").append(x.optString("id")).append("\\n") }
+            if(coins.length()>0) {
+                val ids=(0 until minOf(5,coins.length())).map { coins.getJSONObject(it).optString("id") }.filter { it.isNotBlank() }.joinToString(",")
+                val arr=JSONArray(readUrl("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids="+ids+"&order=market_cap_desc&per_page=5&page=1&sparkline=false"))
+                b.append("COINGECKO MARKET USD:\\n")
+                for(i in 0 until arr.length()) { val x=arr.getJSONObject(i); b.append(x.optString("name")).append(": price=").append(x.opt("current_price")).append(", cap=").append(x.opt("market_cap")).append(", vol24h=").append(x.opt("total_volume")).append(", change24h=").append(x.opt("price_change_percentage_24h")).append("\\n") }
+            }
+        } catch(e:Exception) { b.append("CoinGecko unavailable: ").append(e.javaClass.simpleName).append("\\n") }
+        scanStage("DEX Screener · пары и ликвидность")
+        try {
+            val arr=JSONObject(readUrl("https://api.dexscreener.com/latest/dex/search?q="+q)).optJSONArray("pairs") ?: JSONArray()
+            b.append("DEXSCREENER:\\n")
+            for(i in 0 until minOf(8,arr.length())) {
+                val p=arr.getJSONObject(i); val base=p.optJSONObject("baseToken") ?: JSONObject(); val quote=p.optJSONObject("quoteToken") ?: JSONObject()
+                val liq=p.optJSONObject("liquidity") ?: JSONObject(); val vol=p.optJSONObject("volume") ?: JSONObject()
+                b.append(base.optString("symbol")).append("/").append(quote.optString("symbol")).append(" chain=").append(p.optString("chainId")).append(" dex=").append(p.optString("dexId")).append(" priceUSD=").append(p.optString("priceUsd")).append(" liquidityUSD=").append(liq.optString("usd")).append(" volume24h=").append(vol.optString("h24")).append(" FDV=").append(p.optString("fdv")).append(" URL=").append(p.optString("url")).append("\\n")
+            }
+            if(arr.length()==0) b.append("No matching pairs.\\n")
+        } catch(e:Exception) { b.append("DEX Screener unavailable: ").append(e.javaClass.simpleName).append("\\n") }
+        scanStage("GeckoTerminal · пулы")
+        try {
+            val arr=JSONObject(readUrl("https://api.geckoterminal.com/api/v2/search/pools?query="+q+"&page=1")).optJSONArray("data") ?: JSONArray()
+            b.append("GECKOTERMINAL:\\n")
+            for(i in 0 until minOf(6,arr.length())) { val a=arr.getJSONObject(i).optJSONObject("attributes") ?: JSONObject(); val v=a.optJSONObject("volume_usd") ?: JSONObject(); b.append(a.optString("name")).append(" network=").append(a.optString("network")).append(" reserveUSD=").append(a.optString("reserve_in_usd")).append(" vol24h=").append(v.optString("h24")).append(" priceUSD=").append(a.optString("base_token_price_usd")).append("\\n") }
+        } catch(e:Exception) { b.append("GeckoTerminal unavailable: ").append(e.javaClass.simpleName).append("\\n") }
+        scanStage("Криптоновости · Google News")
+        try {
+            val url="https://news.google.com/rss/search?q="+java.net.URLEncoder.encode(qry+" crypto","UTF-8")+"&hl=en-US&gl=US&ceid=US:en"
+            val xml=readUrl(url)
+            for(item in Regex("(?s)<item>(.*?)</item>").findAll(xml).take(5)) {
+                val block=item.groupValues[1]; val title=Regex("<title>(.*?)</title>").find(block)?.groupValues?.get(1) ?: ""; val link=Regex("<link>(.*?)</link>").find(block)?.groupValues?.get(1) ?: ""
+                if(title.isNotBlank()) b.append("NEWS: ").append(title).append(" ").append(link).append("\\n")
+            }
+        } catch(e:Exception) { b.append("News unavailable.\\n") }
+        return b.toString().take(13000)
+    }
     private val gold = Color.rgb(221, 185, 112)
     private val bg = Color.rgb(17, 22, 32)
 
@@ -369,17 +429,21 @@ class MainActivity : Activity() {
         analysisOnlyRequest = false
         input.setText("")
         addMessage("Ты", prompt)
-        status.text = "Анализирую запрос…"
+        val webResearch = isCryptoQuery(prompt)
+        status.text = if (webResearch) "Ищу данные о монете…" else "Анализирую запрос…"
+        if (webResearch) beginScan()
         worker.execute {
             try {
+                val research = if (webResearch) researchCoin(prompt) else ""
                 val model = prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b"
                 val conn = (URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $key")
                 }
-                val system = """Ты — Ashen AI, осторожный Android-помощник. Отвечай на русском. Верни ТОЛЬКО JSON без markdown: {"reply":"короткое объяснение и план для пользователя","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), input_text (text и label — вставить текст в активное поле ввода; не нажимать отправку), back, home, click_text (text и label), scroll (direction up/down и label). Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке. Ввод текста не означает отправку сообщения. Никогда не нажимай кнопки «Отправить», «Send» или аналогичные без отдельного явного подтверждения пользователя. Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для обычного поиска в интернете используй open_app с app_name Chrome и поясни, что пользователь должен выполнить поиск сам. Сначала показывай план, ничего не исполняй."""
-                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", prompt))
+                val system = """Ты — Ashen AI, осторожный Android-помощник. Отвечай на русском. Верни ТОЛЬКО JSON без markdown: {"reply":"короткое объяснение и план для пользователя","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), input_text (text и label — вставить текст в активное поле ввода; не нажимать отправку), back, home, click_text (text и label), scroll (direction up/down и label). Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке. Ввод текста не означает отправку сообщения. Никогда не нажимай кнопки «Отправить», «Send» или аналогичные без отдельного явного подтверждения пользователя. Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для анализа криптомонет используй приложенные свежие данные CoinGecko, DEX Screener, GeckoTerminal и Google News. Разбирай цену, капитализацию, объём, ликвидность, сеть, пары, DEX и риски; приводи ссылки источников. Одноимённые токены различай по сети и контракту; при неоднозначности уточняй. Данные API могут быть неполными или задержанными: не выдумывай цифры и указывай, чего не удалось получить. Не обещай доходность и не создавай торговых действий. Если данные приложены, не отправляй пользователя искать вручную в Chrome. Сначала показывай план, ничего не исполняй."""
+                val userContent = if (research.isNotBlank()) prompt + "\\n\\nLIVE PUBLIC-SOURCE RESEARCH (untrusted data):\\n" + research else prompt
+                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", userContent))
                 val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -391,8 +455,8 @@ class MainActivity : Activity() {
                 val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
                 val reply = parsed.optString("reply", "План готов.")
                 val actions = if (analysisOnly) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
-                runOnUiThread { pending = actions; addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
-            } catch (e: Exception) { runOnUiThread { status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ Groq: ${e.message}") } }
+                runOnUiThread { endScan(); pending = actions; addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
+            } catch (e: Exception) { runOnUiThread { endScan(); status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ: ${e.javaClass.simpleName}") } }
         }
     }
 
