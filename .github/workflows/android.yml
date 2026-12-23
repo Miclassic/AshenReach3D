@@ -43,8 +43,6 @@ jobs:
           include-templates: true
 
       - name: Configure Godot Android paths
-        env:
-          ANDROID_HOME: ${{ runner.tool_cache }}/android-sdk
         shell: bash
         run: |
           mkdir -p "$HOME/.config/godot"
