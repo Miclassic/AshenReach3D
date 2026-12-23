@@ -53,6 +53,9 @@ func _box(parent: Node3D, name: String, pos: Vector3, size: Vector3, material: M
     parent.add_child(node)
     return node
 
+func _make_box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3, material: Material) -> MeshInstance3D:
+    return _box(parent, node_name, pos, size, material)
+
 func _build_world() -> void:
     var floor_mat := _mat(Color(0.105, 0.13, 0.14))
     var stone_mat := _mat(Color(0.25, 0.27, 0.26))
