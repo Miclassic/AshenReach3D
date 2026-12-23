@@ -2,6 +2,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.EventSystems;
 using System.IO;
 
 public static class BuildScene {
@@ -9,6 +10,9 @@ public static class BuildScene {
     public static void Create() {
         var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
         var go=new GameObject("Ashen Reach Runtime"); go.AddComponent<AshenReachGame>();
+        var events=new GameObject("EventSystem");
+        events.AddComponent<EventSystem>();
+        events.AddComponent<StandaloneInputModule>();
         Directory.CreateDirectory("Assets/Scenes");
         EditorSceneManager.SaveScene(scene,"Assets/Scenes/AshenReach.unity");
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene("Assets/Scenes/AshenReach.unity",true)};
