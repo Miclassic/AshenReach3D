@@ -45,7 +45,7 @@ class AgentAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     private fun showCaptureButton() {
-        if (Build.VERSION.SDK_INT < 30 || captureButton != null) return
+        if (Build.VERSION.SDK_INT < 30 || captureButton != null || captureInProgress) return
         val wm = windowManager ?: return
         val button = TextView(this).apply {
             text = "↗  В Ashen"
