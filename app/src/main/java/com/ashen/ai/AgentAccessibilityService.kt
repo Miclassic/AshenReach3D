@@ -86,12 +86,13 @@ class AgentAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 30) return
         val button = captureButton
         button?.text = "Сканирую…"
+        removeCaptureButton()
         try {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
                 mainExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(result: ScreenshotResult) {
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                         try {
                             val hardware = result.hardwareBuffer
                             val wrapped = Bitmap.wrapHardwareBuffer(hardware, result.colorSpace)
@@ -110,17 +111,17 @@ class AgentAccessibilityService : AccessibilityService() {
                             }
                             startActivity(launch)
                         } catch (_: Exception) {
-                            button?.text = "↗  В Ashen"
+                            showCaptureButton()
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        button?.text = "Повторить"
+                        showCaptureButton()
                     }
                 }
             )
         } catch (_: Exception) {
-            button?.text = "↗  В Ashen"
+            showCaptureButton()
         }
     }
 
