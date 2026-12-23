@@ -153,7 +153,7 @@ class MainActivity : Activity() {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $key")
                 }
-                val system = """Ты — Ashen AI, осторожный Android-помощник. Отвечай на русском. Верни ТОЛЬКО JSON без markdown: {"reply":"короткое объяснение и план для пользователя","actions":[{"type":"open_app","package":"com.android.settings","label":"Открыть настройки"}]}. Разрешённые типы действий: open_app (только package и label), back, home, click_text (text и label), scroll (direction up/down и label). Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для обычного поиска в интернете используй open_app с package com.android.chrome и поясни, что пользователь должен выполнить поиск сам. Сначала показывай план, ничего не исполняй."""
+                val system = """Ты — Ashen AI, осторожный Android-помощник. Отвечай на русском. Верни ТОЛЬКО JSON без markdown: {"reply":"короткое объяснение и план для пользователя","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), back, home, click_text (text и label), scroll (direction up/down и label). Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для обычного поиска в интернете используй open_app с app_name Chrome и поясни, что пользователь должен выполнить поиск сам. Сначала показывай план, ничего не исполняй."""
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", prompt))
                 val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             val a = actions.getJSONObject(i)
             val type = a.optString("type")
             val ok = when (type) {
-                "open_app" -> service?.openApp(a.optString("package")) ?: false
+                "open_app" -> service?.openApp(a.optString("package"), a.optString("app_name")) ?: false
                 "back" -> service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK) ?: false
                 "home" -> service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME) ?: false
                 "click_text" -> service?.clickText(a.optString("text")) ?: false
