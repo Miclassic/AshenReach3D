@@ -119,9 +119,20 @@ func _build_hero() -> void:
     hero_right_leg = _make_pivot(hero_visual, "Right leg", Vector3(0.19, 0.43, 0))
     _make_capsule(hero_left_leg, "Left greave", Vector3(0, -0.12, 0), 0.11, 0.48, steel)
     _make_capsule(hero_right_leg, "Right greave", Vector3(0, -0.12, 0), 0.11, 0.48, steel)
+    _make_sphere(hero_left_leg, "Left knee guard", Vector3(0, 0.02, 0.11), Vector3(0.16, 0.14, 0.10), gold)
+    _make_sphere(hero_right_leg, "Right knee guard", Vector3(0, 0.02, 0.11), Vector3(0.16, 0.14, 0.10), gold)
+    _make_box(hero_left_leg, "Left boot", Vector3(0, -0.34, 0.09), Vector3(0.24, 0.16, 0.36), leather)
+    _make_box(hero_right_leg, "Right boot", Vector3(0, -0.34, 0.09), Vector3(0.24, 0.16, 0.36), leather)
     _make_capsule(hero_visual, "Chainmail", Vector3(0, 0.96, 0), 0.32, 0.98, dark_steel)
     _make_box(hero_visual, "Chestplate", Vector3(0, 1.04, 0), Vector3(0.65, 0.56, 0.42), steel)
+    _make_sphere(hero_visual, "Raised breastplate", Vector3(0, 1.12, 0.225), Vector3(0.48, 0.39, 0.16), steel)
+    _make_sphere(hero_visual, "Blue enamel crest", Vector3(0, 1.12, 0.375), Vector3(0.13, 0.16, 0.035), cloth)
     _make_box(hero_visual, "Blue surcoat", Vector3(0, 0.94, 0.225), Vector3(0.34, 0.58, 0.035), cloth)
+    _make_box(hero_visual, "Left chest strap", Vector3(-0.19, 1.08, 0.25), Vector3(0.07, 0.48, 0.045), leather)
+    _make_box(hero_visual, "Right chest strap", Vector3(0.19, 1.08, 0.25), Vector3(0.07, 0.48, 0.045), leather)
+    _make_sphere(hero_visual, "Chest insignia", Vector3(0, 0.91, 0.39), Vector3(0.09, 0.09, 0.035), gold)
+    _make_box(hero_visual, "Left armored skirt", Vector3(-0.22, 0.48, 0.08), Vector3(0.22, 0.34, 0.34), dark_steel)
+    _make_box(hero_visual, "Right armored skirt", Vector3(0.22, 0.48, 0.08), Vector3(0.22, 0.34, 0.34), dark_steel)
     _make_box(hero_visual, "Leather belt", Vector3(0, 0.68, 0), Vector3(0.68, 0.11, 0.44), leather)
     _make_box(hero_visual, "Gold buckle", Vector3(0, 0.69, 0.24), Vector3(0.13, 0.13, 0.04), gold)
     _make_sphere(hero_visual, "Face", Vector3(0, 1.63, 0), Vector3(0.25, 0.29, 0.24), skin)
@@ -134,12 +145,21 @@ func _build_hero() -> void:
     _make_capsule(hero_right_arm, "Right sleeve", Vector3(0, -0.24, 0), 0.13, 0.52, cloth)
     _make_sphere(hero_visual, "Left pauldron", Vector3(-0.4, 1.28, 0), Vector3(0.22, 0.17, 0.22), steel)
     _make_sphere(hero_visual, "Right pauldron", Vector3(0.4, 1.28, 0), Vector3(0.22, 0.17, 0.22), steel)
+    _make_sphere(hero_visual, "Left pauldron trim", Vector3(-0.4, 1.29, 0.08), Vector3(0.18, 0.08, 0.19), gold)
+    _make_sphere(hero_visual, "Right pauldron trim", Vector3(0.4, 1.29, 0.08), Vector3(0.18, 0.08, 0.19), gold)
+    _make_capsule(hero_left_arm, "Left steel vambrace", Vector3(0, -0.38, 0.08), 0.145, 0.28, steel)
+    _make_capsule(hero_right_arm, "Sword arm vambrace", Vector3(0, -0.38, 0.08), 0.145, 0.28, steel)
+    _make_sphere(hero_visual, "Helmet cheek left", Vector3(-0.17, 1.64, 0.12), Vector3(0.09, 0.17, 0.12), steel)
+    _make_sphere(hero_visual, "Helmet cheek right", Vector3(0.17, 1.64, 0.12), Vector3(0.09, 0.17, 0.12), steel)
+    _make_box(hero_visual, "Helmet brow", Vector3(0, 1.76, 0.245), Vector3(0.34, 0.07, 0.055), gold)
     sword_pivot = Node3D.new()
     sword_pivot.position = Vector3(0, -0.48, 0.04)
     hero_right_arm.add_child(sword_pivot)
     _make_box(sword_pivot, "Sword grip", Vector3(0, -0.18, 0), Vector3(0.09, 0.32, 0.09), leather)
     _make_box(sword_pivot, "Sword guard", Vector3(0, -0.02, 0), Vector3(0.34, 0.07, 0.12), gold)
     _make_box(sword_pivot, "Long blade", Vector3(0, 0.48, 0), Vector3(0.13, 0.92, 0.055), steel)
+    _make_box(sword_pivot, "Blade fuller", Vector3(0, 0.48, 0.031), Vector3(0.025, 0.72, 0.008), dark_steel)
+    _make_sphere(sword_pivot, "Sword pommel", Vector3(0, -0.36, 0), Vector3(0.13, 0.13, 0.13), gold)
     _make_box(hero_visual, "Worn cloak", Vector3(0, 0.98, -0.28), Vector3(0.56, 0.92, 0.09), leather)
     var collider := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
@@ -297,6 +317,10 @@ func _spawn_mob() -> void:
     _make_capsule(visual, "Ragged torso", Vector3(0, 0.78, 0), 0.34, 1.35, hide)
     _make_sphere(visual, "Demonic skull", Vector3(0, 1.55, 0.02), Vector3(0.34, 0.3, 0.3), bone)
     _make_box(visual, "Jaw", Vector3(0, 1.39, 0.22), Vector3(0.25, 0.11, 0.17), flesh)
+    _make_capsule(visual, "Rib cage", Vector3(0, 0.91, 0.23), 0.22, 0.76, flesh)
+    _make_box(visual, "Rib bone upper", Vector3(0, 1.12, 0.31), Vector3(0.54, 0.07, 0.07), bone)
+    _make_box(visual, "Rib bone lower", Vector3(0, 0.91, 0.32), Vector3(0.48, 0.06, 0.06), bone)
+    _make_sphere(visual, "Heart ember", Vector3(0, 1.04, 0.34), Vector3(0.12, 0.14, 0.07), ember)
     _make_sphere(visual, "Left ember eye", Vector3(-0.105, 1.57, 0.285), Vector3(0.07, 0.055, 0.035), ember)
     _make_sphere(visual, "Right ember eye", Vector3(0.105, 1.57, 0.285), Vector3(0.07, 0.055, 0.035), ember)
     var horn_l := _make_box(visual, "Left horn", Vector3(-0.22, 1.83, 0), Vector3(0.09, 0.42, 0.09), bone)
@@ -320,6 +344,7 @@ func _spawn_mob() -> void:
     mob.set_meta("hp", 65.0)
     mob.set_meta("attack_cd", randf_range(0.3, 1.2))
     mob.set_meta("attack_anim", 0.0)
+    mob.set_meta("attack_hit_done", true)
     mob.set_meta("stagger", 0.0)
     mob.set_meta("knockback", Vector3.ZERO)
     var collider := CollisionShape3D.new()
@@ -399,8 +424,11 @@ func _process(delta: float) -> void:
         sword_pivot.rotation.z = lerpf(sword_pivot.rotation.z, 0.0, delta * 10.0)
     if hurt_flash > 0.0:
         hero_visual.rotation.z = sin(hero_anim_time * 55.0) * 0.12
+        hero_visual.scale = Vector3(1.0, 0.94 + absf(sin(hero_anim_time * 32.0)) * 0.08, 1.0)
+        hero_left_arm.rotation.x = lerpf(hero_left_arm.rotation.x, -0.65, delta * 12.0)
     else:
         hero_visual.rotation.z = lerpf(hero_visual.rotation.z, 0.0, delta * 10.0)
+        hero_visual.scale = hero_visual.scale.lerp(Vector3.ONE, delta * 9.0)
 
 func _physics_process(delta: float) -> void:
     var direction := Vector3(move_vector.x, 0, -move_vector.y)
@@ -423,10 +451,26 @@ func _physics_process(delta: float) -> void:
         var legs: Array = mob.get_meta("legs")
         var stagger: float = maxf(0.0, float(mob.get_meta("stagger")) - delta)
         mob.set_meta("stagger", stagger)
+        var separation := Vector3.ZERO
+        for other in mobs:
+            if other != mob and is_instance_valid(other):
+                var away: Vector3 = mob.global_position - other.global_position
+                away.y = 0.0
+                var distance := away.length()
+                if distance > 0.01 and distance < 1.35:
+                    separation += away.normalized() * (1.35 - distance) * 1.8
         var walking := to_hero.length() > 1.5
         var step := sin(anim_time) if walking else sin(anim_time * 0.35) * 0.04
-        var attack_pose: float = maxf(0.0, float(mob.get_meta("attack_anim")) - delta)
+        var previous_attack: float = float(mob.get_meta("attack_anim"))
+        var attack_pose: float = maxf(0.0, previous_attack - delta)
         mob.set_meta("attack_anim", attack_pose)
+        if previous_attack > 0.0 and attack_pose <= 0.19 and not bool(mob.get_meta("attack_hit_done")):
+            mob.set_meta("attack_hit_done", true)
+            if mob.global_position.distance_to(hero.global_position) < 1.95:
+                hp = maxf(0.0, hp - 5.0)
+                hurt_flash = 0.28
+                camera_shake = 0.18
+                _spawn_hit_spark(hero.global_position + Vector3.UP * 0.95, Color(1.0, 0.12, 0.035), 0.9)
         arms[0].rotation.x = -1.35 if attack_pose > 0.0 else step * 0.55
         arms[1].rotation.x = -1.35 if attack_pose > 0.0 else -step * 0.55
         legs[0].rotation.x = -step * 0.5
@@ -439,20 +483,18 @@ func _physics_process(delta: float) -> void:
             mob.set_meta("knockback", knockback.lerp(Vector3.ZERO, delta * 7.0))
             mob.velocity.y = 0.0
         elif walking:
-            mob.velocity.x = to_hero.normalized().x * 1.65
-            mob.velocity.z = to_hero.normalized().z * 1.65
+            var steering := (to_hero.normalized() + separation).normalized()
+            mob.velocity.x = steering.x * 1.65
+            mob.velocity.z = steering.z * 1.65
             mob.look_at(mob.global_position + to_hero, Vector3.UP)
         else:
             mob.velocity.x = 0.0
             mob.velocity.z = 0.0
             var enemy_cd: float = maxf(0.0, float(mob.get_meta("attack_cd")) - delta)
             if enemy_cd <= 0.0:
-                mob.set_meta("attack_cd", 1.15)
-                mob.set_meta("attack_anim", 0.34)
-                hp = maxf(0.0, hp - 5.0)
-                hurt_flash = 0.22
-                camera_shake = 0.13
-                _spawn_hit_spark(hero.global_position + Vector3.UP * 0.9, Color(1.0, 0.12, 0.035), 0.7)
+                mob.set_meta("attack_cd", 1.35)
+                mob.set_meta("attack_anim", 0.42)
+                mob.set_meta("attack_hit_done", false)
             else:
                 mob.set_meta("attack_cd", enemy_cd)
         mob.move_and_slide()
