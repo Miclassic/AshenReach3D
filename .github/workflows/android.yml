@@ -1,0 +1,38 @@
+name: Build Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'Assets/**'
+      - 'Packages/**'
+      - 'ProjectSettings/**'
+      - '.github/workflows/android.yml'
+
+jobs:
+  build:
+    name: Unity Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Build with Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          targetPlatform: Android
+          unityVersion: 2022.3.62f1
+          buildName: AshenReach3D
+          buildsPath: build
+          buildMethod: AndroidBuildPrep.BeforeBuild
+          androidAppBundle: false
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshenReach3D-Android
+          path: build/Android/*.apk
+          if-no-files-found: error
+          retention-days: 14
