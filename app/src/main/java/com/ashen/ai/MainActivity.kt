@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var log: LinearLayout
     private lateinit var input: EditText
     private lateinit var status: TextView
+    private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var analysisOnlyRequest = false
     private val gold = Color.rgb(221, 185, 112)
@@ -82,11 +83,19 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
+
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
-            setPadding(18, 18, 18, 12)
+            setBackgroundColor(Color.rgb(33, 33, 33))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             setOnApplyWindowInsetsListener { view, insets ->
                 val top: Int
                 val bottom: Int
@@ -100,56 +109,143 @@ class MainActivity : Activity() {
                     @Suppress("DEPRECATION")
                     bottom = insets.systemWindowInsetBottom
                 }
-                view.setPadding(18, 18 + top, 18, 12 + bottom)
+                view.setPadding(dp(14), dp(8) + top, dp(14), dp(8) + bottom)
                 insets
             }
         }
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, 4, 0, 10) }
-        val title = TextView(this).apply { text = "ASHEN AI"; textSize = 24f; setTextColor(gold); typeface = android.graphics.Typeface.DEFAULT_BOLD; letterSpacing = 0.08f }
-        header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        val settings = Button(this).apply { text = "⚙ Настройки"; textSize = 13f; isAllCaps = false; setOnClickListener { showSettings() } }
-        header.addView(settings)
+
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(5), dp(2), dp(12))
+        }
+        val menu = TextView(this).apply {
+            text = "☰"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(0xffe6e6e6.toInt())
+            background = rounded(0xff303030.toInt(), 14)
+            setOnClickListener { showAppMenu(this) }
+        }
+        header.addView(menu, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        brand.addView(TextView(this).apply {
+            text = "Ashen"
+            textSize = 19f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(0xfff2f2f2.toInt())
+        })
+        brand.addView(TextView(this).apply {
+            text = "AI assistant"
+            textSize = 11f
+            setTextColor(0xff999999.toInt())
+        })
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val newChat = TextView(this).apply {
+            text = "＋"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(0xffe6e6e6.toInt())
+            background = rounded(0xff303030.toInt(), 14)
+            contentDescription = "Новый диалог"
+            setOnClickListener {
+                log.removeAllViews()
+                addMessage("Ashen AI", "Новый диалог. Чем могу помочь?")
+                status.text = "Готов к работе"
+            }
+        }
+        header.addView(newChat, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
+
         status = TextView(this).apply {
-            text = "ИИ не подключён — добавь API-ключ в настройках"
-            textSize = 12f
-            setTextColor(0xffc0cad8.toInt())
-            setPadding(12, 10, 12, 10)
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xff202a39.toInt()); cornerRadius = 16f }
+            text = "Готов к работе"
+            textSize = 11f
+            setTextColor(0xffaaaaaa.toInt())
+            setPadding(dp(3), 0, dp(3), dp(8))
         }
-        root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 12 })
-        val scroll = ScrollView(this).apply { clipToPadding = false; isFillViewport = false }
-        log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 6, 0, 12) }
-        scroll.addView(log)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        root.addView(status)
+
+        chatScroll = ScrollView(this).apply {
+            clipToPadding = false
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        log = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(12), dp(2), dp(18))
+        }
+        chatScroll.addView(log, ScrollView.LayoutParams(-1, -2))
+        root.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            background = rounded(0xff303030.toInt(), 25)
+            setPadding(dp(10), dp(7), dp(7), dp(7))
+            elevation = dp(2).toFloat()
+        }
         input = EditText(this).apply {
-            hint = "Напиши, что нужно сделать…"
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xff8792a5.toInt())
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xff252e3d.toInt()); cornerRadius = 18f }
+            hint = "Спроси что-нибудь"
+            textSize = 15f
+            setTextColor(0xfff0f0f0.toInt())
+            setHintTextColor(0xff929292.toInt())
+            background = null
             minLines = 1
-            maxLines = 4
-            setPadding(14, 12, 14, 12)
+            maxLines = 5
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                    sendRequest()
+                    true
+                } else false
+            }
         }
-        row.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        val send = Button(this).apply { text = "План"; isAllCaps = false; setOnClickListener { sendRequest() } }
-        row.addView(send)
-        root.addView(row)
-        val accessInfo = TextView(this).apply {
-            text = "Чтобы Ashen AI мог нажимать кнопки и управлять экраном, включи службу специальных возможностей."
-            textSize = 12f
-            setTextColor(0xffaab4c5.toInt())
-            setPadding(2, 10, 2, 4)
+        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        val send = TextView(this).apply {
+            text = "↑"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(0xfff2f2f2.toInt(), 22).also { it.setColor(0xfff2f2f2.toInt()) }
+            setTextColor(0xff202020.toInt())
+            contentDescription = "Отправить запрос"
+            setOnClickListener { sendRequest() }
         }
-        root.addView(accessInfo)
-        val access = Button(this).apply {
-            text = "Как разрешить управление экраном"
-            isAllCaps = false
-            setOnClickListener { showAccessibilityHelp() }
+        composer.addView(send, LinearLayout.LayoutParams(dp(42), dp(42)))
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(6)
+        })
+
+        val footer = TextView(this).apply {
+            text = "Ashen может ошибаться. Проверяй важные действия."
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(0xff858585.toInt())
+            setPadding(0, dp(8), 0, dp(2))
         }
-        root.addView(access)
+        root.addView(footer)
         setContentView(root)
+    }
+
+    private fun showAppMenu(anchor: View) {
+        android.widget.PopupMenu(this, anchor).apply {
+            menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
+            menu.add("Управление экраном").setOnMenuItemClickListener { showAccessibilityHelp(); true }
+            menu.add("Статус подключения").setOnMenuItemClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Состояние Ashen")
+                    .setMessage(status.text.toString() + "\\n\\nGroq: " +
+                        if ((prefs.getString("api_key", "") ?: "").isNotBlank()) "ключ сохранён" else "ключ не добавлен" +
+                        "\\nУправление экраном: " + if (AgentAccessibilityService.instance != null) "включено" else "не подключено")
+                    .setPositiveButton("ОК", null).show()
+                true
+            }
+            show()
+        }
     }
 
     private fun showAccessibilityHelp() {
@@ -177,11 +273,54 @@ class MainActivity : Activity() {
     }
 
     private fun addMessage(who: String, message: String) {
-        val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14, 10, 14, 10); setBackgroundColor(if (who == "Ты") 0xff29374a.toInt() else 0xff202a39.toInt()) }
-        val label = TextView(this).apply { text = who; textSize = 12f; setTextColor(gold) }
-        val body = TextView(this).apply { text = message; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, 4, 0, 0) }
-        card.addView(label); card.addView(body)
-        log.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        val isUser = who == "Ты"
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (isUser) Gravity.END else Gravity.START
+            setPadding(0, dp(5), 0, dp(9))
+        }
+        if (!isUser) {
+            val avatar = TextView(this).apply {
+                text = "✦"
+                textSize = 17f
+                gravity = Gravity.CENTER
+                setTextColor(0xfff0f0f0.toInt())
+                background = rounded(0xff444444.toInt(), 18)
+            }
+            line.addView(avatar, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+                rightMargin = dp(10)
+                topMargin = dp(2)
+            })
+        }
+        val bubble = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(11))
+            if (isUser) background = rounded(0xff303030.toInt(), 20)
+        }
+        if (!isUser) {
+            bubble.addView(TextView(this).apply {
+                text = "Ashen"
+                textSize = 12f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(0xffd4d4d4.toInt())
+                setPadding(0, 0, 0, dp(4))
+            })
+        }
+        val body = TextView(this).apply {
+            text = message
+            textSize = 15f
+            setTextColor(0xffeeeeee.toInt())
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextIsSelectable(true)
+        }
+        bubble.addView(body)
+        val maxWidth = (resources.displayMetrics.widthPixels * if (isUser) 0.82f else 0.88f).toInt()
+        line.addView(bubble, LinearLayout.LayoutParams(maxWidth, -2))
+        log.addView(line, LinearLayout.LayoutParams(-1, -2))
+        line.alpha = 0f
+        line.translationY = dp(10).toFloat()
+        line.animate().alpha(1f).translationY(0f).setDuration(240).start()
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun sendRequest() {
