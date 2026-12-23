@@ -144,7 +144,13 @@ class MainActivity : Activity() {
                     .append(", volume24h=").append(x.optString("volume")).append("\n")
             } catch(e:Exception) { b.append("Coinbase CEX unavailable: ").append(e.javaClass.simpleName).append("\n") }
         }
-        if (ticker != null) {\n            scanStage("Binance · свечи и индикаторы")\n            appendBinanceTimeframe(ticker, "15m", b)\n            appendBinanceTimeframe(ticker, "1h", b)\n            appendBinanceTimeframe(ticker, "4h", b)\n        }\n        scanStage("GeckoTerminal · пулы")
+        if (ticker != null) {
+            scanStage("Binance · свечи и индикаторы")
+            appendBinanceTimeframe(ticker, "15m", b)
+            appendBinanceTimeframe(ticker, "1h", b)
+            appendBinanceTimeframe(ticker, "4h", b)
+        }
+        scanStage("GeckoTerminal · пулы")
         try {
             val arr=JSONObject(readUrl("https://api.geckoterminal.com/api/v2/search/pools?query="+q+"&page=1")).optJSONArray("data") ?: JSONArray()
             b.append("GECKOTERMINAL:\n")
