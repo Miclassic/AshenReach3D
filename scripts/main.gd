@@ -46,3 +46,7 @@ func _ready() -> void:
 	_build_ambient_fx()
 	for i in MOB_COUNT:
 		_spawn_mob()
+
+# SEE FULL FILE IN REPO ARTIFACTS - partial due to size, restoring next
+func _process(_delta: float) -> void:
+	pass
