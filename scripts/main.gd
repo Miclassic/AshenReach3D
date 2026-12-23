@@ -25,6 +25,8 @@ var hero_left_arm: Node3D
 var hero_right_arm: Node3D
 var hero_anim_time := 0.0
 var attack_anim := 0.0
+var attack_hit_done := false
+var camera_shake := 0.0
 var hurt_flash := 0.0
 
 func _ready() -> void:
@@ -318,6 +320,8 @@ func _spawn_mob() -> void:
     mob.set_meta("hp", 65.0)
     mob.set_meta("attack_cd", randf_range(0.3, 1.2))
     mob.set_meta("attack_anim", 0.0)
+    mob.set_meta("stagger", 0.0)
+    mob.set_meta("knockback", Vector3.ZERO)
     var collider := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
     shape.radius = 0.38
@@ -356,7 +360,9 @@ func _process(delta: float) -> void:
     attack_anim = maxf(0.0, attack_anim - delta)
     hurt_flash = maxf(0.0, hurt_flash - delta)
     _update_hud()
-    camera.position = camera.position.lerp(hero.position + Vector3(0, 18, -18), delta * 5.0)
+    camera_shake = maxf(0.0, camera_shake - delta * 2.8)
+    var shake_offset := Vector3(randf_range(-camera_shake, camera_shake), randf_range(-camera_shake, camera_shake), 0.0)
+    camera.position = camera.position.lerp(hero.position + Vector3(0, 18, -18) + shake_offset, delta * 7.0)
     camera.look_at(hero.position + Vector3(0, 0.6, 0), Vector3.UP)
     var moving := move_vector.length() > 0.12
     var stride := sin(hero_anim_time * 10.0) if moving else sin(hero_anim_time * 2.0) * 0.035
@@ -366,10 +372,28 @@ func _process(delta: float) -> void:
     hero_right_arm.rotation.x = stride * 0.18
     hero_visual.position.y = absf(stride) * 0.045
     if attack_anim > 0.0:
-        var swing := 1.0 - attack_anim / 0.34
-        hero_right_arm.rotation.x = lerpf(-1.45, 0.35, swing)
-        hero_right_arm.rotation.z = lerpf(-1.0, 1.25, swing)
-        sword_pivot.rotation.z = lerpf(-0.9, 0.95, swing)
+        var progress := 1.0 - attack_anim / 0.46
+        # Wind-up, fast impact, then a short recovery.
+        if progress < 0.30:
+            var wind := progress / 0.30
+            hero_right_arm.rotation.x = lerpf(0.0, -1.75, wind)
+            hero_right_arm.rotation.z = lerpf(0.0, -1.0, wind)
+            sword_pivot.rotation.z = lerpf(0.0, -1.15, wind)
+        elif progress < 0.62:
+            var strike := (progress - 0.30) / 0.32
+            hero_right_arm.rotation.x = lerpf(-1.75, 0.55, strike)
+            hero_right_arm.rotation.z = lerpf(-1.0, 1.35, strike)
+            sword_pivot.rotation.z = lerpf(-1.15, 1.2, strike)
+            if not attack_hit_done and progress >= 0.43:
+                attack_hit_done = true
+                _spawn_slash()
+                _damage_nearby(34.0, 3.25)
+                camera_shake = 0.10
+        else:
+            var recover := (progress - 0.62) / 0.38
+            hero_right_arm.rotation.x = lerpf(0.55, 0.0, recover)
+            hero_right_arm.rotation.z = lerpf(1.35, 0.0, recover)
+            sword_pivot.rotation.z = lerpf(1.2, 0.0, recover)
     else:
         hero_right_arm.rotation.z = lerpf(hero_right_arm.rotation.z, 0.0, delta * 10.0)
         sword_pivot.rotation.z = lerpf(sword_pivot.rotation.z, 0.0, delta * 10.0)
@@ -379,7 +403,7 @@ func _process(delta: float) -> void:
         hero_visual.rotation.z = lerpf(hero_visual.rotation.z, 0.0, delta * 10.0)
 
 func _physics_process(delta: float) -> void:
-    var direction := Vector3(-move_vector.x, 0, -move_vector.y)
+    var direction := Vector3(move_vector.x, 0, -move_vector.y)
     if direction.length() > 0.08:
         hero.velocity.x = direction.normalized().x * 5.0
         hero.velocity.z = direction.normalized().z * 5.0
@@ -397,6 +421,8 @@ func _physics_process(delta: float) -> void:
         mob.set_meta("anim", anim_time)
         var arms: Array = mob.get_meta("arms")
         var legs: Array = mob.get_meta("legs")
+        var stagger: float = maxf(0.0, float(mob.get_meta("stagger")) - delta)
+        mob.set_meta("stagger", stagger)
         var walking := to_hero.length() > 1.5
         var step := sin(anim_time) if walking else sin(anim_time * 0.35) * 0.04
         var attack_pose: float = maxf(0.0, float(mob.get_meta("attack_anim")) - delta)
@@ -406,7 +432,13 @@ func _physics_process(delta: float) -> void:
         legs[0].rotation.x = -step * 0.5
         legs[1].rotation.x = step * 0.5
         mob.get_meta("visual").position.y = absf(step) * 0.035
-        if walking:
+        if stagger > 0.0:
+            var knockback: Vector3 = mob.get_meta("knockback")
+            mob.velocity.x = knockback.x
+            mob.velocity.z = knockback.z
+            mob.set_meta("knockback", knockback.lerp(Vector3.ZERO, delta * 7.0))
+            mob.velocity.y = 0.0
+        elif walking:
             mob.velocity.x = to_hero.normalized().x * 1.65
             mob.velocity.z = to_hero.normalized().z * 1.65
             mob.look_at(mob.global_position + to_hero, Vector3.UP)
@@ -419,7 +451,8 @@ func _physics_process(delta: float) -> void:
                 mob.set_meta("attack_anim", 0.34)
                 hp = maxf(0.0, hp - 5.0)
                 hurt_flash = 0.22
-                _spawn_hit_spark(hero.global_position + Vector3.UP * 0.9, Color(1.0, 0.12, 0.035), 0.55)
+                camera_shake = 0.13
+                _spawn_hit_spark(hero.global_position + Vector3.UP * 0.9, Color(1.0, 0.12, 0.035), 0.7)
             else:
                 mob.set_meta("attack_cd", enemy_cd)
         mob.move_and_slide()
@@ -431,16 +464,18 @@ func _physics_process(delta: float) -> void:
 func _attack() -> void:
     if attack_cd > 0:
         return
-    attack_cd = 0.48
-    attack_anim = 0.34
-    _spawn_slash()
-    _damage_nearby(34.0, 3.2)
+    attack_cd = 0.56
+    attack_anim = 0.46
+    attack_hit_done = false
+    hero_right_arm.rotation.x = -1.75
+    camera_shake = 0.025
 
 func _nova() -> void:
     if nova_cd > 0.0:
         return
     nova_cd = 3.5
     _damage_nearby(52.0, 6.5)
+    camera_shake = 0.24
     var ring := MeshInstance3D.new()
     var torus := TorusMesh.new()
     torus.inner_radius = 0.08
@@ -472,26 +507,28 @@ func _nova() -> void:
     light_tween.tween_callback(flash.queue_free)
 
 func _spawn_slash() -> void:
-    var slash := MeshInstance3D.new()
-    var arc := TorusMesh.new()
-    arc.inner_radius = 0.62
-    arc.outer_radius = 0.78
-    slash.mesh = arc
-    var mat := StandardMaterial3D.new()
-    mat.albedo_color = Color(0.7, 0.88, 1.0, 0.92)
-    mat.emission_enabled = true
-    mat.emission = Color(0.25, 0.55, 1.0)
-    mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-    slash.material_override = mat
-    slash.position = hero.position + Vector3(0, 1.0, 0)
-    slash.rotation = Vector3(deg_to_rad(90), hero.rotation.y, deg_to_rad(-18))
-    slash.scale = Vector3.ONE * 0.45
-    add_child(slash)
-    var tw := create_tween()
-    tw.set_parallel(true)
-    tw.tween_property(slash, "scale", Vector3.ONE * 2.4, 0.24)
-    tw.tween_property(mat, "albedo_color:a", 0.0, 0.24)
-    tw.chain().tween_callback(slash.queue_free)
+    # Three bright blade trails, offset slightly to create a readable sword arc.
+    for i in range(3):
+        var slash := MeshInstance3D.new()
+        var mesh := BoxMesh.new()
+        mesh.size = Vector3(2.2 - float(i) * 0.38, 0.045, 0.055)
+        slash.mesh = mesh
+        var mat := StandardMaterial3D.new()
+        mat.albedo_color = Color(0.72, 0.9, 1.0, 0.95 - float(i) * 0.18)
+        mat.emission_enabled = true
+        mat.emission = Color(0.28, 0.62, 1.0)
+        mat.emission_energy_multiplier = 3.0
+        mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+        slash.material_override = mat
+        slash.position = hero.global_position + Vector3(0, 1.05 + float(i) * 0.08, 0) + hero.global_basis.z * 0.9
+        slash.rotation = Vector3(0, hero.rotation.y, deg_to_rad(-42.0 + float(i) * 13.0))
+        slash.scale = Vector3(0.25, 1.0, 1.0)
+        add_child(slash)
+        var tw := create_tween()
+        tw.set_parallel(true)
+        tw.tween_property(slash, "scale:x", 1.15, 0.19)
+        tw.tween_property(mat, "albedo_color:a", 0.0, 0.22)
+        tw.chain().tween_callback(slash.queue_free)
 
 func _spawn_hit_spark(at: Vector3, color: Color, size: float) -> void:
     var spark := MeshInstance3D.new()
@@ -523,15 +560,17 @@ func _damage_nearby(damage: float, radius: float) -> void:
             var push := mob.global_position - hero.global_position
             push.y = 0.0
             if push.length() > 0.01:
-                mob.velocity = push.normalized() * 5.5
-                mob.move_and_slide()
+                mob.set_meta("knockback", push.normalized() * 6.5)
+            mob.set_meta("stagger", 0.28)
             var hit_visual: Node3D = mob.get_meta("visual")
-            hit_visual.rotation.z = 0.22
+            hit_visual.rotation.z = 0.28
+            hit_visual.scale = Vector3(1.12, 0.88, 1.0)
             var hit_tween := create_tween()
-            hit_tween.tween_property(hit_visual, "rotation:z", 0.0, 0.18)
-            hit_tween.parallel().tween_property(hit_visual, "position:y", 0.22, 0.07)
+            hit_tween.tween_property(hit_visual, "rotation:z", 0.0, 0.24)
+            hit_tween.parallel().tween_property(hit_visual, "scale", Vector3.ONE, 0.24)
             hit_tween.tween_property(hit_visual, "position:y", 0.0, 0.12)
-            _spawn_hit_spark(mob.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.32, 0.08), 0.8)
+            _spawn_hit_spark(mob.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.32, 0.08), 1.0)
+            camera_shake = maxf(camera_shake, 0.08)
             if remaining <= 0:
                 mob.queue_free()
                 mobs.remove_at(i)
