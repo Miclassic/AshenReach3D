@@ -44,11 +44,58 @@ class MainActivity : Activity() {
     private fun endScan() { scanPulse?.cancel(); scanPulse=null; scanLabel?.let { log.removeView(it) }; scanLabel=null }
     private fun readUrl(u:String):String {
         val c=(URL(u).openConnection() as HttpURLConnection).apply { connectTimeout=7000; readTimeout=9000; setRequestProperty("User-Agent","AshenAI/1.0") }
-        return try { if(c.responseCode !in 200..299) throw Exception("HTTP "+c.responseCode); c.inputStream.bufferedReader().use { it.readText().take(16000) } } finally { c.disconnect() }
+        return try { if(c.responseCode !in 200..299) throw Exception("HTTP "+c.responseCode); c.inputStream.bufferedReader().use { it.readText().take(120000) } } finally { c.disconnect() }
+    }
+    private fun appendBinanceTimeframe(ticker: String, interval: String, out: StringBuilder) {
+        try {
+            val rows = JSONArray(readUrl("https://api.binance.com/api/v3/klines?symbol=" + ticker + "USDT&interval=" + interval + "&limit=250"))
+            val closes = mutableListOf<Double>()
+            val highs = mutableListOf<Double>()
+            val lows = mutableListOf<Double>()
+            val volumes = mutableListOf<Double>()
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONArray(i)
+                closes.add(row.getString(4).toDouble())
+                highs.add(row.getString(2).toDouble())
+                lows.add(row.getString(3).toDouble())
+                volumes.add(row.getString(5).toDouble())
+            }
+            fun ema(period: Int): Double? {
+                if (closes.size < period) return null
+                val k = 2.0 / (period + 1.0)
+                var value = closes.take(period).average()
+                for (i in period until closes.size) value = closes[i] * k + value * (1.0 - k)
+                return value
+            }
+            val gains = mutableListOf<Double>()
+            val losses = mutableListOf<Double>()
+            val trs = mutableListOf<Double>()
+            for (i in 1 until closes.size) {
+                val delta = closes[i] - closes[i - 1]
+                gains.add(maxOf(delta, 0.0)); losses.add(maxOf(-delta, 0.0))
+                trs.add(maxOf(highs[i] - lows[i], kotlin.math.abs(highs[i] - closes[i - 1]), kotlin.math.abs(lows[i] - closes[i - 1])))
+            }
+            val avgGain = gains.takeLast(14).average()
+            val avgLoss = losses.takeLast(14).average()
+            val rsi = if (avgLoss == 0.0) 100.0 else 100.0 - 100.0 / (1.0 + avgGain / avgLoss)
+            val macd = (ema(12) ?: 0.0) - (ema(26) ?: 0.0)
+            val last = rows.getJSONArray(rows.length() - 1)
+            out.append("BINANCE OHLCV ").append(ticker).append("USDT ").append(interval)
+                .append(" bars=").append(rows.length()).append(" lastCloseTime=").append(last.getLong(6))
+                .append(" EMA20=").append(ema(20)).append(" EMA50=").append(ema(50)).append(" EMA200=").append(ema(200))
+                .append(" RSI14_simple=").append(rsi).append(" ATR14_simple=").append(trs.takeLast(14).average())
+                .append(" MACD12-26=").append(macd).append(" volumeLast=").append(volumes.lastOrNull()).append("\n")
+            out.append("RECENT_CANDLES ").append(interval).append(" (openTime,open,high,low,close,baseVolume):\n")
+            for (i in maxOf(0, rows.length() - 8) until rows.length()) {
+                val row = rows.getJSONArray(i)
+                out.append(row.getLong(0)).append(',').append(row.getString(1)).append(',').append(row.getString(2)).append(',')
+                    .append(row.getString(3)).append(',').append(row.getString(4)).append(',').append(row.getString(5)).append("\n")
+            }
+        } catch (e: Exception) { out.append("BINANCE KLINES ").append(interval).append(" unavailable: ").append(e.javaClass.simpleName).append("\n") }
     }
     private fun researchCoin(qry:String):String {
         val snapshotSymbol = Regex("""(?i)"symbol"\\s*:\\s*"([A-Z0-9]{2,20})"""").find(qry)?.groupValues?.get(1)
-        val explicitPair = Regex("""(?i)\\b([A-Z0-9]{2,20})USDT\\b""").find(qry)?.groupValues?.get(1)
+        val explicitPair = Regex("(?i)([A-Z0-9]{2,20})USDT").find(qry)?.groupValues?.get(1)
         val explicitTicker = Regex("""(?iu)(?:монет[аеуы]?|токен[а-я]*|coin|token)\\s+([A-Z][A-Z0-9]{1,19})\\b""").find(qry)?.groupValues?.get(1)
         val known = Regex("(?i)\\b(bitcoin|ethereum|solana|dogecoin|binance coin|ripple|btc|eth|sol|xrp|doge|bnb|ada|avax|dot|link|ton|sui|near|trx|ltc|shib|pepe|wlfi)\\b").find(qry)?.value
         val searchTerm = snapshotSymbol?.replace(Regex("(?i)USDT$"), "") ?: explicitPair ?: explicitTicker ?: known ?: qry.trim()
@@ -78,7 +125,7 @@ class MainActivity : Activity() {
             }
             if(arr.length()==0) b.append("No matching pairs.\n")
         } catch(e:Exception) { b.append("DEX Screener unavailable: ").append(e.javaClass.simpleName).append("\n") }
-        val ticker = Regex("(?i)(?<![A-Z0-9])(BTC|ETH|SOL|XRP|DOGE|BNB|ADA|AVAX|DOT|LINK|LTC|TRX|SHIB)(?![A-Z0-9])").find(qry)?.value?.uppercase()
+        val ticker = Regex("(?i)([A-Z0-9]{2,20})USDT").find(qry)?.groupValues?.get(1)?.uppercase()
         if (ticker != null) {
             scanStage("Binance · CEX котировки")
             try {
@@ -97,7 +144,7 @@ class MainActivity : Activity() {
                     .append(", volume24h=").append(x.optString("volume")).append("\n")
             } catch(e:Exception) { b.append("Coinbase CEX unavailable: ").append(e.javaClass.simpleName).append("\n") }
         }
-        scanStage("GeckoTerminal · пулы")
+        if (ticker != null) {\n            scanStage("Binance · свечи и индикаторы")\n            appendBinanceTimeframe(ticker, "15m", b)\n            appendBinanceTimeframe(ticker, "1h", b)\n            appendBinanceTimeframe(ticker, "4h", b)\n        }\n        scanStage("GeckoTerminal · пулы")
         try {
             val arr=JSONObject(readUrl("https://api.geckoterminal.com/api/v2/search/pools?query="+q+"&page=1")).optJSONArray("data") ?: JSONArray()
             b.append("GECKOTERMINAL:\n")
@@ -695,7 +742,7 @@ class MainActivity : Activity() {
                 val watch = parsed.optString("watch", "")
                 val actions = if (analysisOnly || imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 runOnUiThread { AgentAccessibilityService.instance?.onCaptureConsumed(); endScan(); pending = actions; if (webResearch || imageForRequest != null) addAshenMessage(reply, details, important, watch, imageForRequest) else addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
-            } catch (e: Exception) { runOnUiThread { endScan(); status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ: ${e.javaClass.simpleName}") } }
+            } catch (e: Exception) { runOnUiThread { AgentAccessibilityService.instance?.onCaptureConsumed(); endScan(); status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ: ${e.javaClass.simpleName}") } }
         }
     }
 
