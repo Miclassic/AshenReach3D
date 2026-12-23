@@ -266,27 +266,53 @@ func _button_style(color: Color) -> StyleBoxFlat:
     return style
 
 func _spawn_mob() -> void:
-    var mob := Node3D.new()
+    var mob := CharacterBody3D.new()
     mob.name = "Ash fiend"
     var angle := randf() * TAU
     var radius := randf_range(9.0, 20.0)
     mob.position = Vector3(cos(angle) * radius, 0, sin(angle) * radius)
-    var torso := MeshInstance3D.new()
-    var capsule := CapsuleMesh.new()
-    capsule.radius = 0.43
-    capsule.height = 1.45
-    torso.mesh = capsule
-    torso.material_override = _mat(Color(0.42, 0.105, 0.075))
-    torso.position.y = 0.75
-    mob.add_child(torso)
-    var skull := MeshInstance3D.new()
-    var sphere := SphereMesh.new()
-    sphere.radius = 0.25
-    skull.mesh = sphere
-    skull.material_override = _mat(Color(0.62, 0.37, 0.26))
-    skull.position.y = 1.55
-    mob.add_child(skull)
+    var visual := Node3D.new()
+    mob.add_child(visual)
+    var hide := _mat(Color(0.16, 0.035, 0.028), 0.9)
+    var flesh := _mat(Color(0.39, 0.09, 0.055), 0.82)
+    var bone := _mat(Color(0.58, 0.43, 0.30), 0.9)
+    var ember := StandardMaterial3D.new()
+    ember.albedo_color = Color(0.95, 0.1, 0.015)
+    ember.emission_enabled = true
+    ember.emission = Color(0.95, 0.025, 0.005)
+    ember.emission_energy_multiplier = 2.0
+    _make_capsule(visual, "Ragged torso", Vector3(0, 0.78, 0), 0.34, 1.35, hide)
+    _make_sphere(visual, "Demonic skull", Vector3(0, 1.55, 0.02), Vector3(0.34, 0.3, 0.3), bone)
+    _make_box(visual, "Jaw", Vector3(0, 1.39, 0.22), Vector3(0.25, 0.11, 0.17), flesh)
+    _make_sphere(visual, "Left ember eye", Vector3(-0.105, 1.57, 0.285), Vector3(0.07, 0.055, 0.035), ember)
+    _make_sphere(visual, "Right ember eye", Vector3(0.105, 1.57, 0.285), Vector3(0.07, 0.055, 0.035), ember)
+    var horn_l := _make_box(visual, "Left horn", Vector3(-0.22, 1.83, 0), Vector3(0.09, 0.42, 0.09), bone)
+    horn_l.rotation.z = deg_to_rad(-25)
+    var horn_r := _make_box(visual, "Right horn", Vector3(0.22, 1.83, 0), Vector3(0.09, 0.42, 0.09), bone)
+    horn_r.rotation.z = deg_to_rad(25)
+    var arm_l := _make_pivot(visual, "Claw arm L", Vector3(-0.36, 1.16, 0))
+    var arm_r := _make_pivot(visual, "Claw arm R", Vector3(0.36, 1.16, 0))
+    _make_capsule(arm_l, "Arm", Vector3(0, -0.28, 0), 0.12, 0.62, flesh)
+    _make_capsule(arm_r, "Arm", Vector3(0, -0.28, 0), 0.12, 0.62, flesh)
+    _make_box(arm_l, "Bone claw", Vector3(0, -0.61, 0.05), Vector3(0.14, 0.23, 0.14), bone)
+    _make_box(arm_r, "Bone claw", Vector3(0, -0.61, 0.05), Vector3(0.14, 0.23, 0.14), bone)
+    var leg_l := _make_pivot(visual, "Leg L", Vector3(-0.17, 0.43, 0))
+    var leg_r := _make_pivot(visual, "Leg R", Vector3(0.17, 0.43, 0))
+    _make_capsule(leg_l, "Leg", Vector3(0, -0.15, 0), 0.13, 0.5, hide)
+    _make_capsule(leg_r, "Leg", Vector3(0, -0.15, 0), 0.13, 0.5, hide)
+    mob.set_meta("visual", visual)
+    mob.set_meta("arms", [arm_l, arm_r])
+    mob.set_meta("legs", [leg_l, leg_r])
+    mob.set_meta("anim", randf() * TAU)
     mob.set_meta("hp", 65.0)
+    mob.set_meta("attack_cd", randf_range(0.3, 1.2))
+    var collider := CollisionShape3D.new()
+    var shape := CapsuleShape3D.new()
+    shape.radius = 0.38
+    shape.height = 1.7
+    collider.shape = shape
+    collider.position.y = 0.85
+    mob.add_child(collider)
     add_child(mob)
     mobs.append(mob)
 
