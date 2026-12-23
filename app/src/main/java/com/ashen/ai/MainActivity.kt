@@ -69,6 +69,25 @@ class MainActivity : Activity() {
             }
             if(arr.length()==0) b.append("No matching pairs.\n")
         } catch(e:Exception) { b.append("DEX Screener unavailable: ").append(e.javaClass.simpleName).append("\n") }
+        val ticker = Regex("(?i)(?<![A-Z0-9])(BTC|ETH|SOL|XRP|DOGE|BNB|ADA|AVAX|DOT|LINK|LTC|TRX|SHIB)(?![A-Z0-9])").find(qry)?.value?.uppercase()
+        if (ticker != null) {
+            scanStage("Binance · CEX котировки")
+            try {
+                val x = JSONObject(readUrl("https://api.binance.com/api/v3/ticker/24hr?symbol=" + ticker + "USDT"))
+                b.append("BINANCE CEX ").append(ticker).append("/USDT: lastPrice=").append(x.optString("lastPrice"))
+                    .append(", priceChangePercent24h=").append(x.optString("priceChangePercent"))
+                    .append(", quoteVolume24h=").append(x.optString("quoteVolume"))
+                    .append(", high24h=").append(x.optString("highPrice")).append(", low24h=").append(x.optString("lowPrice"))
+                    .append(", trades24h=").append(x.optString("count")).append("\n")
+            } catch(e:Exception) { b.append("Binance CEX unavailable: ").append(e.javaClass.simpleName).append("\n") }
+            scanStage("Coinbase · CEX котировки")
+            try {
+                val x = JSONObject(readUrl("https://api.exchange.coinbase.com/products/" + ticker + "-USD/ticker"))
+                b.append("COINBASE CEX ").append(ticker).append("/USD: price=").append(x.optString("price"))
+                    .append(", bid=").append(x.optString("bid")).append(", ask=").append(x.optString("ask"))
+                    .append(", volume24h=").append(x.optString("volume")).append("\n")
+            } catch(e:Exception) { b.append("Coinbase CEX unavailable: ").append(e.javaClass.simpleName).append("\n") }
+        }
         scanStage("GeckoTerminal · пулы")
         try {
             val arr=JSONObject(readUrl("https://api.geckoterminal.com/api/v2/search/pools?query="+q+"&page=1")).optJSONArray("data") ?: JSONArray()
