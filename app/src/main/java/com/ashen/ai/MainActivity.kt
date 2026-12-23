@@ -165,12 +165,12 @@ class MainActivity : Activity() {
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
         val key = EditText(this).apply { hint = "GigaChat Authorization Key"; inputType = 129; setText(prefs.getString("api_key", "")) }
-        val model = EditText(this).apply { hint = "Модель"; setText(prefs.getString("model", "gemini-2.5-flash")) }
+        val model = EditText(this).apply { hint = "Модель"; setText(prefs.getString("model", "GigaChat")) }
         box.addView(TextView(this).apply { text = "Ключ хранится в зашифрованном хранилище Android. Не отправляй его в чат или GitHub." })
         box.addView(key); box.addView(model)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ashen AI").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
-                prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "gemini-2.5-flash" }).apply()
+                prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "GigaChat" }).apply()
                 status.text = if (key.text.isNotBlank()) "Ключ GigaChat сохранён на устройстве" else "Добавь ключ GigaChat для подключения ИИ"
             }.setNegativeButton("Отмена", null).show()
     }
