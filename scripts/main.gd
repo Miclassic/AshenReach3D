@@ -520,7 +520,7 @@ func _spawn_slash() -> void:
         mat.emission_energy_multiplier = 3.0
         mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
         slash.material_override = mat
-        slash.position = hero.global_position + Vector3(0, 1.05 + float(i) * 0.08, 0) + hero.global_basis.z * 0.9
+        slash.position = hero.global_position + Vector3(0, 1.05 + float(i) * 0.08, 0) + -hero.global_basis.z * 0.9
         slash.rotation = Vector3(0, hero.rotation.y, deg_to_rad(-42.0 + float(i) * 13.0))
         slash.scale = Vector3(0.25, 1.0, 1.0)
         add_child(slash)
@@ -572,7 +572,18 @@ func _damage_nearby(damage: float, radius: float) -> void:
             _spawn_hit_spark(mob.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.32, 0.08), 1.0)
             camera_shake = maxf(camera_shake, 0.08)
             if remaining <= 0:
-                mob.queue_free()
+                # A short collapse/death animation before the body is removed.
+                var death_visual: Node3D = mob.get_meta("visual")
+                mob.set_meta("stagger", 99.0)
+                for child in mob.get_children():
+                    if child is CollisionShape3D:
+                        child.set_deferred("disabled", true)
+                var death_tween := create_tween()
+                death_tween.set_parallel(true)
+                death_tween.tween_property(death_visual, "scale", Vector3(0.08, 0.08, 0.08), 0.32)
+                death_tween.tween_property(death_visual, "rotation:z", 1.25, 0.32)
+                death_tween.tween_property(death_visual, "position:y", -0.55, 0.32)
+                death_tween.chain().tween_callback(mob.queue_free)
                 mobs.remove_at(i)
                 xp += 25
                 kills += 1
