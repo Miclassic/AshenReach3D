@@ -787,6 +787,7 @@ th::after { content: attr(data-dir); margin-left: 3px; font-size: 9px; }
 <div class="topbar">
   <div class="logo"><span></span><div class="logo-text">Крипто-скринер · AI Бот</div></div>
   <div class="status-pill" data-state="offline"><div class="dot"></div><span id="conn-status">Подключение…</span></div>
+  <button class="btn primary" id="btn-ashen" title="Передать выбранную монету в Ashen AI">✦ В Ashen</button>
   <div class="dock" id="dock"></div>
   <button class="btn icon" id="btn-windows" title="Окна: показать/скрыть">⧉</button>
 <button class="btn icon" id="btn-flowhist" title="История уведомлений поток-радара">🕘</button>
@@ -9626,8 +9627,38 @@ restoreLog();
   applyResponsive();
   renderDock();
 }
+function sendSnapshotToAshen(){
+  const sym=selectedSymbol;
+  const px=prices[sym]||{};
+  const signal=scan.data[sym]||null;
+  const candles=(historyCache||[]).slice(-12).map(c=>({
+    time:c.time, open:c.open, high:c.high, low:c.low, close:c.close, volume:c.volume
+  }));
+  const snapshot={
+    symbol:sym,
+    category:instMap.get(sym)?.category||selectedCategory||'linear',
+    timeframe:currentInterval,
+    price:Number.isFinite(px.price)?px.price:null,
+    change24h:Number.isFinite(px.change)?px.change:null,
+    turnover24h:Number.isFinite(px.volume)?px.volume:null,
+    rsi:signal&&Number.isFinite(signal.rsi)?Number(signal.rsi.toFixed(2)):null,
+    signal:signal?.sig||'NOT_SCANNED',
+    signalAgeMs:signal?Math.max(0,Date.now()-signal.ts):null,
+    emaFast:strat.emaFast,
+    emaSlow:strat.emaSlow,
+    strategy:{mode:strat.mode,riskPct:strat.risk,takeProfitAtr:strat.tp,stopLossAtr:strat.sl,rsiPeriod:strat.rsi},
+    candles,
+    capturedAt:new Date().toISOString()
+  };
+  const encoded=encodeURIComponent(JSON.stringify(snapshot));
+  if(encoded.length>11000){ toast('Снимок слишком большой — сократи историю графика','warn'); return; }
+  toast('Передаю '+sym+' в Ashen AI…');
+  window.location.href='ashenai://screener/analyze?data='+encoded;
+}
+
 function bindUI(){
   const on=(id,ev,fn)=>{ const e=document.getElementById(id); if(e) e.addEventListener(ev,fn); };
+  on('btn-ashen','click',sendSnapshotToAshen);
   on('search-input','input',e=>{ filterText=e.target.value.trim(); rowLimit=100; renderScreener(); });
   on('btn-scan','click',scanMarket);
   on('btn-more','click',()=>{ rowLimit+=100; renderScreener(); });
