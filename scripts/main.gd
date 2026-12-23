@@ -119,11 +119,12 @@ func _build_hero() -> void:
 
 func _build_camera() -> void:
     camera = Camera3D.new()
-    camera.position = Vector3(0, 13, -13)
-    camera.rotation_degrees = Vector3(-42, 0, 0)
-    camera.fov = 42
+    camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+    camera.size = 19.0
+    camera.position = Vector3(0, 18, -18)
     camera.current = true
     add_child(camera)
+    camera.look_at(Vector3(0, 0.6, 0), Vector3.UP)
 
 func _make_label(parent: Control, text_value: String, pos: Vector2, size: Vector2, font_size: int) -> Label:
     var label := Label.new()
@@ -142,37 +143,65 @@ func _build_ui() -> void:
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     root.mouse_filter = Control.MOUSE_FILTER_PASS
     layer.add_child(root)
-    hud = _make_label(root, "", Vector2(22, 18), Vector2(620, 90), 22)
-    var hint := _make_label(root, "ЛЕВАЯ СТОРОНА — ДВИЖЕНИЕ     ПРАВАЯ — УДАР / МАГИЯ", Vector2(22, -52), Vector2(700, 40), 16)
-    hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-    _add_action_button(root, "⚔  УДАР", Vector2(-178, -24), _attack)
-    _add_action_button(root, "✦  ВСПЛЕСК", Vector2(-24, -24), _nova)
+
+    # HUD spans the screen width and stays inside the safe top area.
+    var panel := ColorRect.new()
+    panel.color = Color(0.025, 0.035, 0.05, 0.78)
+    panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+    panel.offset_left = 10
+    panel.offset_top = 10
+    panel.offset_right = -10
+    panel.offset_bottom = 82
+    panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    root.add_child(panel)
+
+    hud = _make_label(panel, "", Vector2(10, 8), Vector2(0, 0), 15)
+    hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+    hud.offset_left = 4
+    hud.offset_top = 4
+    hud.offset_right = -4
+    hud.offset_bottom = -4
+    hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    hud.add_theme_font_size_override("font_size", 15)
+
+    # Large joystick and vertically stacked action buttons fit portrait phones.
     joystick_pad = Control.new()
-    joystick_pad.position = Vector2(24, -178)
-    joystick_pad.size = Vector2(150, 150)
     joystick_pad.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+    joystick_pad.offset_left = 18
+    joystick_pad.offset_top = -166
+    joystick_pad.offset_right = 166
+    joystick_pad.offset_bottom = -18
     joystick_pad.mouse_filter = Control.MOUSE_FILTER_STOP
     root.add_child(joystick_pad)
+
     var ring := ColorRect.new()
-    ring.color = Color(0.35, 0.38, 0.4, 0.28)
-    ring.size = Vector2(130, 130)
-    ring.position = Vector2(10, 10)
+    ring.color = Color(0.35, 0.38, 0.4, 0.32)
+    ring.position = Vector2(8, 8)
+    ring.size = Vector2(132, 132)
+    ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
     joystick_pad.add_child(ring)
+
     joystick_knob = ColorRect.new()
-    joystick_knob.color = Color(0.72, 0.62, 0.43, 0.8)
+    joystick_knob.color = Color(0.78, 0.67, 0.47, 0.9)
+    joystick_knob.position = Vector2(50, 50)
     joystick_knob.size = Vector2(48, 48)
-    joystick_knob.position = Vector2(51, 51)
+    joystick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
     joystick_pad.add_child(joystick_knob)
+
+    _add_action_button(root, "⚔  УДАР", Vector2(-142, -150), _attack)
+    _add_action_button(root, "✦  МАГИЯ", Vector2(-142, -78), _nova)
 
 func _add_action_button(parent: Control, title: String, offset: Vector2, callback: Callable) -> void:
     var button := Button.new()
     button.text = title
-    button.size = Vector2(142, 68)
-    button.position = offset
     button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-    button.add_theme_font_size_override("font_size", 19)
+    button.offset_left = offset.x
+    button.offset_top = offset.y
+    button.offset_right = offset.x + 124
+    button.offset_bottom = offset.y + 62
+    button.add_theme_font_size_override("font_size", 17)
     button.add_theme_color_override("font_color", Color(1.0, 0.9, 0.72))
-    button.add_theme_stylebox_override("normal", _button_style(Color(0.16, 0.14, 0.12, 0.94)))
+    button.add_theme_stylebox_override("normal", _button_style(Color(0.16, 0.14, 0.12, 0.96)))
     button.add_theme_stylebox_override("pressed", _button_style(Color(0.34, 0.25, 0.15, 0.98)))
     button.pressed.connect(callback)
     parent.add_child(button)
@@ -210,33 +239,36 @@ func _spawn_mob() -> void:
     add_child(mob)
     mobs.append(mob)
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
+    # Read touches before GUI controls consume them.
+    var viewport_size := get_viewport().get_visible_rect().size
     if event is InputEventScreenTouch:
-        if event.pressed and event.position.x < get_viewport().size.x * 0.48:
+        if event.pressed and event.position.x < viewport_size.x * 0.58 and event.position.y > viewport_size.y * 0.52:
             joystick_touch = event.index
             joystick_origin = event.position
             _set_joystick(event.position)
         elif not event.pressed and event.index == joystick_touch:
             joystick_touch = -1
             move_vector = Vector2.ZERO
-            joystick_knob.position = Vector2(51, 51)
+            joystick_knob.position = Vector2(50, 50)
     elif event is InputEventScreenDrag and event.index == joystick_touch:
         _set_joystick(event.position)
 
 func _set_joystick(pos: Vector2) -> void:
     var delta := (pos - joystick_origin) / 68.0
     move_vector = delta.limit_length(1.0)
-    joystick_knob.position = Vector2(51, 51) + move_vector * 42.0
+    # Horizontal movement is mirrored to match the on-screen joystick.
+    joystick_knob.position = Vector2(50, 50) + move_vector * 42.0
 
 func _process(delta: float) -> void:
     attack_cd = maxf(0.0, attack_cd - delta)
     nova_cd = maxf(0.0, nova_cd - delta)
     _update_hud()
-    camera.position = camera.position.lerp(hero.position + Vector3(0, 13, -13), delta * 5.0)
-    camera.look_at(hero.position + Vector3(0, 0.7, 0))
+    camera.position = camera.position.lerp(hero.position + Vector3(0, 18, -18), delta * 5.0)
+    camera.look_at(hero.position + Vector3(0, 0.6, 0), Vector3.UP)
 
 func _physics_process(delta: float) -> void:
-    var direction := Vector3(move_vector.x, 0, -move_vector.y)
+    var direction := Vector3(-move_vector.x, 0, -move_vector.y)
     if direction.length() > 0.08:
         hero.velocity.x = direction.normalized().x * 5.0
         hero.velocity.z = direction.normalized().z * 5.0
