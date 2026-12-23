@@ -141,9 +141,26 @@ class MainActivity : Activity() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty()) return
 
+        // Handle app + text-entry requests locally, without relying on the model.
+        val composeMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
+        if (composeMatch != null) {
+            val appName = composeMatch.groupValues[1].trim()
+            val messageText = composeMatch.groupValues[2].trim().trim('«', '»', '"', '\\'')
+            if (appName.isNotBlank() && messageText.isNotBlank()) {
+                input.setText("")
+                addMessage("Ты", prompt)
+                addMessage("Ashen AI", "Открою «$appName» и вставлю текст «$messageText» в поле ввода. Отправлять сообщение не буду.")
+                pending = JSONArray()
+                    .put(JSONObject().put("type", "open_app").put("app_name", appName).put("label", "Открыть приложение $appName"))
+                    .put(JSONObject().put("type", "input_text").put("text", messageText).put("label", "Вставить текст: $messageText"))
+                showPlanActions()
+                return
+            }
+        }
+
         // Handle simple app-launch commands locally; do not rely on the language model
         // to know Android package IDs.
-        val launchMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s*[.!?]*$""").find(prompt)
+        val launchMatch = Regex("""(?iu)^\\s*(?:пожалуйста[,]?\\s*)?(?:открой|открыть|запусти|запустить)\\s+(?:мне\\s+)?(?:приложение\\s+)?(.+?)\\s*[.!?]*$""").find(prompt)
         if (launchMatch != null) {
             val appName = launchMatch.groupValues[1].trim()
                 .removeSuffix(" на телефоне").removeSuffix(" на смартфоне").trim()
@@ -173,7 +190,7 @@ class MainActivity : Activity() {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $key")
                 }
-                val system = """Ты — Ashen AI, осторожный Android-помощник. Отвечай на русском. Верни ТОЛЬКО JSON без markdown: {"reply":"короткое объяснение и план для пользователя","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), back, home, click_text (text и label), scroll (direction up/down и label). Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для обычного поиска в интернете используй open_app с app_name Chrome и поясни, что пользователь должен выполнить поиск сам. Сначала показывай план, ничего не исполняй."""
+                val system = """Ты — Ashen AI, осторожный Android-помощник. Отвечай на русском. Верни ТОЛЬКО JSON без markdown: {"reply":"короткое объяснение и план для пользователя","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), input_text (text и label — вставить текст в активное поле ввода; не нажимать отправку), back, home, click_text (text и label), scroll (direction up/down и label). Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке. Ввод текста не означает отправку сообщения. Никогда не нажимай кнопки «Отправить», «Send» или аналогичные без отдельного явного подтверждения пользователя. Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для обычного поиска в интернете используй open_app с app_name Chrome и поясни, что пользователь должен выполнить поиск сам. Сначала показывай план, ничего не исполняй."""
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", prompt))
                 val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
@@ -218,6 +235,14 @@ class MainActivity : Activity() {
                 "open_app" -> service?.openApp(a.optString("package"), a.optString("app_name")) ?: false
                 "back" -> service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK) ?: false
                 "home" -> service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME) ?: false
+                "input_text" -> {
+                    val textToEnter = a.optString("text")
+                    android.os.Handler(mainLooper).postDelayed({
+                        val entered = AgentAccessibilityService.instance?.inputText(textToEnter) ?: false
+                        addMessage("Ashen AI", (if (entered) "Текст вставлен в поле ввода: " else "Не удалось найти активное поле ввода для текста: ") + a.optString("label", "ввод текста"))
+                    }, 1800)
+                    true
+                }
                 "click_text" -> service?.clickText(a.optString("text")) ?: false
                 "scroll" -> service?.scroll(a.optString("direction", "down")) ?: false
                 else -> false
