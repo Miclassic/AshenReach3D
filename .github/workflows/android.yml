@@ -1,4 +1,5 @@
 name: Build Android APK
+
 on:
   workflow_dispatch:
   push:
@@ -10,22 +11,51 @@ on:
       - 'export_presets.cfg'
       - '.github/workflows/android.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.3
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Prepare export templates
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
         run: |
-          mkdir -p ~/.config/godot
-          godot --headless --editor --path . --quit
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;33.0.2" "build-tools;34.0.0"
+
+      - name: Set up Godot and export templates
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.3.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Verify Android toolchain
+        run: |
+          godot --version
+          java -version
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/build-tools/33.0.2"
+
+      - name: Import project
+        run: godot --headless --editor --path . --quit
+
       - name: Export Android APK
         run: |
           mkdir -p build
           godot --headless --path . --export-release "Android" build/AshenReach3D.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
