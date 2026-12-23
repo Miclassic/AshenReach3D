@@ -5,6 +5,9 @@ import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import java.util.UUID
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -16,7 +19,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences("ashen_ai", MODE_PRIVATE) }
+    private val prefs by lazy { val mk = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(); EncryptedSharedPreferences.create(this, "ashen_ai_secure", mk, EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM) }
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var log: LinearLayout
     private lateinit var input: EditText
@@ -76,39 +79,51 @@ class MainActivity : Activity() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty()) return
         val key = prefs.getString("api_key", "") ?: ""
-        if (key.isBlank()) { addMessage("Ashen AI", "Сначала добавь Gemini API-ключ в «Настройки». Получить его можно на aistudio.google.com."); return }
+        if (key.isBlank()) { addMessage("Ashen AI", "Сначала добавь ключ GigaChat в «Настройки». Получить его можно на aistudio.google.com."); return }
         input.setText("")
         addMessage("Ты", prompt)
         status.text = "Анализирую запрос…"
         worker.execute {
             try {
-                val model = prefs.getString("model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; connectTimeout = 20000; readTimeout = 45000; doOutput = true
+                val token = getGigaChatToken(key)
+                val model = prefs.getString("model", "GigaChat") ?: "GigaChat"
+                val conn = (URL("https://api.giga.chat/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
                     setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer $token")
                 }
                 val system = """Ты — Ashen AI, осторожный Android-помощник. Отвечай на русском. Верни ТОЛЬКО JSON без markdown: {"reply":"короткое объяснение и план для пользователя","actions":[{"type":"open_app","package":"com.android.settings","label":"Открыть настройки"}]}. Разрешённые типы действий: open_app (только package и label), back, home, click_text (text и label), scroll (direction up/down и label). Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для обычного поиска в интернете используй open_app с package com.android.chrome и поясни, что пользователь должен выполнить поиск сам. Сначала показывай план, ничего не исполняй."""
-                val body = JSONObject().put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-                    .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
-                    .put("generationConfig", JSONObject().put("temperature", 0.2).put("responseMimeType", "application/json"))
+                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", prompt))
+                val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2)
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                 val raw = stream.bufferedReader().use { it.readText() }
-                if (conn.responseCode !in 200..299) throw Exception("Gemini HTTP ${conn.responseCode}: ${raw.take(500)}")
-                val response = JSONObject(raw).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
-                val parsed = JSONObject(response)
+                if (code !in 200..299) throw Exception("GigaChat HTTP $code: ${raw.take(350)}")
+                val responseText = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+                val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
+                val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
                 val reply = parsed.optString("reply", "План готов.")
                 val actions = parsed.optJSONArray("actions") ?: JSONArray()
-                runOnUiThread {
-                    pending = actions
-                    addMessage("Ashen AI", reply)
-                    if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду"
-                }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ: ${e.message}") }
-            }
+                runOnUiThread { pending = actions; addMessage("Ashen AI", reply); if (pending.length() > 0) showPlanActions() else status.text = "Ожидаю следующую команду" }
+            } catch (e: Exception) { runOnUiThread { status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ GigaChat: ${e.message}") } }
         }
+    }
+
+    private fun getGigaChatToken(authKey: String): String {
+        val conn = (URL("https://ngw.devices.sberbank.ru:9443/api/v2/oauth").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 20000; readTimeout = 30000; doOutput = true
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("RqUID", UUID.randomUUID().toString())
+            setRequestProperty("Authorization", "Basic $authKey")
+        }
+        conn.outputStream.use { it.write("scope=GIGACHAT_API_PERS".toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val raw = stream.bufferedReader().use { it.readText() }
+        if (code !in 200..299) throw Exception("Ошибка авторизации GigaChat HTTP $code: ${raw.take(300)}")
+        return JSONObject(raw).getString("access_token")
     }
 
     private fun showPlanActions() {
@@ -149,14 +164,14 @@ class MainActivity : Activity() {
 
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
-        val key = EditText(this).apply { hint = "Gemini API key"; inputType = 129; setText(prefs.getString("api_key", "")) }
+        val key = EditText(this).apply { hint = "GigaChat Authorization Key"; inputType = 129; setText(prefs.getString("api_key", "")) }
         val model = EditText(this).apply { hint = "Модель"; setText(prefs.getString("model", "gemini-2.5-flash")) }
-        box.addView(TextView(this).apply { text = "Ключ хранится локально на телефоне. Не отправляй его никому." })
+        box.addView(TextView(this).apply { text = "Ключ хранится в зашифрованном хранилище Android. Не отправляй его в чат или GitHub." })
         box.addView(key); box.addView(model)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ashen AI").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
                 prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "gemini-2.5-flash" }).apply()
-                status.text = if (key.text.isNotBlank()) "Ключ сохранён на устройстве" else "Добавь API-ключ для подключения ИИ"
+                status.text = if (key.text.isNotBlank()) "Ключ GigaChat сохранён на устройстве" else "Добавь ключ GigaChat для подключения ИИ"
             }.setNegativeButton("Отмена", null).show()
     }
 }
