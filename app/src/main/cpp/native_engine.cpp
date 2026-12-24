@@ -1,5 +1,10 @@
 #include <jni.h>
 #include <android/native_window_jni.h>
+
+// Enable the Android WSI declarations before Vulkan headers are included.
+#ifndef VK_USE_PLATFORM_ANDROID_KHR
+#define VK_USE_PLATFORM_ANDROID_KHR 1
+#endif
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
