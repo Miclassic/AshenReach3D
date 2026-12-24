@@ -175,6 +175,7 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         buildUi()
+        initializeNativeEngine()
         if (!handleScreenerIntent(intent) && !handleVisualCapture()) {
             addMessage("Ashen AI", "Привет! Я Ashen. Могу изучить рынок, а если нажмёшь «В Ashen» поверх графика — посмотрю и сам экран.")
         }
