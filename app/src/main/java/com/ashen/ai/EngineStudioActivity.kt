@@ -224,7 +224,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         lastPinchDistance=0f
                         val picked=if(!cameraControlMode) try { NativeEngineBridge.nativePickObject(lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f) } catch (_:Throwable) { -1 } else -1
                         touchStartedOnObject=picked>=0
-                        if(picked>=0) selectSceneObject(picked)
+                        if(picked>=0) selectSceneObject(picked) else if(!cameraControlMode) clearObjectSelection()
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
@@ -243,8 +243,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val dx=event.getX(1)-event.getX(0); val dy=event.getY(1)-event.getY(0)
                             val distance=sqrt(dx*dx+dy*dy).coerceAtLeast(1f)
                             if(lastPinchDistance>0f){
-                                if(cameraControlMode){
-                                    cameraZoom=(cameraZoom*distance/lastPinchDistance).coerceIn(0.65f,1.8f)
+                                if(cameraControlMode || !touchStartedOnObject){
+                                    cameraZoom=(cameraZoom*distance/lastPinchDistance).coerceIn(0.45f,2.5f)
                                     try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
                                 }else if(activeObjectId!=null){
                                     val angle=atan2(dy,dx)
@@ -257,7 +257,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                     obj.rotationY+=(cx-lastPinchCenterX)*0.012f
                                     obj.rotationX+=(cy-lastPinchCenterY)*0.012f
                                     obj.rotationZ+=twist
-                                    obj.scale=(obj.scale*distance/lastPinchDistance).coerceIn(0.25f,1.75f)
+                                    obj.scale=(obj.scale*distance/lastPinchDistance).coerceIn(0.10f,4.0f)
                                     lastPinchAngle=angle;lastPinchCenterX=cx;lastPinchCenterY=cy
                                     pushObjectTransform()
                                 }
@@ -271,7 +271,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 val dx=x-lastTouchX;val dy=y-lastTouchY
                                 if(kotlin.math.hypot((x-tapDownX).toDouble(),(y-tapDownY).toDouble())>dp(8)){
                                     touchDragged=true
-                                    if(cameraControlMode){
+                                    if(cameraControlMode || !touchStartedOnObject){
                                         cameraYaw+=dx*0.008f
                                         cameraPitch=(cameraPitch+dy*0.008f).coerceIn(-1.35f,1.35f)
                                         try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
@@ -396,6 +396,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val slider = SeekBar(this@EngineStudioActivity).apply {
                 max = maxValue
                 progress = initialValue
+                minimumHeight = dp(38)
+                setPadding(dp(2), dp(3), dp(2), dp(3))
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                         current.text = display(progress)
@@ -406,29 +408,29 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 })
             }
             transformSliders.add(slider)
-            toolsPanel.addView(slider, LinearLayout.LayoutParams(-1, dp(25)))
+            toolsPanel.addView(slider, LinearLayout.LayoutParams(-1, dp(42)))
         }
 
-        addTransformSlider("Положение X", 300, 150, { value ->
-            "%+.2f".format(java.util.Locale.US, (value - 150) / 100f)
+        addTransformSlider("Положение X", 1000, 500, { value ->
+            "%+.2f".format(java.util.Locale.US, (value - 500) / 100f)
         }) { value ->
-            selectedSceneObject().x = (value - 150) / 100f
+            selectedSceneObject().x = (value - 500) / 100f
             pushObjectTransform()
         }
-        addTransformSlider("Положение Y", 200, 100, { value ->
-            "%+.2f".format(java.util.Locale.US, (value - 100) / 100f)
+        addTransformSlider("Положение Y", 1000, 500, { value ->
+            "%+.2f".format(java.util.Locale.US, (value - 500) / 100f)
         }) { value ->
-            selectedSceneObject().y = (value - 100) / 100f
+            selectedSceneObject().y = (value - 500) / 100f
             pushObjectTransform()
         }
         addTransformSlider("Вращение Y", 360, 0, { value -> "$value°" }) { value ->
             selectedSceneObject().rotationY = Math.toRadians(value.toDouble()).toFloat()
             pushObjectTransform()
         }
-        addTransformSlider("Масштаб", 175, 56, { value ->
-            "%.2f×".format(java.util.Locale.US, value / 100f)
+        addTransformSlider("Масштаб", 390, 40, { value ->
+            "%.2f×".format(java.util.Locale.US, (value + 10) / 100f)
         }) { value ->
-            selectedSceneObject().scale = value.coerceIn(25, 175) / 100f
+            selectedSceneObject().scale = (value + 10).coerceIn(10, 400) / 100f
             pushObjectTransform()
         }
         activeObjectId?.let { selectSceneObject(it) }
@@ -561,9 +563,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         beginEdit()
         val id = nextObjectId++
         val index = sceneObjects.size
-        val x = (((index % 5) - 2) * 0.38f).coerceIn(-1.5f, 1.5f)
+        val x = (((index % 5) - 2) * 0.38f).coerceIn(-5f, 5f)
         val y = 0f
-        val z = ((((index / 5) % 5) - 2) * 0.38f).coerceIn(-1.5f, 1.5f)
+        val z = ((((index / 5) % 5) - 2) * 0.38f).coerceIn(-5f, 5f)
         val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, 0.42f) } catch (_: Throwable) { false }
         if (!created) {
             endEdit()
@@ -688,13 +690,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     if (id < 0) continue
                     sceneObjects.add(StudioObject(
                         id, item.optString("name", "Куб " + (id - 100)),
-                        item.optDouble("x", 0.0).toFloat().coerceIn(-1.5f, 1.5f),
-                        item.optDouble("y", 0.0).toFloat().coerceIn(-1.5f, 1.5f),
-                        item.optDouble("z", 0.0).toFloat().coerceIn(-1.5f, 1.5f),
+                        item.optDouble("x", 0.0).toFloat().coerceIn(-5f, 5f),
+                        item.optDouble("y", 0.0).toFloat().coerceIn(-5f, 5f),
+                        item.optDouble("z", 0.0).toFloat().coerceIn(-5f, 5f),
                         item.optDouble("rotationX", 0.0).toFloat(),
                         item.optDouble("rotationY", 0.0).toFloat(),
                         item.optDouble("rotationZ", 0.0).toFloat(),
-                        item.optDouble("scale", 0.5).toFloat().coerceIn(0.25f, 1.75f)
+                        item.optDouble("scale", 0.5).toFloat().coerceIn(0.10f, 4.0f)
                     ))
                 }
             }
@@ -819,10 +821,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId?.let { id ->
                 val selected = sceneObjects.first { it.id == id }
                 if (transformSliders.size == 4) {
-                    transformSliders[0].progress = ((selected.x + 1.5f) * 100f).toInt().coerceIn(0, 300)
+                    transformSliders[0].progress = ((selected.x + 5f) * 100f).toInt().coerceIn(0, 1000)
                     transformSliders[1].progress = ((selected.y + 1f) * 100f).toInt().coerceIn(0, 200)
                     transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
-                    transformSliders[3].progress = (selected.scale * 100f).toInt().coerceIn(25, 175)
+                    transformSliders[3].progress = (selected.scale * 100f - 10f).toInt().coerceIn(0, 390)
                 }
                 try { NativeEngineBridge.nativeSetContactObject(contactObjectId(selected)) } catch (_: Throwable) {}
             } ?: run {
@@ -865,10 +867,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             )
         }
         if (transformSliders.size == 4) {
-            transformSliders[0].progress = ((selected.x + 1.5f) * 100f).toInt().coerceIn(0, 300)
-            transformSliders[1].progress = ((selected.y + 1.0f) * 100f).toInt().coerceIn(0, 200)
+            transformSliders[0].progress = ((selected.x + 5f) * 100f).toInt().coerceIn(0, 1000)
+            transformSliders[1].progress = ((selected.y + 5f) * 100f).toInt().coerceIn(0, 1000)
             transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
-            transformSliders[3].progress = (selected.scale * 100f).toInt().coerceIn(25, 175)
+            transformSliders[3].progress = (selected.scale * 100f - 10f).toInt().coerceIn(0, 390)
         }
         pushObjectTransform()
     }
@@ -972,9 +974,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         } catch (_: Throwable) {}
         try { NativeEngineBridge.nativeSetContactObject(contactObjectId(selected)) } catch (_:Throwable) {}
         if (transformSliders.size == 4 && activeObjectId!=null) {
-            val xProgress = ((selected.x + 1.5f) * 100f).toInt().coerceIn(0, 300)
+            val xProgress = ((selected.x + 5f) * 100f).toInt().coerceIn(0, 1000)
             if (transformSliders[0].progress != xProgress) transformSliders[0].progress = xProgress
-            val yProgress = ((selected.y + 1.0f) * 100f).toInt().coerceIn(0, 200)
+            val yProgress = ((selected.y + 5f) * 100f).toInt().coerceIn(0, 1000)
             if (transformSliders[1].progress != yProgress) transformSliders[1].progress = yProgress
         }
     }

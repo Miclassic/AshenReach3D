@@ -678,10 +678,10 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
         [objectId](const SceneObject& object) { return object.id == objectId; });
     if (found != g_sceneObjects.end()) return JNI_FALSE;
     ObjectTransform transform{};
-    transform.x = std::clamp(static_cast<float>(x), -1.5f, 1.5f);
-    transform.y = std::clamp(static_cast<float>(y), -1.5f, 1.5f);
-    transform.z = std::clamp(static_cast<float>(z), -1.5f, 1.5f);
-    transform.scale = std::clamp(static_cast<float>(scale), 0.25f, 1.75f);
+    transform.x = std::clamp(static_cast<float>(x), -5.0f, 5.0f);
+    transform.y = std::clamp(static_cast<float>(y), -5.0f, 5.0f);
+    transform.z = std::clamp(static_cast<float>(z), -5.0f, 5.0f);
+    transform.scale = std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
     g_sceneObjects.push_back({objectId, transform});
     g_selectedObjectId = objectId;
     return JNI_TRUE;
@@ -703,12 +703,12 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,ji
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
     if(found==g_sceneObjects.end())return;
-    found->transform.x=std::clamp(static_cast<float>(x),-1.5f,1.5f);
-    found->transform.y=std::clamp(static_cast<float>(y),-1.5f,1.5f);
-    found->transform.z=std::clamp(static_cast<float>(z),-1.5f,1.5f);
+    found->transform.x=std::clamp(static_cast<float>(x), -5.0f, 5.0f);
+    found->transform.y=std::clamp(static_cast<float>(y), -5.0f, 5.0f);
+    found->transform.z=std::clamp(static_cast<float>(z), -5.0f, 5.0f);
     auto wrap=[](float a){constexpr float tau=6.28318530718f;a=std::fmod(a,tau);return a<0?a+tau:a;};
     found->transform.rotationX=wrap(rotationX);found->transform.rotationY=wrap(rotationY);found->transform.rotationZ=wrap(rotationZ);
-    found->transform.scale=std::clamp(static_cast<float>(scale),0.25f,1.75f);
+    found->transform.scale=std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
 }
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
