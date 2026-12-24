@@ -22,6 +22,7 @@ import kotlin.math.sqrt
 class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
     private lateinit var status: TextView
+    private lateinit var performance: TextView
     @Volatile private var renderThread: Thread? = null
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
@@ -107,6 +108,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             maxLines = 2
         }
         root.addView(status)
+
+        performance = label("FPS —  ·  CPU — ms", 10f, 0xff80cbc4.toInt()).apply {
+            setPadding(dp(3), 0, dp(3), dp(8))
+            contentDescription = "Показатели производительности viewport"
+        }
+        root.addView(performance)
 
         val viewportCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -253,18 +260,54 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     catch (_: Throwable) { if (created) "Vulkan renderer создан" else "Ошибка инициализации Vulkan" }
             }
             if (created) {
+                val targetFrameNanos = 1_000_000_000L / 60L
+                var metricsWindowStart = System.nanoTime()
+                var metricsFrameCount = 0
+                var metricsCpuNanos = 0L
                 var lastStatusUpdate = 0L
                 while (running && surfaceReady && surface.isValid) {
+                    val frameStart = System.nanoTime()
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (_: Throwable) { false }
-                    val now = System.currentTimeMillis()
-                    if (now - lastStatusUpdate >= 700L) {
-                        lastStatusUpdate = now
+                    val renderNanos = System.nanoTime() - frameStart
+                    val nowMillis = System.currentTimeMillis()
+                    if (frameOk) {
+                        metricsFrameCount++
+                        metricsCpuNanos += renderNanos
+                    }
+                    if (nowMillis - lastStatusUpdate >= 700L) {
+                        lastStatusUpdate = nowMillis
                         val nativeStatus = try { NativeEngineBridge.nativeGetStatus() }
                             catch (_: Throwable) { "Не удалось получить Vulkan status" }
                         runOnUiThread { status.text = nativeStatus }
                     }
-                    try { Thread.sleep(if (frameOk) 16 else 100) }
-                    catch (_: InterruptedException) { break }
+                    val metricsNow = System.nanoTime()
+                    val metricsWindowNanos = metricsNow - metricsWindowStart
+                    if (metricsWindowNanos >= 500_000_000L) {
+                        val fps = metricsFrameCount * 1_000_000_000.0 / metricsWindowNanos
+                        val averageCpuMs = if (metricsFrameCount > 0)
+                            metricsCpuNanos / metricsFrameCount / 1_000_000.0 else 0.0
+                        val metricsText = "FPS %.1f  ·  CPU %.2f ms".format(
+                            java.util.Locale.US, fps, averageCpuMs
+                        )
+                        runOnUiThread { performance.text = metricsText }
+                        metricsWindowStart = metricsNow
+                        metricsFrameCount = 0
+                        metricsCpuNanos = 0L
+                    }
+                    if (frameOk) {
+                        val remainingNanos = targetFrameNanos - (System.nanoTime() - frameStart)
+                        if (remainingNanos > 0L) {
+                            try {
+                                Thread.sleep(
+                                    remainingNanos / 1_000_000L,
+                                    (remainingNanos % 1_000_000L).toInt()
+                                )
+                            } catch (_: InterruptedException) { break }
+                        }
+                    } else {
+                        try { Thread.sleep(100) }
+                        catch (_: InterruptedException) { break }
+                    }
                 }
             }
             try { NativeEngineBridge.nativeDestroySurface() } catch (_: Throwable) {}
