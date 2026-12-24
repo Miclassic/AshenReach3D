@@ -1,0 +1,76 @@
+name: ASHEN Autonomous Code Repair
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Describe the code change or paste the build error"
+        required: true
+        type: string
+      max_rounds:
+        description: "Maximum repair/build iterations (1-3)"
+        required: false
+        default: "3"
+        type: choice
+        options: ["1", "2", "3"]
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+concurrency:
+  group: ashen-autofix-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ashen-engine-foundation
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore signing key for the normal APK build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ASHEN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ASHEN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ASHEN_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ASHEN_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing ASHEN_KEYSTORE_BASE64" && exit 1)
+          test -n "$KEYSTORE_PASSWORD" || (echo "Missing ASHEN_KEYSTORE_PASSWORD" && exit 1)
+          test -n "$KEY_ALIAS" || (echo "Missing ASHEN_KEY_ALIAS" && exit 1)
+          test -n "$KEY_PASSWORD" || (echo "Missing ASHEN_KEY_PASSWORD" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ashen-release.jks"
+          echo "ASHEN_KEYSTORE_PATH=$RUNNER_TEMP/ashen-release.jks" >> "$GITHUB_ENV"
+          echo "ASHEN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ASHEN_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ASHEN_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Run bounded autonomous repair loop
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ASHEN_TASK: ${{ inputs.task }}
+          ASHEN_MAX_ROUNDS: ${{ inputs.max_rounds }}
+        run: |
+          test -n "$GROQ_API_KEY" || (echo "Add GROQ_API_KEY to repository Actions secrets" && exit 1)
+          python3 .github/ashen_agent/repair.py
+      - name: Create repair branch and draft pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TASK: ${{ inputs.task }}
+        run: |
+          git config user.name "ashen-autonomous-agent"
+          git config user.email "ashen-agent@users.noreply.github.com"
+          git add app/src/main/java app/src/main/cpp app/src/main/shaders app/build.gradle.kts build.gradle.kts settings.gradle.kts gradle.properties
+          if git diff --cached --quiet; then echo "No source changes"; exit 1; fi
+          BRANCH="ashen/repair-${GITHUB_RUN_ID}"
+          git checkout -b "$BRANCH"
+          git commit -m "ASHEN autonomous repair: ${TASK:0:60}"
+          git push origin "$BRANCH"
+          gh pr create --draft --base ashen-engine-foundation --head "$BRANCH" --title "ASHEN autonomous repair" --body "Automated repair task:\n\n$TASK\n\nThe agent iteratively edited code and ran the Android/Vulkan build. Review the diff and CI before merging."
