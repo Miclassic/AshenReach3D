@@ -167,7 +167,7 @@ std::vector<Vertex> cubeVertices() {
         const float depth = farPlane / (farPlane - nearPlane)
             - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
         v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=depth;
-        const size_t tintIndex=std::min(objectIndex,static_cast<size_t>(2));
+        const size_t tintIndex=objectIndex % 3;
         if(object.id==selectedId){const float tint[3]={1.35f,1.05f,0.28f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
         else if(object.id==contactId){const float tint[3]={0.42f,1.45f,0.48f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
         else for(int channel=0;channel<3;++channel)v.color[channel]=faceColors[face][channel]*objectTints[tintIndex][channel]*0.62f;
@@ -183,7 +183,7 @@ std::vector<Vertex> cubeVertices() {
 bool createTriangleResources(Renderer& r) {
     const auto vertices = cubeVertices();
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bufferInfo.size = sizeof(Vertex) * vertices.size();
+    bufferInfo.size = sizeof(Vertex) * (256u * 36u + 3u);
     bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &r.vertexBuffer))) return false;
@@ -557,6 +557,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     // High-contrast diagnostic clear, independent of the triangle shaders.
     const auto updatedVertices = cubeVertices();
     void* mappedVertices = nullptr;
+    if (updatedVertices.size() > 256u * 36u + 3u) return JNI_FALSE;
     if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
     std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
     vkUnmapMemory(renderer.device, renderer.vertexMemory);
@@ -569,8 +570,9 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
     const VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
-    vkCmdDraw(cmd, 108, 1, 0, 0);
-    vkCmdDraw(cmd, 3, 1, 108, 0);
+    const uint32_t cubeVertexCount = static_cast<uint32_t>(updatedVertices.size() - 3);
+    vkCmdDraw(cmd, cubeVertexCount, 1, 0, 0);
+    vkCmdDraw(cmd, 3, 1, cubeVertexCount, 0);
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -657,6 +659,32 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetContactObject(JNIEnv*, jobject, ji
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
     g_contactObjectId=(found!=g_sceneObjects.end())?objectId:-1;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    g_sceneObjects.clear();
+    g_selectedObjectId = -1;
+    g_contactObjectId = -1;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint objectId,
+        jfloat x, jfloat y, jfloat z, jfloat scale) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    if (objectId < 0 || g_sceneObjects.size() >= 256) return JNI_FALSE;
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found != g_sceneObjects.end()) return JNI_FALSE;
+    ObjectTransform transform{};
+    transform.x = std::clamp(static_cast<float>(x), -1.5f, 1.5f);
+    transform.y = std::clamp(static_cast<float>(y), -1.5f, 1.5f);
+    transform.z = std::clamp(static_cast<float>(z), -1.5f, 1.5f);
+    transform.scale = std::clamp(static_cast<float>(scale), 0.25f, 1.75f);
+    g_sceneObjects.push_back({objectId, transform});
+    g_selectedObjectId = objectId;
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL

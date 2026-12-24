@@ -41,6 +41,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
         StudioObject(103, "Куб 3", 1.20f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
     )
+    private var nextObjectId = 104
+    private var objectPicker: LinearLayout? = null
     private var activeObjectId: Int? = 102
     private var cameraControlMode = false
     private lateinit var cameraModeButton: TextView
@@ -340,6 +342,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(5), 0, dp(3))
         }
+        this.objectPicker = objectPicker
         for (sceneObject in sceneObjects) {
             val objectButton = label(sceneObject.name, 11f, 0xffeeeeee.toInt()).apply {
                 gravity = Gravity.CENTER
@@ -355,6 +358,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             })
         }
         toolsPanel.addView(objectPicker)
+        val addCubeButton = label("+ Добавить куб", 12f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff356b70.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener { addCube() }
+        }
+        toolsPanel.addView(addCubeButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
 
         fun addTransformSlider(
             title: String, maxValue: Int, initialValue: Int,
@@ -495,6 +505,45 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }, "AshenVulkanRender").apply { start() }
     }
 
+    private fun addCube() {
+        if (sceneObjects.size >= 256) {
+            android.widget.Toast.makeText(this, "Достигнут лимит: 256 объектов", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        beginEdit()
+        val id = nextObjectId++
+        val index = sceneObjects.size
+        val x = (((index % 5) - 2) * 0.38f).coerceIn(-1.5f, 1.5f)
+        val y = 0f
+        val z = ((((index / 5) % 5) - 2) * 0.38f).coerceIn(-1.5f, 1.5f)
+        val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, 0.42f) } catch (_: Throwable) { false }
+        if (!created) {
+            endEdit()
+            android.widget.Toast.makeText(this, "Не удалось создать объект", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        sceneObjects.add(StudioObject(id, "Куб " + (id - 100), x, y, z, 0f, 0f, 0f, 0.42f))
+        selectSceneObject(id)
+        refreshObjectPicker()
+        endEdit()
+    }
+
+    private fun refreshObjectPicker() {
+        val picker = objectPicker ?: return
+        picker.removeAllViews()
+        objectButtons.clear()
+        sceneObjects.forEach { obj ->
+            val button = label(obj.name, 11f, 0xffeeeeee.toInt()).apply {
+                gravity = Gravity.CENTER
+                background = rounded(if (obj.id == activeObjectId) 0xff356b70.toInt() else 0xff414141.toInt(), 10)
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                setOnClickListener { selectSceneObject(obj.id) }
+            }
+            objectButtons[obj.id] = button
+            picker.addView(button, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
+        }
+    }
+
     private fun restoreScene() {
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null) ?: return
         try {
@@ -504,18 +553,25 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
             cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.65f, 1.8f)
             val storedObjects = root.optJSONArray("objects") ?: JSONArray()
-            for (index in 0 until storedObjects.length()) {
-                val stored = storedObjects.optJSONObject(index) ?: continue
-                val id = stored.optInt("id", -1)
-                val target = sceneObjects.firstOrNull { it.id == id } ?: continue
-                target.x = stored.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-1.5f, 1.5f)
-                target.y = stored.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-1.5f, 1.5f)
-                target.z = stored.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-1.5f, 1.5f)
-                target.rotationX = stored.optDouble("rotationX", target.rotationX.toDouble()).toFloat()
-                target.rotationY = stored.optDouble("rotationY", target.rotationY.toDouble()).toFloat()
-                target.rotationZ = stored.optDouble("rotationZ", target.rotationZ.toDouble()).toFloat()
-                target.scale = stored.optDouble("scale", target.scale.toDouble()).toFloat().coerceIn(0.25f, 1.75f)
+            if (storedObjects.length() > 0) {
+                sceneObjects.clear()
+                for (index in 0 until storedObjects.length()) {
+                    val item = storedObjects.optJSONObject(index) ?: continue
+                    val id = item.optInt("id", -1)
+                    if (id < 0) continue
+                    sceneObjects.add(StudioObject(
+                        id, item.optString("name", "Куб " + (id - 100)),
+                        item.optDouble("x", 0.0).toFloat().coerceIn(-1.5f, 1.5f),
+                        item.optDouble("y", 0.0).toFloat().coerceIn(-1.5f, 1.5f),
+                        item.optDouble("z", 0.0).toFloat().coerceIn(-1.5f, 1.5f),
+                        item.optDouble("rotationX", 0.0).toFloat(),
+                        item.optDouble("rotationY", 0.0).toFloat(),
+                        item.optDouble("rotationZ", 0.0).toFloat(),
+                        item.optDouble("scale", 0.5).toFloat().coerceIn(0.25f, 1.75f)
+                    ))
+                }
             }
+            nextObjectId = (sceneObjects.maxOfOrNull { it.id } ?: 103) + 1
             activeObjectId = root.optInt("selectedObjectId", 102).takeIf { id -> sceneObjects.any { it.id == id } }
         } catch (_: Throwable) {
             // Ignore a damaged or outdated local save and keep the default scene.
@@ -548,12 +604,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun syncSceneToNative() {
         try {
-            NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
+            NativeEngineBridge.nativeClearScene()
             sceneObjects.forEach { obj ->
+                NativeEngineBridge.nativeAddObject(obj.id, obj.x, obj.y, obj.z, obj.scale)
                 NativeEngineBridge.nativeSetObjectTransform(
                     obj.id, obj.x, obj.y, obj.z, obj.rotationX, obj.rotationY, obj.rotationZ, obj.scale
                 )
             }
+            NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
         } catch (_: Throwable) {
             // The native library may not be ready until the Activity is initialized.
@@ -569,7 +627,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val objects = JSONArray()
         sceneObjects.forEach { obj ->
             objects.put(JSONObject()
-                .put("id", obj.id).put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
+                .put("id", obj.id).put("name", obj.name).put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                 .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
                 .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble()))
         }
@@ -608,22 +666,28 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat()
             cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat()
             val objects = root.optJSONArray("objects") ?: JSONArray()
+            val restored = mutableListOf<StudioObject>()
             for (index in 0 until objects.length()) {
                 val item = objects.optJSONObject(index) ?: continue
-                val target = sceneObjects.firstOrNull { it.id == item.optInt("id", -1) } ?: continue
-                target.x = item.optDouble("x", target.x.toDouble()).toFloat()
-                target.y = item.optDouble("y", target.y.toDouble()).toFloat()
-                target.z = item.optDouble("z", target.z.toDouble()).toFloat()
-                target.rotationX = item.optDouble("rotationX", target.rotationX.toDouble()).toFloat()
-                target.rotationY = item.optDouble("rotationY", target.rotationY.toDouble()).toFloat()
-                target.rotationZ = item.optDouble("rotationZ", target.rotationZ.toDouble()).toFloat()
-                target.scale = item.optDouble("scale", target.scale.toDouble()).toFloat()
+                val id = item.optInt("id", -1)
+                if (id < 0) continue
+                restored.add(StudioObject(
+                    id, item.optString("name", "Куб " + (id - 100)),
+                    item.optDouble("x", 0.0).toFloat(),
+                    item.optDouble("y", 0.0).toFloat(),
+                    item.optDouble("z", 0.0).toFloat(),
+                    item.optDouble("rotationX", 0.0).toFloat(),
+                    item.optDouble("rotationY", 0.0).toFloat(),
+                    item.optDouble("rotationZ", 0.0).toFloat(),
+                    item.optDouble("scale", 0.5).toFloat()
+                ))
             }
+            sceneObjects.clear()
+            sceneObjects.addAll(restored)
+            nextObjectId = maxOf(nextObjectId, (sceneObjects.maxOfOrNull { it.id } ?: 103) + 1)
             activeObjectId = root.optInt("selectedObjectId", -1).takeIf { id -> sceneObjects.any { it.id == id } }
             syncSceneToNative()
-            objectButtons.forEach { (id, button) ->
-                button.background = rounded(if (id == activeObjectId) 0xff356b70.toInt() else 0xff414141.toInt(), 10)
-            }
+            refreshObjectPicker()
             transformSliders.forEach { it.isEnabled = activeObjectId != null }
             activeObjectId?.let { id ->
                 val selected = sceneObjects.first { it.id == id }
