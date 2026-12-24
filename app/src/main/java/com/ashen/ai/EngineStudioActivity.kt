@@ -432,7 +432,39 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             pushObjectTransform()
         }
         activeObjectId?.let { selectSceneObject(it) }
-        root.addView(toolsPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+
+        // Keep the viewport dominant: editing controls live in a collapsible,
+        // height-limited drawer instead of permanently shrinking the scene.
+        val toolsDrawer = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            visibility = View.GONE
+            addView(toolsPanel, android.widget.ScrollView.LayoutParams(-1, -2))
+        }
+        val toolsToggle = label("⌃", 18f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff303030.toInt(), 12)
+            contentDescription = "Открыть инструменты"
+        }
+        val toolsBar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(0xff303030.toInt(), 14)
+            setPadding(dp(13), dp(3), dp(8), dp(3))
+            addView(label("ИНСТРУМЕНТЫ СЦЕНЫ", 11f, 0xffcccccc.toInt()).apply {
+                letterSpacing = 0.08f
+            }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(toolsToggle, LinearLayout.LayoutParams(dp(42), dp(38)))
+            setOnClickListener {
+                val opening = toolsDrawer.visibility != View.VISIBLE
+                toolsDrawer.visibility = if (opening) View.VISIBLE else View.GONE
+                toolsToggle.text = if (opening) "⌄" else "⌃"
+                toolsToggle.contentDescription = if (opening) "Свернуть инструменты" else "Открыть инструменты"
+            }
+        }
+        root.addView(toolsBar, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+        root.addView(toolsDrawer, LinearLayout.LayoutParams(-1,
+            minOf(dp(300), (resources.displayMetrics.heightPixels * 0.36f).toInt())
+        ).apply { topMargin = dp(6) })
         updateHistoryControls()
 
         root.addView(label("ASHEN может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
