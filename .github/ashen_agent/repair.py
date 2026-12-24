@@ -6,7 +6,7 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 18000
+MAX_TOTAL = 12000
 ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
@@ -78,7 +78,7 @@ def context_files(paths, task):
         if excerpt.strip():
             files[p] = excerpt
             total += len(excerpt)
-    return files, index
+    return files, index[:24]
 
 def ask(messages):
     payload = json.dumps({"model": MODEL, "temperature": 0.1, "response_format": {"type":"json_object"},
