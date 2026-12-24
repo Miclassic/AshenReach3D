@@ -13,6 +13,8 @@ import android.widget.TextView
 import android.widget.SeekBar
 import android.view.View
 import android.view.MotionEvent
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
@@ -73,6 +75,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        restoreScene()
+        syncSceneToNative()
         window.statusBarColor = Color.rgb(33, 33, 33)
         window.navigationBarColor = Color.rgb(33, 33, 33)
         window.decorView.systemUiVisibility = 0
@@ -112,6 +116,16 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         })
         brand.addView(label("ENGINE STUDIO", 10f, 0xff999999.toInt()).apply { letterSpacing = 0.08f })
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val save = label("✓", 19f, 0xff80cbc4.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff303030.toInt(), 14)
+            contentDescription = "Сохранить сцену"
+            setOnClickListener {
+                saveScene()
+                android.widget.Toast.makeText(this@EngineStudioActivity, "Сцена сохранена", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        header.addView(save, LinearLayout.LayoutParams(dp(42), dp(44)).apply { marginEnd = dp(6) })
         val more = label("⋯", 25f, 0xffe6e6e6.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff303030.toInt(), 14)
@@ -462,6 +476,71 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }, "AshenVulkanRender").apply { start() }
     }
 
+    private fun restoreScene() {
+        val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null) ?: return
+        try {
+            val root = JSONObject(raw)
+            if (root.optInt("version", 0) != 1) return
+            cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
+            cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
+            cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.65f, 1.8f)
+            val storedObjects = root.optJSONArray("objects") ?: JSONArray()
+            for (index in 0 until storedObjects.length()) {
+                val stored = storedObjects.optJSONObject(index) ?: continue
+                val id = stored.optInt("id", -1)
+                val target = sceneObjects.firstOrNull { it.id == id } ?: continue
+                target.x = stored.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-1.5f, 1.5f)
+                target.y = stored.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-1.5f, 1.5f)
+                target.z = stored.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-1.5f, 1.5f)
+                target.rotationX = stored.optDouble("rotationX", target.rotationX.toDouble()).toFloat()
+                target.rotationY = stored.optDouble("rotationY", target.rotationY.toDouble()).toFloat()
+                target.rotationZ = stored.optDouble("rotationZ", target.rotationZ.toDouble()).toFloat()
+                target.scale = stored.optDouble("scale", target.scale.toDouble()).toFloat().coerceIn(0.25f, 1.75f)
+            }
+            activeObjectId = root.optInt("selectedObjectId", 102).takeIf { id -> sceneObjects.any { it.id == id } }
+        } catch (_: Throwable) {
+            // Ignore a damaged or outdated local save and keep the default scene.
+        }
+    }
+
+    private fun saveScene() {
+        try {
+            val root = JSONObject()
+                .put("version", 1)
+                .put("cameraYaw", cameraYaw.toDouble())
+                .put("cameraPitch", cameraPitch.toDouble())
+                .put("cameraZoom", cameraZoom.toDouble())
+                .put("selectedObjectId", activeObjectId ?: -1)
+            val objects = JSONArray()
+            sceneObjects.forEach { obj ->
+                objects.put(JSONObject()
+                    .put("id", obj.id).put("name", obj.name)
+                    .put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
+                    .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
+                    .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble()))
+            }
+            root.put("objects", objects)
+            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                .putString("scene", root.toString()).apply()
+        } catch (_: Throwable) {
+            // Saving must not interrupt viewport interaction or lifecycle callbacks.
+        }
+    }
+
+    private fun syncSceneToNative() {
+        try {
+            NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
+            sceneObjects.forEach { obj ->
+                NativeEngineBridge.nativeSetObjectTransform(
+                    obj.id, obj.x, obj.y, obj.z, obj.rotationX, obj.rotationY, obj.rotationZ, obj.scale
+                )
+            }
+            NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
+        } catch (_: Throwable) {
+            // The native library may not be ready until the Activity is initialized.
+        }
+    }
+
     private fun selectedSceneObject() = sceneObjects.first { it.id == activeObjectId }
 
     private fun selectSceneObject(objectId: Int) {
@@ -600,6 +679,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
+        saveScene()
         stopRenderer()
         super.onPause()
     }
@@ -611,6 +691,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        saveScene()
         stopRenderer()
         super.onDestroy()
     }
