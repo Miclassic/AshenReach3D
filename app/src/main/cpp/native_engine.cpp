@@ -107,8 +107,14 @@ struct ObjectTransform {
     float rotationY = 0.0f;
     float scale = 1.0f;
 };
-ObjectTransform g_objectTransform;
-std::mutex g_objectTransformMutex;
+struct SceneObject { int id; ObjectTransform transform; };
+std::mutex g_sceneMutex;
+std::vector<SceneObject> g_sceneObjects = {
+    {101, {-1.10f, 0.0f, 0.25f, 0.48f}},
+    {102, { 0.00f, 0.0f, 0.00f, 0.56f}},
+    {103, { 1.10f, 0.0f, 5.78f, 0.48f}}
+};
+int g_selectedObjectId = 102;
 
 void transformObjectPoint(const float point[3], const ObjectTransform& transform,
                           float& x, float& y, float& z) {
@@ -127,42 +133,46 @@ std::vector<Vertex> cubeVertices() {
       {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}}, {{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
       {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}}, {{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}
     };
-    const float colors[6][3]={{.38f,.82f,1.0f},{.24f,.62f,1.0f},{.48f,.92f,1.0f},{.22f,.72f,1.0f},{.62f,.90f,1.0f},{.16f,.48f,.88f}};
+    const float faceColors[6][3]={{.38f,.82f,1.0f},{.24f,.62f,1.0f},{.48f,.92f,1.0f},{.22f,.72f,1.0f},{.62f,.90f,1.0f},{.16f,.48f,.88f}};
+    const float objectTints[3][3]={{0.78f,0.94f,1.0f},{1.0f,1.0f,1.0f},{0.82f,0.88f,1.0f}};
     const int order[6]={0,1,2,2,3,0};
-    std::vector<Vertex> out; out.reserve(36);
     float yaw, pitch, zoom;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
-    ObjectTransform objectTransform;
-    { std::lock_guard<std::mutex> lock(g_objectTransformMutex); objectTransform=g_objectTransform; }
+    std::vector<SceneObject> objects;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    std::vector<Vertex> out;
+    out.reserve(objects.size()*36+3);
     const float cy=std::cos(yaw), sy=std::sin(yaw), cp=std::cos(pitch), sp=std::sin(pitch);
-    std::vector<std::pair<float,int>> faceOrder;
-    for(int face=0;face<6;++face) {
-      float cx=0, cyFace=0, czFace=0;
-      for(int k=0;k<4;++k) {
-        float tx,ty,tz;
-        transformObjectPoint(faces[face][k],objectTransform,tx,ty,tz);
-        cx+=tx*0.25f; cyFace+=ty*0.25f; czFace+=tz*0.25f;
+    for (size_t objectIndex=0; objectIndex<objects.size(); ++objectIndex) {
+      const auto& object=objects[objectIndex];
+      std::vector<std::pair<float,int>> faceOrder;
+      for(int face=0;face<6;++face) {
+        float cx=0, cyFace=0, czFace=0;
+        for(int k=0;k<4;++k) {
+          float tx,ty,tz;
+          transformObjectPoint(faces[face][k],object.transform,tx,ty,tz);
+          cx+=tx*0.25f; cyFace+=ty*0.25f; czFace+=tz*0.25f;
+        }
+        float rx=cx*cy-czFace*sy, rz=cx*sy+czFace*cy;
+        float ry=cyFace*cp-rz*sp, rz2=cyFace*sp+rz*cp;
+        faceOrder.emplace_back(4.2f-rz2*zoom,face);
       }
-      float rx=cx*cy-czFace*sy, rz=cx*sy+czFace*cy;
-      float ry=cyFace*cp-rz*sp, rz2=cyFace*sp+rz*cp;
-      faceOrder.emplace_back(4.2f-rz2*zoom,face);
-    }
-    std::sort(faceOrder.begin(),faceOrder.end(),[](const auto& a,const auto& b){return a.first>b.first;});
-    for(const auto& faceEntry:faceOrder) for(int k:order) {
-      const int face=faceEntry.second;
-      float x,y,z;
-      transformObjectPoint(faces[face][k],objectTransform,x,y,z);
-      float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
-      float cz=4.2f-rz2*zoom; Vertex v{};
-      // Use perspective-correct Vulkan depth (0..1), not linear view-space Z.
-      // Linear Z interpolation can mis-order overlapping front/back faces at steep angles.
-      constexpr float nearPlane = 1.0f;
-      constexpr float farPlane = 10.0f;
-      const float depth = farPlane / (farPlane - nearPlane)
-          - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
-      v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=depth;
-      for(int c=0;c<3;++c)v.color[c]=colors[face][c];
-      out.push_back(v);
+      std::sort(faceOrder.begin(),faceOrder.end(),[](const auto& a,const auto& b){return a.first>b.first;});
+      for(const auto& faceEntry:faceOrder) for(int k:order) {
+        const int face=faceEntry.second;
+        float x,y,z;
+        transformObjectPoint(faces[face][k],object.transform,x,y,z);
+        float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
+        float cz=4.2f-rz2*zoom; Vertex v{};
+        constexpr float nearPlane = 1.0f;
+        constexpr float farPlane = 10.0f;
+        const float depth = farPlane / (farPlane - nearPlane)
+            - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
+        v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=depth;
+        const size_t tintIndex=std::min(objectIndex,static_cast<size_t>(2));
+        for(int c=0;c<3;++c) v.color[c]=faceColors[face][c]*objectTints[tintIndex][c];
+        out.push_back(v);
+      }
     }
     // Keep the original cyan triangle as a visible Vulkan smoke-test marker.
     out.push_back({{0.70f,0.62f,0.05f},{0.35f,0.92f,1.0f}});
@@ -170,7 +180,6 @@ std::vector<Vertex> cubeVertices() {
     out.push_back({{0.83f,0.92f,0.05f},{0.35f,0.92f,1.0f}});
     return out;
 }
-
 bool createTriangleResources(Renderer& r) {
     const auto vertices = cubeVertices();
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -593,13 +602,24 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat ya
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jint objectId) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found != g_sceneObjects.end()) g_selectedObjectId = objectId;
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(
-    JNIEnv*, jobject, jfloat x, jfloat y, jfloat rotationY, jfloat scale) {
-    std::lock_guard<std::mutex> lock(g_objectTransformMutex);
-    g_objectTransform.x = std::clamp(static_cast<float>(x), -1.25f, 1.25f);
-    g_objectTransform.y = std::clamp(static_cast<float>(y), -1.25f, 1.25f);
-    g_objectTransform.rotationY = std::clamp(static_cast<float>(rotationY), 0.0f, 6.2831853f);
-    g_objectTransform.scale = std::clamp(static_cast<float>(scale), 0.35f, 1.75f);
+    JNIEnv*, jobject, jint objectId, jfloat x, jfloat y, jfloat rotationY, jfloat scale) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found == g_sceneObjects.end()) return;
+    found->transform.x = std::clamp(static_cast<float>(x), -1.25f, 1.25f);
+    found->transform.y = std::clamp(static_cast<float>(y), -1.25f, 1.25f);
+    found->transform.rotationY = std::clamp(static_cast<float>(rotationY), 0.0f, 6.2831853f);
+    found->transform.scale = std::clamp(static_cast<float>(scale), 0.25f, 1.75f);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

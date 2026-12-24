@@ -30,10 +30,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var cameraYaw = 0.55f
     private var cameraPitch = -0.35f
     private var cameraZoom = 1.0f
-    private var objectX = 0.0f
-    private var objectY = 0.0f
-    private var objectRotationY = 0.0f
-    private var objectScale = 1.0f
+    private data class StudioObject(
+        val id: Int, val name: String,
+        var x: Float, var y: Float, var rotationY: Float, var scale: Float
+    )
+    private val sceneObjects = mutableListOf(
+        StudioObject(101, "Куб 1", -1.10f, 0.0f, 0.25f, 0.48f),
+        StudioObject(102, "Куб 2", 0.00f, 0.0f, 0.00f, 0.56f),
+        StudioObject(103, "Куб 3", 1.10f, 0.0f, 5.78f, 0.48f)
+    )
+    private var activeObjectId = 102
+    private val transformSliders = mutableListOf<SeekBar>()
+    private val objectButtons = mutableMapOf<Int, TextView>()
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var lastPinchDistance = 0f
@@ -230,22 +238,37 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         toolsPanel.addView(label("Сцена готова к редактированию", 14f, 0xfff0f0f0.toInt()).apply {
             setPadding(0, dp(5), 0, dp(2))
         })
-        toolsPanel.addView(label("Перспективный 3D mesh · вращение одним пальцем · zoom двумя пальцами.", 11f, 0xffaaaaaa.toInt()))
+        toolsPanel.addView(label("3 объекта · выбор объекта и индивидуальные трансформации · orbit и zoom.", 11f, 0xffaaaaaa.toInt()))
         toolsPanel.addView(label("ОБЪЕКТ · ТРАНСФОРМАЦИЯ", 10f, 0xff80cbc4.toInt()).apply {
             letterSpacing = 0.08f
             setPadding(0, dp(9), 0, dp(2))
         })
 
-        fun addTransformSlider(
-            title: String,
-            maxValue: Int,
-            initialValue: Int,
-            display: (Int) -> String,
-            changed: (Int) -> Unit
-        ) {
-            val row = LinearLayout(this@EngineStudioActivity).apply {
-                gravity = Gravity.CENTER_VERTICAL
+        val objectPicker = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5), 0, dp(3))
+        }
+        for (sceneObject in sceneObjects) {
+            val objectButton = label(sceneObject.name, 11f, 0xffeeeeee.toInt()).apply {
+                gravity = Gravity.CENTER
+                background = rounded(
+                    if (sceneObject.id == activeObjectId) 0xff356b70.toInt() else 0xff414141.toInt(), 10
+                )
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                setOnClickListener { selectSceneObject(sceneObject.id) }
             }
+            objectButtons[sceneObject.id] = objectButton
+            objectPicker.addView(objectButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                marginEnd = dp(6)
+            })
+        }
+        toolsPanel.addView(objectPicker)
+
+        fun addTransformSlider(
+            title: String, maxValue: Int, initialValue: Int,
+            display: (Int) -> String, changed: (Int) -> Unit
+        ) {
+            val row = LinearLayout(this@EngineStudioActivity).apply { gravity = Gravity.CENTER_VERTICAL }
             row.addView(label(title, 11f, 0xffcccccc.toInt()), LinearLayout.LayoutParams(0, dp(22), 1f))
             val current = label(display(initialValue), 10f, 0xff80cbc4.toInt()).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -264,31 +287,33 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     override fun onStopTrackingTouch(seekBar: SeekBar?) {}
                 })
             }
+            transformSliders.add(slider)
             toolsPanel.addView(slider, LinearLayout.LayoutParams(-1, dp(25)))
         }
 
         addTransformSlider("Положение X", 200, 100, { value ->
             "%+.2f".format(java.util.Locale.US, (value - 100) / 100f)
         }) { value ->
-            objectX = (value - 100) / 100f
+            selectedSceneObject().x = (value - 100) / 100f
             pushObjectTransform()
         }
         addTransformSlider("Положение Y", 200, 100, { value ->
             "%+.2f".format(java.util.Locale.US, (value - 100) / 100f)
         }) { value ->
-            objectY = (value - 100) / 100f
+            selectedSceneObject().y = (value - 100) / 100f
             pushObjectTransform()
         }
         addTransformSlider("Вращение Y", 360, 0, { value -> "$value°" }) { value ->
-            objectRotationY = Math.toRadians(value.toDouble()).toFloat()
+            selectedSceneObject().rotationY = Math.toRadians(value.toDouble()).toFloat()
             pushObjectTransform()
         }
-        addTransformSlider("Масштаб", 150, 100, { value ->
+        addTransformSlider("Масштаб", 175, 56, { value ->
             "%.2f×".format(java.util.Locale.US, value / 100f)
         }) { value ->
-            objectScale = value / 100f
+            selectedSceneObject().scale = value.coerceIn(25, 175) / 100f
             pushObjectTransform()
         }
+        selectSceneObject(activeObjectId)
         root.addView(toolsPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         root.addView(label("ASHEN может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
@@ -377,10 +402,31 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }, "AshenVulkanRender").apply { start() }
     }
 
+    private fun selectedSceneObject() = sceneObjects.first { it.id == activeObjectId }
+
+    private fun selectSceneObject(objectId: Int) {
+        activeObjectId = objectId
+        val selected = selectedSceneObject()
+        try { NativeEngineBridge.nativeSetActiveObject(objectId) } catch (_: Throwable) {}
+        objectButtons.forEach { (id, button) ->
+            button.background = rounded(
+                if (id == objectId) 0xff356b70.toInt() else 0xff414141.toInt(), 10
+            )
+        }
+        if (transformSliders.size == 4) {
+            transformSliders[0].progress = ((selected.x + 1.0f) * 100f).toInt().coerceIn(0, 200)
+            transformSliders[1].progress = ((selected.y + 1.0f) * 100f).toInt().coerceIn(0, 200)
+            transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
+            transformSliders[3].progress = (selected.scale * 100f).toInt().coerceIn(25, 175)
+        }
+        pushObjectTransform()
+    }
+
     private fun pushObjectTransform() {
+        val selected = selectedSceneObject()
         try {
             NativeEngineBridge.nativeSetObjectTransform(
-                objectX, objectY, objectRotationY, objectScale
+                selected.id, selected.x, selected.y, selected.rotationY, selected.scale
             )
         } catch (_: Throwable) {}
     }

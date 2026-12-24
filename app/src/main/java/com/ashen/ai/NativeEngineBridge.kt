@@ -12,7 +12,8 @@ object NativeEngineBridge {
     external fun nativeCreateSurface(surface: Surface): Boolean
     external fun nativeRenderFrame(): Boolean
     external fun nativeSetCamera(yaw: Float, pitch: Float, zoom: Float)
-    external fun nativeSetObjectTransform(x: Float, y: Float, rotationY: Float, scale: Float)
+    external fun nativeSetActiveObject(objectId: Int)
+    external fun nativeSetObjectTransform(objectId: Int, x: Float, y: Float, rotationY: Float, scale: Float)
     external fun nativeGetStatus(): String
     external fun nativeDestroySurface()
 
