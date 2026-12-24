@@ -32,7 +32,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
     private var cameraYaw = 0.55f
-    private var cameraPitch = -0.35f
+    private var cameraPitch = 0.35f
     private var cameraZoom = 1.0f
     @Volatile private var cameraX = 0f
     @Volatile private var cameraY = 0f
@@ -1032,7 +1032,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         nextObjectId = 104
         activeObjectId = 102
         cameraYaw = 0.55f
-        cameraPitch = -0.35f
+        cameraPitch = 0.35f
         cameraZoom = 1.0f
         cameraX = 0f
         cameraY = 0f
