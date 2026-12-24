@@ -31,7 +31,13 @@ def ask(messages):
     payload = json.dumps({"model": MODEL, "temperature": 0.1, "response_format": {"type":"json_object"},
         "messages": messages}).encode()
     req = urllib.request.Request(API, data=payload, headers={
-        "Authorization":"Bearer "+os.environ["GROQ_API_KEY"], "Content-Type":"application/json"})
+        "Authorization":"Bearer "+os.environ["GROQ_API_KEY"],
+        "Content-Type":"application/json",
+        "Accept":"application/json",
+        # Use an explicit application identity; urllib's default Python-urllib
+        # signature can be rejected by Groq's Cloudflare edge (HTTP 403/1010).
+        "User-Agent":"ASHEN-ENGINE-Autonomous-Repair/1.0"
+    })
     try:
         with urllib.request.urlopen(req, timeout=90) as r:
             data=json.loads(r.read())
