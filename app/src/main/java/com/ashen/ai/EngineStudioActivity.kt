@@ -608,6 +608,101 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setPadding(0, dp(8), 0, dp(2))
         })
         setContentView(root)
+        intent?.getStringExtra("ashen_scene_actions")?.let { applyAgentActions(it) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("ashen_scene_actions")?.let { applyAgentActions(it) }
+    }
+
+    private fun applyAgentActions(raw: String) {
+        try {
+            val actions = JSONArray(raw)
+            if (actions.length() == 0) return
+            beginEdit()
+            var applied = 0
+            for (i in 0 until actions.length()) {
+                val action = actions.optJSONObject(i) ?: continue
+                when (action.optString("type")) {
+                    "add_object" -> {
+                        val mesh = when (action.optString("mesh_type").lowercase()) {
+                            "sphere" -> 1
+                            "cylinder" -> 2
+                            "plane" -> 3
+                            else -> 0
+                        }
+                        val before = sceneObjects.size
+                        addPrimitive(mesh)
+                        if (sceneObjects.size > before) {
+                            val created = sceneObjects.last()
+                            if (action.optString("name").isNotBlank()) created.name = action.optString("name").take(40)
+                            activeObjectId = created.id
+                            applied++
+                        }
+                    }
+                    "transform_object" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        if (action.has("x")) target.x = action.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-50f,50f)
+                        if (action.has("y")) target.y = action.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-50f,50f)
+                        if (action.has("z")) target.z = action.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-50f,50f)
+                        if (action.has("rotation_x")) target.rotationX = action.optDouble("rotation_x",target.rotationX.toDouble()).toFloat()
+                        if (action.has("rotation_y")) target.rotationY = action.optDouble("rotation_y",target.rotationY.toDouble()).toFloat()
+                        if (action.has("rotation_z")) target.rotationZ = action.optDouble("rotation_z",target.rotationZ.toDouble()).toFloat()
+                        if (action.has("scale")) target.scale = action.optDouble("scale",target.scale.toDouble()).toFloat().coerceIn(0.1f,8f)
+                        activeObjectId = target.id
+                        applied++
+                    }
+                    "select_object" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        activeObjectId = target.id
+                        applied++
+                    }
+                    "rename_object" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        val name = action.optString("name").trim().take(40)
+                        if (name.isNotBlank()) { target.name = name; applied++ }
+                    }
+                    "delete_object" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        if (sceneObjects.size > 1) {
+                            NativeEngineBridge.nativeRemoveObject(target.id)
+                            sceneObjects.remove(target)
+                            if (activeObjectId == target.id) activeObjectId = sceneObjects.firstOrNull()?.id
+                            applied++
+                        }
+                    }
+                    "set_camera" -> {
+                        if (action.has("yaw")) cameraYaw = action.optDouble("yaw",cameraYaw.toDouble()).toFloat()
+                        if (action.has("pitch")) cameraPitch = action.optDouble("pitch",cameraPitch.toDouble()).toFloat().coerceIn(-1.35f,1.35f)
+                        if (action.has("zoom")) cameraZoom = action.optDouble("zoom",cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8f)
+                        applied++
+                    }
+                }
+            }
+            sceneObjects.forEach { obj ->
+                NativeEngineBridge.nativeSetObjectTransform(obj.id,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale)
+            }
+            NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
+            NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
+            refreshObjectPicker()
+            activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
+            endEdit()
+            android.widget.Toast.makeText(this, "Аша применила изменений: $applied", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            editStartState = null
+            android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun findAgentTarget(query: String): StudioObject? {
+        val q = query.trim()
+        if (q.isEmpty()) return sceneObjects.firstOrNull { it.id == activeObjectId }
+        val id = q.toIntOrNull()
+        return if (id != null) sceneObjects.firstOrNull { it.id == id }
+        else sceneObjects.firstOrNull { it.name.equals(q, ignoreCase = true) }
+            ?: sceneObjects.firstOrNull { it.name.contains(q, ignoreCase = true) }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
