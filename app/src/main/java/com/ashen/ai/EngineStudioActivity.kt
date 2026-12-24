@@ -35,9 +35,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var x: Float, var y: Float, var rotationY: Float, var scale: Float
     )
     private val sceneObjects = mutableListOf(
-        StudioObject(101, "Куб 1", -1.10f, 0.0f, 0.25f, 0.48f),
+        StudioObject(101, "Куб 1", -1.00f, 0.0f, 0.25f, 0.48f),
         StudioObject(102, "Куб 2", 0.00f, 0.0f, 0.00f, 0.56f),
-        StudioObject(103, "Куб 3", 1.10f, 0.0f, 5.78f, 0.48f)
+        StudioObject(103, "Куб 3", 1.00f, 0.0f, 5.78f, 0.48f)
     )
     private var activeObjectId = 102
     private val transformSliders = mutableListOf<SeekBar>()

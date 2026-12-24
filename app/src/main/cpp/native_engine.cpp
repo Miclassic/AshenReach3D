@@ -110,9 +110,9 @@ struct ObjectTransform {
 struct SceneObject { int id; ObjectTransform transform; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
-    {101, {-1.10f, 0.0f, 0.25f, 0.48f}},
+    {101, {-1.00f, 0.0f, 0.25f, 0.48f}},
     {102, { 0.00f, 0.0f, 0.00f, 0.56f}},
-    {103, { 1.10f, 0.0f, 5.78f, 0.48f}}
+    {103, { 1.00f, 0.0f, 5.78f, 0.48f}}
 };
 int g_selectedObjectId = 102;
 
@@ -569,8 +569,8 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
     const VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
-    vkCmdDraw(cmd, 36, 1, 0, 0);
-    vkCmdDraw(cmd, 3, 1, 36, 0);
+    vkCmdDraw(cmd, 108, 1, 0, 0);
+    vkCmdDraw(cmd, 3, 1, 108, 0);
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
