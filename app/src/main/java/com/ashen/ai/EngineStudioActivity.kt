@@ -503,6 +503,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(renameObjectButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
+        val resetAllButton = label("↺ Сбросить всё", 12f, 0xffffd0a0.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff55402f.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            contentDescription = "Вернуть стартовую сцену и положение камеры"
+            setOnClickListener { confirmResetEverything() }
+        }
+        toolsPanel.addView(resetAllButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(8) })
+
         fun addTransformSlider(
             title: String, maxValue: Int, initialValue: Int,
             display: (Int) -> String, changed: (Int) -> Unit
@@ -1004,6 +1013,43 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         } catch (_: Throwable) {
             // Keep the current scene intact if a history entry is malformed.
         }
+    }
+
+    private fun resetEverything() {
+        beginEdit()
+        sceneObjects.clear()
+        sceneObjects.addAll(listOf(
+            StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 20f, 3),
+            StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
+            StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
+            StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
+            StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
+        ))
+        nextObjectId = 104
+        activeObjectId = 102
+        cameraYaw = 0.55f
+        cameraPitch = -0.35f
+        cameraZoom = 1.0f
+        cameraX = 0f
+        cameraY = 0f
+        cameraZ = 0f
+        transformAxis = 0
+        syncSceneToNative()
+        refreshObjectPicker()
+        applyEditState(captureEditState())
+        endEdit()
+        updateHistoryControls()
+        saveScene()
+        android.widget.Toast.makeText(this, "Сцена и камера сброшены", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmResetEverything() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Сбросить всё?")
+            .setMessage("Текущие объекты, их положение и настройки камеры будут заменены стартовой сценой. Это действие можно отменить кнопкой «Отменить».")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сбросить") { _, _ -> resetEverything() }
+            .show()
     }
 
     private fun undoEdit() {
