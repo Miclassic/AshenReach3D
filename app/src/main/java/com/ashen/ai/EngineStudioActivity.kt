@@ -608,9 +608,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         val strafe=joystickX*speed*dt
                         val cy=kotlin.math.cos(cameraYaw);val sy=kotlin.math.sin(cameraYaw)
                         val cp=kotlin.math.cos(cameraPitch);val sp=kotlin.math.sin(cameraPitch)
-                        cameraX += strafe*cy + forward*sy*cp
-                        cameraY += cameraLift*speed*dt - forward*sp
-                        cameraZ += strafe*sy - forward*cy*cp
+                        // Camera-local basis: right, forward and up, transformed into world space.
+                        cameraX += strafe*cy + forward*sy*cp - cameraLift*sy*sp
+                        cameraY += cameraLift*cp - forward*sp
+                        cameraZ += -strafe*sy + forward*cy*cp - cameraLift*cy*sp
                         try { NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ) } catch (_:Throwable) {}
                     }
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (_: Throwable) { false }
@@ -1066,9 +1067,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
                 if(!separated&&best!=null){
                     val n=best!!;val d=min+0.003f
-                    moving.x=(moving.x+n[0]*d).coerceIn(-1.5f,1.5f)
-                    moving.y=(moving.y+n[1]*d).coerceIn(-1.5f,1.5f)
-                    moving.z=(moving.z+n[2]*d).coerceIn(-1.5f,1.5f);corrected=true
+                    moving.x=(moving.x+n[0]*d).coerceIn(-5f,5f)
+                    moving.y=(moving.y+n[1]*d).coerceIn(-5f,5f)
+                    moving.z=(moving.z+n[2]*d).coerceIn(-5f,5f);corrected=true
                 }
             }
             if(!corrected)return

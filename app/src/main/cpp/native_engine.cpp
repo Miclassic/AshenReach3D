@@ -133,12 +133,13 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
       {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}}, {{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}
     };
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
+    const float contactColors[6][3]={{0.22f,0.95f,0.34f},{0.08f,0.42f,0.15f},{0.16f,0.78f,0.27f},{0.06f,0.34f,0.12f},{0.19f,0.88f,0.31f},{0.05f,0.27f,0.10f}};
     struct CameraVertex { float x,y,depth; };
     float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
     std::vector<SceneObject> objects;
-    int selectedId;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; }
+    int selectedId,contactId;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; contactId=g_contactObjectId; }
     std::vector<Vertex> out;
     out.reserve(objects.size()*72);
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
@@ -177,7 +178,8 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         polygon=clipPlane(polygon,nearPlane,true);
         polygon=clipPlane(polygon,farPlane,false);
         if(polygon.size()<3) continue;
-        const float selectedBoost=object.id==selectedId ? 1.0f : 0.90f;
+        const bool inContact=object.id==contactId;
+        const float selectedBoost=object.id==selectedId ? 1.04f : 0.90f;
         for(size_t tri=1;tri+1<polygon.size();++tri) {
             const CameraVertex triangle[3]={polygon[0],polygon[tri],polygon[tri+1]};
             for(const auto& point:triangle) {
@@ -186,8 +188,10 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
                 v.position[1]=point.y*1.55f/point.depth;
                 v.position[2]=farPlane/(farPlane-nearPlane)
                     -(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
-                for(int channel=0;channel<3;++channel)
-                    v.color[channel]=faceColors[face][channel]*selectedBoost;
+                for(int channel=0;channel<3;++channel) {
+                    const float base=inContact ? contactColors[face][channel] : faceColors[face][channel];
+                    v.color[channel]=base*(inContact ? 1.0f : selectedBoost);
+                }
                 out.push_back(v);
             }
         }
