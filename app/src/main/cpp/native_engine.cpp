@@ -151,7 +151,7 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
             add(ba,bb,tb);add(ba,tb,ta);add({0,-1,0},bb,ba);add({0,1,0},ta,tb);
         }
     } else if(meshType==3) {
-        add({-1,0,-1},{1,0,1},{1,0,-1});add({-1,0,-1},{-1,0,1},{1,0,1});
+        add({-10,0,-10},{10,0,10},{10,0,-10});add({-10,0,-10},{-10,0,10},{10,0,10});
     } else {
         const float f[6][4][3]={
           {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}},{{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
@@ -191,10 +191,12 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
             }
             polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
             const int face=static_cast<int>(ti%6);const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
+            const float groundColor[3]={0.20f,0.48f,0.25f};
+            const float sunColor[3]={1.0f,0.78f,0.20f};
             for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
                 for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
-                    for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:faceColors[face][ch];v.color[ch]=base*(contact?1.0f:boost);}out.push_back(v);}
+                    for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost);}out.push_back(v);}
             }
         }
     }return out;
