@@ -10,8 +10,7 @@ import android.widget.TextView
 import android.graphics.Color
 
 /**
- * First native Studio milestone: Android Vulkan surface, swapchain and render-pass presentation.
- * Scene geometry and draw pipelines are intentionally a separate next milestone.
+ * Native Studio viewport with a Vulkan swapchain and first triangle draw pipeline.
  */
 class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
@@ -112,8 +111,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         renderThread = Thread({
             val created = try { NativeEngineBridge.nativeCreateSurface(surface) } catch (_: Throwable) { false }
             runOnUiThread {
-                status.text = if (created) "Vulkan renderer активен · triangle draw работает"
-                    else "Не удалось создать Vulkan surface на этом устройстве"
+                status.text = if (created) "Vulkan: surface и triangle pipeline созданы · запуск вывода кадров"
+                    else "Ошибка создания Vulkan renderer · подробности в Logcat (AshenVulkan)"
             }
             if (created) {
                 var firstFramePresented = false
