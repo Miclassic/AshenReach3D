@@ -37,6 +37,15 @@ jobs:
           echo "ASHEN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "ASHEN_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "ASHEN_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Install GLSL compiler and SPIR-V validator
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools
+      - name: Compile and validate Vulkan shaders
+        run: |
+          glslangValidator -V --target-env vulkan1.0 -S vert app/src/main/shaders/triangle.vert -o "$RUNNER_TEMP/triangle.vert.spv"
+          glslangValidator -V --target-env vulkan1.0 -S frag app/src/main/shaders/triangle.frag -o "$RUNNER_TEMP/triangle.frag.spv"
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/triangle.vert.spv"
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/triangle.frag.spv"
+          python3 app/src/main/cpp/embed_shaders.py "$RUNNER_TEMP/triangle.vert.spv" "$RUNNER_TEMP/triangle.frag.spv" app/src/main/cpp/shaders_spv.h
       - uses: gradle/actions/setup-gradle@v4
       - name: Build signed debug APK
         run: gradle --no-daemon assembleDebug
