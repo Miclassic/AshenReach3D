@@ -711,10 +711,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val id = nextObjectId++
         val index = sceneObjects.size
         val gridSpacing = 1.05f
-        val x = (((index % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
+        val gridX = (((index % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
         val y = if (meshType == 3) -0.58f else 0f
         val z = if (meshType == 3) 0f else ((((index / 5) % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
-        val x = if (meshType == 3) 0f else x
+        val x = if (meshType == 3) 0f else gridX
         val scale = if (meshType == 3) 4.0f else 0.42f
         val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, meshType) } catch (_: Throwable) { false }
         if (!created) {
