@@ -36,6 +36,9 @@ struct Renderer {
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkBuffer vertexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+    std::vector<VkImage> depthImages;
+    std::vector<VkDeviceMemory> depthMemories;
+    std::vector<VkImageView> depthViews;
     std::vector<VkImageView> views;
     std::vector<VkFramebuffer> framebuffers;
     VkCommandPool commandPool = VK_NULL_HANDLE;
@@ -64,6 +67,12 @@ void destroySwapchain(Renderer& r) {
     r.framebuffers.clear();
     for (auto view : r.views) vkDestroyImageView(r.device, view, nullptr);
     r.views.clear();
+    for (auto v : r.depthViews) if (v) vkDestroyImageView(r.device, v, nullptr);
+    r.depthViews.clear();
+    for (auto i : r.depthImages) if (i) vkDestroyImage(r.device, i, nullptr);
+    r.depthImages.clear();
+    for (auto m : r.depthMemories) if (m) vkFreeMemory(r.device, m, nullptr);
+    r.depthMemories.clear();
     if (r.pipeline) vkDestroyPipeline(r.device, r.pipeline, nullptr);
     r.pipeline = VK_NULL_HANDLE;
     if (r.pipelineLayout) vkDestroyPipelineLayout(r.device, r.pipelineLayout, nullptr);
@@ -206,6 +215,9 @@ bool createTriangleResources(Renderer& r) {
     raster.lineWidth = 1.0f;
     VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    depthState.depthTestEnable=VK_TRUE; depthState.depthWriteEnable=VK_TRUE; depthState.depthCompareOp=VK_COMPARE_OP_LESS;
+    depthState.minDepthBounds=0.0f; depthState.maxDepthBounds=1.0f;
     VkPipelineColorBlendAttachmentState blendAttachment{};
     blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
@@ -220,6 +232,7 @@ bool createTriangleResources(Renderer& r) {
     pipelineInfo.pViewportState = &viewportState;
     pipelineInfo.pRasterizationState = &raster;
     pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pDepthStencilState = &depthState;
     pipelineInfo.pColorBlendState = &blend;
     pipelineInfo.layout = r.pipelineLayout;
     pipelineInfo.renderPass = r.renderPass;
@@ -295,26 +308,63 @@ bool createSwapchain(Renderer& r) {
         r.views.push_back(view);
     }
 
-    VkAttachmentDescription attachment{};
-    attachment.format = r.format; attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-    VkSubpassDescription subpass{}; subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    subpass.colorAttachmentCount = 1; subpass.pColorAttachments = &ref;
+    VkFormat depthFormat = VK_FORMAT_D32_SFLOAT;
+    VkFormatProperties depthProperties{};
+    vkGetPhysicalDeviceFormatProperties(r.physical, depthFormat, &depthProperties);
+    if (!(depthProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
+        depthFormat = VK_FORMAT_D16_UNORM;
+    VkAttachmentDescription attachments[2]{};
+    attachments[0].format=r.format; attachments[0].samples=VK_SAMPLE_COUNT_1_BIT;
+    attachments[0].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR; attachments[0].storeOp=VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[0].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE; attachments[0].stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[0].initialLayout=VK_IMAGE_LAYOUT_UNDEFINED; attachments[0].finalLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    attachments[1].format=depthFormat; attachments[1].samples=VK_SAMPLE_COUNT_1_BIT;
+    attachments[1].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR; attachments[1].storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE; attachments[1].stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].initialLayout=VK_IMAGE_LAYOUT_UNDEFINED; attachments[1].finalLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference colorRef{0,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference depthRef{1,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass{}; subpass.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount=1; subpass.pColorAttachments=&colorRef; subpass.pDepthStencilAttachment=&depthRef;
     VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    rp.attachmentCount = 1; rp.pAttachments = &attachment; rp.subpassCount = 1; rp.pSubpasses = &subpass;
-    if (!ok(vkCreateRenderPass(r.device, &rp, nullptr, &r.renderPass))) return false;
+    rp.attachmentCount=2; rp.pAttachments=attachments; rp.subpassCount=1; rp.pSubpasses=&subpass;
+    if (!ok(vkCreateRenderPass(r.device,&rp,nullptr,&r.renderPass))) return false;
 
-    for (auto view : r.views) {
+    VkPhysicalDeviceMemoryProperties depthMemoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(r.physical,&depthMemoryProperties);
+    for (size_t i=0;i<r.views.size();++i) {
+        VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        imageInfo.imageType=VK_IMAGE_TYPE_2D; imageInfo.format=depthFormat;
+        imageInfo.extent={r.extent.width,r.extent.height,1}; imageInfo.mipLevels=1; imageInfo.arrayLayers=1;
+        imageInfo.samples=VK_SAMPLE_COUNT_1_BIT; imageInfo.tiling=VK_IMAGE_TILING_OPTIMAL;
+        imageInfo.usage=VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        VkImage depthImage=VK_NULL_HANDLE;
+        if (!ok(vkCreateImage(r.device,&imageInfo,nullptr,&depthImage))) return false;
+        VkMemoryRequirements req{}; vkGetImageMemoryRequirements(r.device,depthImage,&req);
+        uint32_t type=UINT32_MAX;
+        for(uint32_t m=0;m<depthMemoryProperties.memoryTypeCount;++m)
+            if((req.memoryTypeBits&(1u<<m))&&(depthMemoryProperties.memoryTypes[m].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)){type=m;break;}
+        if(type==UINT32_MAX) for(uint32_t m=0;m<depthMemoryProperties.memoryTypeCount;++m)
+            if(req.memoryTypeBits&(1u<<m)){type=m;break;}
+        if(type==UINT32_MAX) return false;
+        VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        allocation.allocationSize=req.size; allocation.memoryTypeIndex=type;
+        VkDeviceMemory memory=VK_NULL_HANDLE;
+        if(!ok(vkAllocateMemory(r.device,&allocation,nullptr,&memory))) return false;
+        if(!ok(vkBindImageMemory(r.device,depthImage,memory,0))) return false;
+        VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        viewInfo.image=depthImage; viewInfo.viewType=VK_IMAGE_VIEW_TYPE_2D; viewInfo.format=depthFormat;
+        viewInfo.subresourceRange.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
+        viewInfo.subresourceRange.levelCount=1; viewInfo.subresourceRange.layerCount=1;
+        VkImageView depthView=VK_NULL_HANDLE;
+        if(!ok(vkCreateImageView(r.device,&viewInfo,nullptr,&depthView))) return false;
+        r.depthImages.push_back(depthImage); r.depthMemories.push_back(memory); r.depthViews.push_back(depthView);
+        VkImageView fbViews[2]={r.views[i],depthView};
         VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-        fi.renderPass = r.renderPass; fi.attachmentCount = 1; fi.pAttachments = &view;
-        fi.width = r.extent.width; fi.height = r.extent.height; fi.layers = 1;
-        VkFramebuffer fb = VK_NULL_HANDLE;
-        if (!ok(vkCreateFramebuffer(r.device, &fi, nullptr, &fb))) return false;
+        fi.renderPass=r.renderPass; fi.attachmentCount=2; fi.pAttachments=fbViews;
+        fi.width=r.extent.width; fi.height=r.extent.height; fi.layers=1;
+        VkFramebuffer fb=VK_NULL_HANDLE;
+        if(!ok(vkCreateFramebuffer(r.device,&fi,nullptr,&fb))) return false;
         r.framebuffers.push_back(fb);
     }
     setStatus("Swapchain и render pass созданы; создание vertex buffer и graphics pipeline...");
@@ -463,10 +513,11 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
     std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
     vkUnmapMemory(renderer.device, renderer.vertexMemory);
-    VkClearValue clear{}; clear.color = {{0.08f, 0.30f, 0.62f, 1.0f}};
+    VkClearValue clears[2]{}; clears[0].color = {{0.08f, 0.30f, 0.62f, 1.0f}};
+    clears[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
-    pass.renderArea.extent = renderer.extent; pass.clearValueCount = 1; pass.pClearValues = &clear;
+    pass.renderArea.extent = renderer.extent; pass.clearValueCount = 2; pass.pClearValues = clears;
     vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
     const VkDeviceSize vertexOffset = 0;
