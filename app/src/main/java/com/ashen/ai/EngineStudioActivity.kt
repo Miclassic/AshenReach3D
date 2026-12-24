@@ -32,8 +32,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
     private var cameraYaw = 0.55f
-    private var cameraPitch = 0.0f
-    private var cameraZoom = 1.15f
+    private var cameraPitch = -0.35f
+    private var cameraZoom = 1.0f
     @Volatile private var cameraX = 0f
     @Volatile private var cameraY = 0f
     @Volatile private var cameraZ = 0f
@@ -48,7 +48,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var meshType: Int = 0
     )
     private val sceneObjects = mutableListOf(
-        StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 4f, 3),
+        StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
         StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
         StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
         StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
@@ -873,7 +873,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             // Version 1 scenes predate the editable starter environment.
             if (root.optInt("version", 1) < 2) {
                 if (sceneObjects.none { it.id == 1 }) sceneObjects.add(0,
-                    StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 4f, 3))
+                    StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3))
                 if (sceneObjects.none { it.id == 2 }) sceneObjects.add(
                     StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1))
             }
@@ -1023,7 +1023,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         beginEdit()
         sceneObjects.clear()
         sceneObjects.addAll(listOf(
-            StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 4f, 3),
+            StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
             StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
             StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
             StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
@@ -1032,8 +1032,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         nextObjectId = 104
         activeObjectId = 102
         cameraYaw = 0.55f
-        cameraPitch = 0.0f
-        cameraZoom = 1.15f
+        cameraPitch = -0.35f
+        cameraZoom = 1.0f
         cameraX = 0f
         cameraY = 0f
         cameraZ = 0f
