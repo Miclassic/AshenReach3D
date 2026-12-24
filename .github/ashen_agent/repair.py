@@ -6,7 +6,7 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 100000
+MAX_TOTAL = 220000
 ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
@@ -38,7 +38,7 @@ def context_files(paths, task):
             content = pathlib.Path(p).read_text(errors="replace")
         except OSError:
             continue
-        if len(content) > 30000:
+        if len(content) > 80000:
             continue
         name = p.lower().replace("/", " ").replace(".", " ").replace("_", " ")
         haystack = (name + " " + content[:30000].lower())
