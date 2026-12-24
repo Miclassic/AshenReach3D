@@ -152,6 +152,25 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         viewportHeader.addView(label("VULKAN  ·  3D", 9f, 0xff999999.toInt()).apply {
             letterSpacing = 0.08f
         })
+        cameraModeButton=label("◎",20f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            contentDescription="Включить управление камерой"
+            background=rounded(0xff3d454f.toInt(),10)
+            setOnClickListener {
+                cameraControlMode=!cameraControlMode
+                text=if(cameraControlMode) "◉" else "◎"
+                contentDescription=if(cameraControlMode) "Режим камеры включён" else "Включить управление камерой"
+                background=rounded(if(cameraControlMode) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
+            }
+        }
+        deselectButton=label("×",23f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            contentDescription="Снять выделение"
+            background=rounded(0xff3d454f.toInt(),10)
+            setOnClickListener { clearObjectSelection() }
+        }
+        viewportHeader.addView(cameraModeButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(6)})
+        viewportHeader.addView(deselectButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
         viewportCard.addView(viewportHeader)
 
         val viewportFrame = FrameLayout(this).apply {
@@ -170,7 +189,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         activePointerId=event.getPointerId(0); lastTouchX=event.getX(0); lastTouchY=event.getY(0)
                         tapDownX=lastTouchX; tapDownY=lastTouchY; touchDragged=false; multiTouchGesture=false
                         lastPinchDistance=0f
-                        val picked=try { NativeEngineBridge.nativePickObject(lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f) } catch (_:Throwable) { -1 }
+                        val picked=if(!cameraControlMode) try { NativeEngineBridge.nativePickObject(lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f) } catch (_:Throwable) { -1 } else -1
                         touchStartedOnObject=picked>=0
                         if(picked>=0) selectSceneObject(picked)
                         true
@@ -261,34 +280,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         viewportFrame.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
-        val viewportActions=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL
-            gravity=Gravity.CENTER_VERTICAL
-            setPadding(dp(5),dp(5),dp(5),dp(5))
-            background=rounded(0x990e131b.toInt(),14)
-        }
-        cameraModeButton=label("◎",22f,0xffeeeeee.toInt()).apply {
-            gravity=Gravity.CENTER
-            contentDescription="Включить управление камерой"
-            background=rounded(0xff3d454f.toInt(),10)
-            setOnClickListener {
-                cameraControlMode=!cameraControlMode
-                text=if(cameraControlMode) "◉" else "◎"
-                contentDescription=if(cameraControlMode) "Режим камеры включён" else "Включить управление камерой"
-                background=rounded(if(cameraControlMode) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
-            }
-        }
-        deselectButton=label("×",25f,0xffeeeeee.toInt()).apply {
-            gravity=Gravity.CENTER
-            contentDescription="Снять выделение"
-            background=rounded(0xff3d454f.toInt(),10)
-            setOnClickListener { clearObjectSelection() }
-        }
-        viewportActions.addView(cameraModeButton,LinearLayout.LayoutParams(dp(42),dp(42)).apply{marginEnd=dp(5)})
-        viewportActions.addView(deselectButton,LinearLayout.LayoutParams(dp(42),dp(42)))
-        viewportFrame.addView(viewportActions,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply{
-            topMargin=dp(8);marginEnd=dp(8)
-        })
+
         viewportCard.addView(viewportFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = dp(6)
         })
@@ -494,7 +486,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun clearObjectSelection() {
         activeObjectId=null
         touchStartedOnObject=false
-        try { NativeEngineBridge.nativeSetActiveObject(-1) } catch (_:Throwable) {}
+        try { NativeEngineBridge.nativeSetActiveObject(-1); NativeEngineBridge.nativeSetContactObject(-1) } catch (_:Throwable) {}
         objectButtons.forEach { (_,button) -> button.background=rounded(0xff414141.toInt(),10) }
         transformSliders.forEach { it.isEnabled=false }
     }
