@@ -373,7 +373,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             selectedSceneObject().scale = value.coerceIn(25, 175) / 100f
             pushObjectTransform()
         }
-        selectSceneObject(activeObjectId)
+        activeObjectId?.let { selectSceneObject(it) }
         root.addView(toolsPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         root.addView(label("ASHEN может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
