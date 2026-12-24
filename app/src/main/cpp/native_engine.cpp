@@ -621,7 +621,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat ya
     std::lock_guard<std::mutex> lock(g_cameraMutex);
     g_yaw = yaw;
     g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
-    g_zoom = std::clamp(static_cast<float>(zoom), 0.75f, 1.25f);
+    g_zoom = std::clamp(static_cast<float>(zoom), 0.15f, 8.0f);
 }
 
 extern "C" JNIEXPORT void JNICALL
