@@ -33,7 +33,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var cameraPitch = -0.35f
     private var cameraZoom = 1.0f
     private data class StudioObject(
-        val id: Int, val name: String,
+        val id: Int, var name: String,
         var x: Float, var y: Float, var z: Float, var rotationX: Float, var rotationY: Float, var rotationZ: Float, var scale: Float
     )
     private val sceneObjects = mutableListOf(
@@ -374,6 +374,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(deleteObjectButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
 
+        val renameObjectButton = label("✎ Переименовать выбранный", 12f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff414141.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener { renameSelectedObject() }
+        }
+        toolsPanel.addView(renameObjectButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+
         fun addTransformSlider(
             title: String, maxValue: Int, initialValue: Int,
             display: (Int) -> String, changed: (Int) -> Unit
@@ -534,6 +542,49 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         selectSceneObject(id)
         refreshObjectPicker()
         endEdit()
+    }
+
+    private fun renameSelectedObject() {
+        val selectedId = activeObjectId ?: run {
+            android.widget.Toast.makeText(this, "Сначала выбери объект", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selected = sceneObjects.firstOrNull { it.id == selectedId } ?: return
+        val input = android.widget.EditText(this).apply {
+            setSingleLine(true)
+            setText(selected.name)
+            setSelection(text.length)
+            hint = "Название объекта"
+            filters = arrayOf(android.text.InputFilter.LengthFilter(40))
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Переименовать объект")
+            .setView(input)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val newName = input.text.toString().trim()
+                if (newName.isEmpty()) {
+                    input.error = "Название не должно быть пустым"
+                    return@setOnClickListener
+                }
+                if (sceneObjects.any { it.id != selectedId && it.name.equals(newName, ignoreCase = true) }) {
+                    input.error = "Такое название уже используется"
+                    return@setOnClickListener
+                }
+                if (newName != selected.name) {
+                    beginEdit()
+                    selected.name = newName
+                    refreshObjectPicker()
+                    selectSceneObject(selectedId)
+                    endEdit()
+                }
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun confirmDeleteSelectedObject() {
