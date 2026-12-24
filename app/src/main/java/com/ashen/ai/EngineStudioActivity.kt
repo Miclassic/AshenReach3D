@@ -74,7 +74,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setTextColor(Color.rgb(232, 210, 170))
         })
         panel.addView(TextView(this).apply {
-            text = "Android Surface  •  Swapchain  •  Render pass\nСледующий этап: mesh, камера и инструменты сцены."
+            text = "Vulkan draw pipeline  •  SPIR-V shaders  •  vertex buffer\nСледующий этап: 3D mesh, depth buffer и камера."
             textSize = 12f
             setTextColor(Color.rgb(190, 198, 211))
             setPadding(0, dp(6), 0, 0)
@@ -112,7 +112,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         renderThread = Thread({
             val created = try { NativeEngineBridge.nativeCreateSurface(surface) } catch (_: Throwable) { false }
             runOnUiThread {
-                status.text = if (created) "Vulkan surface активна · swapchain presentation работает"
+                status.text = if (created) "Vulkan renderer активен · triangle draw работает"
                     else "Не удалось создать Vulkan surface на этом устройстве"
             }
             if (created) {
