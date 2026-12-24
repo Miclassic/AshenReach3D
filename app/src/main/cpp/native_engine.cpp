@@ -90,6 +90,7 @@ void destroySwapchain(Renderer& r) {
 
 struct Vertex { float position[3]; float color[3]; };
 float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
+std::mutex g_cameraMutex;
 std::vector<Vertex> cubeVertices() {
     const float faces[6][4][3] = {
       {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}}, {{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
@@ -99,11 +100,23 @@ std::vector<Vertex> cubeVertices() {
     const float colors[6][3]={{.25f,.72f,1},{.12f,.42f,.78f},{.3f,.85f,.95f},{.12f,.55f,.88f},{.48f,.82f,1},{.08f,.32f,.65f}};
     const int order[6]={0,1,2,2,3,0};
     std::vector<Vertex> out; out.reserve(36);
-    const float cy=std::cos(g_yaw), sy=std::sin(g_yaw), cp=std::cos(g_pitch), sp=std::sin(g_pitch);
-    for(int face=0;face<6;++face) for(int k:order) {
+    float yaw, pitch, zoom;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
+    const float cy=std::cos(yaw), sy=std::sin(yaw), cp=std::cos(pitch), sp=std::sin(pitch);
+    std::vector<std::pair<float,int>> faceOrder;
+    for(int face=0;face<6;++face) {
+      float cx=0, cyFace=0, czFace=0;
+      for(int k=0;k<4;++k){cx+=faces[face][k][0]*0.25f;cyFace+=faces[face][k][1]*0.25f;czFace+=faces[face][k][2]*0.25f;}
+      float rx=cx*cy-czFace*sy, rz=cx*sy+czFace*cy;
+      float ry=cyFace*cp-rz*sp, rz2=cyFace*sp+rz*cp;
+      faceOrder.emplace_back(4.2f-rz2*zoom,face);
+    }
+    std::sort(faceOrder.begin(),faceOrder.end(),[](const auto& a,const auto& b){return a.first>b.first;});
+    for(const auto& faceEntry:faceOrder) for(int k:order) {
+      const int face=faceEntry.second;
       float x=faces[face][k][0], y=faces[face][k][1], z=faces[face][k][2];
       float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
-      float cz=4.2f-rz2*g_zoom; Vertex v{};
+      float cz=4.2f-rz2*zoom; Vertex v{};
       v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=(cz-2.0f)/4.5f;
       for(int c=0;c<3;++c)v.color[c]=colors[face][c];
       out.push_back(v);
