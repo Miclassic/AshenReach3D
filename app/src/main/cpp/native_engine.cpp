@@ -240,3 +240,45 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeDestroySurface(JNIEnv*, jobject) {
     destroyRenderer(g_renderer);
 }
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
+    VkApplicationInfo app{};
+    app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    app.pApplicationName = "ASHEN ENGINE";
+    app.pEngineName = "ASHEN ENGINE";
+    app.apiVersion = VK_API_VERSION_1_0;
+    VkInstanceCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    ci.pApplicationInfo = &app;
+    VkInstance instance = VK_NULL_HANDLE;
+    const VkResult created = vkCreateInstance(&ci, nullptr, &instance);
+    if (created != VK_SUCCESS) {
+        const std::string json = "{\"engine\":\"ASHEN ENGINE\",\"vulkan\":false,\"deviceCount\":0}";
+        return env->NewStringUTF(json.c_str());
+    }
+    uint32_t count = 0;
+    const VkResult enumerated = vkEnumeratePhysicalDevices(instance, &count, nullptr);
+    std::ostringstream out;
+    out << "{\"engine\":\"ASHEN ENGINE\",\"vulkan\":"
+        << (enumerated == VK_SUCCESS ? "true" : "false")
+        << ",\"deviceCount\":" << (enumerated == VK_SUCCESS ? count : 0) << ",\"devices\":[";
+    if (enumerated == VK_SUCCESS && count > 0) {
+        std::vector<VkPhysicalDevice> devices(count);
+        if (vkEnumeratePhysicalDevices(instance, &count, devices.data()) == VK_SUCCESS) {
+            for (uint32_t i = 0; i < count; ++i) {
+                VkPhysicalDeviceProperties props{};
+                vkGetPhysicalDeviceProperties(devices[i], &props);
+                if (i) out << ',';
+                out << "{\"name\":\"" << props.deviceName << "\",\"apiVersion\":\""
+                    << VK_VERSION_MAJOR(props.apiVersion) << '.'
+                    << VK_VERSION_MINOR(props.apiVersion) << '.'
+                    << VK_VERSION_PATCH(props.apiVersion) << "\"}";
+            }
+        }
+    }
+    out << "]}";
+    vkDestroyInstance(instance, nullptr);
+    const std::string json = out.str();
+    return env->NewStringUTF(json.c_str());
+}
