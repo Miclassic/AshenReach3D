@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <android/native_window_jni.h>
+#include <android/log.h>
 
 // Enable the Android WSI declarations before Vulkan headers are included.
 #ifndef VK_USE_PLATFORM_ANDROID_KHR
@@ -355,19 +356,21 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     Renderer& renderer = g_renderer;
     if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
-    if (!ok(vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL))) return JNI_FALSE;
+    VkResult waitResult = vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL);
+    if (!ok(waitResult)) { __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "vkWaitForFences failed: %d", waitResult); return JNI_FALSE; }
     uint32_t index = 0;
     VkResult acquire = vkAcquireNextImageKHR(renderer.device, renderer.swapchain, 100000000ULL, renderer.acquired, VK_NULL_HANDLE, &index);
     if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
         return recreateSwapchain(renderer) ? JNI_FALSE : JNI_FALSE;
     }
-    if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) return JNI_FALSE;
+    if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) { __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "vkAcquireNextImageKHR failed: %d", acquire); return JNI_FALSE; }
     vkResetFences(renderer.device, 1, &renderer.fence);
     VkCommandBuffer cmd = renderer.commands[index];
     vkResetCommandBuffer(cmd, 0);
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     vkBeginCommandBuffer(cmd, &begin);
-    VkClearValue clear{}; clear.color = {{0.035f, 0.045f, 0.065f, 1.0f}};
+    // High-contrast diagnostic clear, independent of the triangle shaders.
+    VkClearValue clear{}; clear.color = {{0.08f, 0.30f, 0.62f, 1.0f}};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
     pass.renderArea.extent = renderer.extent; pass.clearValueCount = 1; pass.pClearValues = &clear;
@@ -392,6 +395,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         recreateSwapchain(renderer);
         return JNI_FALSE;
     }
+    if (result != VK_SUCCESS) __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "vkQueuePresentKHR failed: %d", result);
     return result == VK_SUCCESS ? JNI_TRUE : JNI_FALSE;
 }
 
