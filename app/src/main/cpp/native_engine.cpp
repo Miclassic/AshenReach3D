@@ -558,7 +558,9 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
     if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
     // High-contrast diagnostic clear, independent of the triangle shaders.
-    const auto updatedVertices = cubeVertices();
+    float viewportAspect;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    const auto updatedVertices = cubeVertices(viewportAspect);
     void* mappedVertices = nullptr;
     if (updatedVertices.size() > 256u * 36u + 3u) return JNI_FALSE;
     if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
