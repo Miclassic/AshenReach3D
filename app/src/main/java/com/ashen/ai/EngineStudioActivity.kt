@@ -48,6 +48,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var meshType: Int = 0
     )
     private val sceneObjects = mutableListOf(
+        StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 20f, 3),
+        StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
         StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
         StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
         StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
@@ -828,7 +830,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null) ?: return
         try {
             val root = JSONObject(raw)
-            if (root.optInt("version", 0) != 1) return
+            if (root.optInt("version", 0) !in 1..2) return
             cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
             cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
             cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8.0f).coerceIn(0.15f, 8.0f)
@@ -855,6 +857,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     ))
                 }
             }
+            // Version 1 scenes predate the editable starter environment.
+            if (root.optInt("version", 1) < 2) {
+                if (sceneObjects.none { it.id == 1 }) sceneObjects.add(0,
+                    StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 20f, 3))
+                if (sceneObjects.none { it.id == 2 }) sceneObjects.add(
+                    StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1))
+            }
             nextObjectId = (sceneObjects.maxOfOrNull { it.id } ?: 103) + 1
             activeObjectId = root.optInt("selectedObjectId", 102).takeIf { id -> sceneObjects.any { it.id == id } }
         } catch (_: Throwable) {
@@ -865,7 +874,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun saveScene() {
         try {
             val root = JSONObject()
-                .put("version", 1)
+                .put("version", 2)
                 .put("cameraYaw", cameraYaw.toDouble())
                 .put("cameraPitch", cameraPitch.toDouble())
                 .put("cameraZoom", cameraZoom.toDouble())

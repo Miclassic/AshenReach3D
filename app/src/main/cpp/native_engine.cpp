@@ -112,6 +112,8 @@ struct ObjectTransform {
 struct SceneObject { int id; ObjectTransform transform; int meshType=0; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
+    {1, {0.0f,-0.58f,0.0f,0.0f,0.0f,0.0f,20.0f}, 3},
+    {2, {3.2f,3.0f,-3.5f,0.0f,0.0f,0.0f,0.42f}, 1},
     {101, {-1.65f,0.0f,0.0f,0.0f,0.25f,0.0f,0.48f}},
     {102, {0.0f,0.0f,0.0f,0.0f,0.0f,0.0f,0.56f}},
     {103, {1.65f,0.0f,0.0f,0.0f,5.78f,0.0f,0.48f}}
@@ -582,7 +584,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
     std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
     vkUnmapMemory(renderer.device, renderer.vertexMemory);
-    VkClearValue clears[2]{}; clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    VkClearValue clears[2]{}; clears[0].color = {{0.42f, 0.68f, 0.88f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
