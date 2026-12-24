@@ -26,3 +26,17 @@ API: запросы идут напрямую на https://api.groq.com/openai/v
 
 
 Последняя конфигурация проекта использует Groq как модель по умолчанию.
+
+
+## ASHEN ENGINE — новая техническая инициатива
+
+Репозиторий сохраняет существующий Android-прототип ASHI. На отдельной ветке начата спецификация собственного мобильного 3D/game engine ASHEN с Game Studio, Cinematic Studio, двуязычным интерфейсом RU/EN и гибридным AI-оператором ASHI.
+
+Документы описывают целевую архитектуру и план, а не уже реализованные функции:
+
+- [Master technical specification](docs/ASHEN_ENGINE_MASTER_SPEC.md)
+- [Implementation roadmap](docs/ASHEN_ENGINE_ROADMAP.md)
+- [ASHI Image-to-3D pipeline](docs/ASHI_IMAGE_TO_3D.md)
+- [Original ASHEN ENGINE vision and development plan](docs/ASHEN_ENGINE_PLAN.md)
+
+Первый вертикальный прототип должен доказать собственный C++/Vulkan runtime на Android, редактируемую 3D-сцену, затем image-to-3D и cinematic timeline. Существующая реализация ASHI сохраняется как исходный актив и будет интегрироваться поэтапно.

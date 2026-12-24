@@ -1,0 +1,89 @@
+# ASHEN ENGINE — Implementation Roadmap
+
+**Правило:** каждый этап заканчивается запускаемым артефактом, автоматическими тестами и проверкой на реальном Android-устройстве. Не переходить к следующему этапу, если предыдущий не воспроизводим.
+
+## Stage 0 — Repository and build foundation
+- Сохранить существующую реализацию ASHI как исходный актив; не переписывать и не удалять её без отдельного плана миграции.
+- Выделить engine/editor/ashi/docs модули постепенно, не ломая текущую Android-сборку.
+- Настроить CMake + Android NDK, C++20, Kotlin host, CI matrix.
+- Зафиксировать версии инструментов и список лицензий зависимостей.
+- Добавить форматирование, static analysis, unit-test target и сборку debug APK.
+
+**Выход:** чистый репозиторий с воспроизводимой Android + native сборкой.
+
+## Stage 1 — Native bootstrap and Vulkan
+- Android Activity/Surface lifecycle → JNI → native engine lifecycle.
+- Vulkan capability discovery, instance/device/swapchain, synchronization.
+- Очистка экрана, triangle, затем indexed mesh.
+- Обработка pause/resume, смены ориентации и потери Surface.
+- Логирование GPU, Vulkan features, разрешения и частоты экрана.
+
+**Gate:** приложение запускается на одном среднем устройстве и одном флагмане; корректно переживает сворачивание/возврат; нет постоянного busy loop при отсутствии кадра.
+
+## Stage 2 — Frame pacing and renderer baseline
+- Профили 30/60/90/120 FPS с фактическим frame pacing.
+- CPU/GPU timing, memory counters и диагностический overlay.
+- Минимальный render graph и resource lifetime.
+- Первый material/shader path.
+- Thermal monitoring и quality fallback.
+
+**Gate:** длительный тест 20 минут, frame-time графики и зафиксированный power/thermal baseline. 120 FPS заявлять только для реально проверенной конфигурации.
+
+## Stage 3 — Editable scene and viewport
+- ECS, transforms, entity IDs и scene serialization.
+- Примитивы, mesh resource, material slots и базовое PBR.
+- Orbit/pan/zoom, focus selection, gizmos.
+- Hierarchy, inspector, asset browser.
+- Undo/redo transactions, autosave и recovery.
+
+**Gate:** пользователь вручную создаёт сцену, редактирует объект, сохраняет проект, закрывает приложение и открывает проект без потери данных.
+
+## Stage 4 — Geometry and ASHI Image-to-3D vertical slice
+- Photo Picker/SAF import.
+- Segmentation/mask + background removal.
+- Выбрать одну первую категорию (рекомендуемый выбор — дверь как параметрический объект с полотном, рамой, панелями, ручкой и замком).
+- Grey/clay mesh preview и orbit/zoom.
+- Editable sub-parts, materials, scale/pivot.
+- Scene import и provenance/uncertainty report.
+- Подключить облачную реконструкцию как необязательный provider; локальные параметрические инструменты должны работать без сети.
+
+**Gate:** минимум 10 разнообразных тестовых изображений выбранной категории; ручная оценка геометрии, сегментации и пригодности к редактированию. Не заявлять точное восстановление невидимых сторон из одного фото.
+
+## Stage 5 — Animation and Cinematic Studio
+- Keyframe curves, timeline timebase, tracks and markers.
+- Camera rigs, paths, cuts and blends.
+- Animation clips, lights, VFX and audio tracks.
+- Deterministic timeline evaluation.
+- Realtime preview и offline frame renderer.
+- Video encoding/export через Android MediaCodec, presets 9:16/16:9/1:1.
+
+**Gate:** короткая 10–20-секундная сцена с двумя камерами, анимацией, светом, эффектом и звуком; экспортируемый ролик воспроизводится и соответствует preview.
+
+## Stage 6 — ASHI command integration RU/EN
+- Canonical typed command schema.
+- Project context (scene, selection, assets, timeline).
+- Локальные команды: create/select/transform/material/camera/timeline.
+- Облачные задачи: сложная геометрия, текстуры, image-to-3D.
+- Command validation, preview plan, confirmation policy, undo/redo.
+- RU/EN test corpus, включая смешанные команды.
+
+**Gate:** один набор тестовых намерений на русском и английском приводит к эквивалентным canonical commands; ошибки не повреждают проект.
+
+## Stage 7 — First genre template and game runtime
+- Idle/Tycoon/Simulator template.
+- Gameplay event system, input, interactions, progression, economy.
+- UI authoring and reusable components.
+- Build standalone Android runtime without editor/ASHI dependency.
+- Export/import project package.
+
+**Gate:** маленькая законченная idle/tycoon игра запускается автономно на среднем Android устройстве.
+
+## Stage 8 — Production hardening
+- Оптимизация CPU/GPU/memory/battery.
+- Thermal soak matrix на среднем классе и флагманах.
+- Crash recovery, migration, asset validation.
+- License/SBOM audit.
+- Документация, sample projects и release packaging.
+
+## Что делать первым
+Начать со Stage 0 и Stage 1. Не пытаться сразу строить весь Blender/Unreal feature set. Первый настоящий milestone — Android-приложение с собственным C++ Vulkan runtime, которое стабильно запускается на двух классах устройств. Затем — редактируемый 3D-объект. Только после этого подключать генерацию и расширенные редакторские подсистемы.

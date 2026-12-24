@@ -1,0 +1,799 @@
+#include <jni.h>
+#include <android/native_window_jni.h>
+#include <android/log.h>
+
+// Enable the Android WSI declarations before Vulkan headers are included.
+#ifndef VK_USE_PLATFORM_ANDROID_KHR
+#define VK_USE_PLATFORM_ANDROID_KHR 1
+#endif
+#include <vulkan/vulkan.h>
+#include "shaders_spv.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+struct Renderer {
+    ANativeWindow* window = nullptr;
+    VkInstance instance = VK_NULL_HANDLE;
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    VkPhysicalDevice physical = VK_NULL_HANDLE;
+    VkDevice device = VK_NULL_HANDLE;
+    uint32_t queueFamily = UINT32_MAX;
+    VkQueue queue = VK_NULL_HANDLE;
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkExtent2D extent{};
+    VkRenderPass renderPass = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkBuffer vertexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+    std::vector<VkImage> depthImages;
+    std::vector<VkDeviceMemory> depthMemories;
+    std::vector<VkImageView> depthViews;
+    std::vector<VkImageView> views;
+    std::vector<VkFramebuffer> framebuffers;
+    VkCommandPool commandPool = VK_NULL_HANDLE;
+    std::vector<VkCommandBuffer> commands;
+    VkSemaphore acquired = VK_NULL_HANDLE;
+    std::vector<VkSemaphore> rendered;
+    VkFence fence = VK_NULL_HANDLE;
+};
+
+bool ok(VkResult r) { return r == VK_SUCCESS; }
+Renderer g_renderer;
+std::mutex g_statusMutex;
+std::string g_status = "Ожидание Vulkan";
+void setStatus(const std::string& value) {
+    std::lock_guard<std::mutex> lock(g_statusMutex);
+    if (g_status != value) {
+        g_status = value;
+        __android_log_print(ANDROID_LOG_INFO, "AshenVulkan", "%s", value.c_str());
+    }
+}
+
+void destroySwapchain(Renderer& r) {
+    if (r.device == VK_NULL_HANDLE) return;
+    if (r.fence) vkDeviceWaitIdle(r.device);
+    for (auto fb : r.framebuffers) vkDestroyFramebuffer(r.device, fb, nullptr);
+    r.framebuffers.clear();
+    for (auto view : r.views) vkDestroyImageView(r.device, view, nullptr);
+    r.views.clear();
+    for (auto v : r.depthViews) if (v) vkDestroyImageView(r.device, v, nullptr);
+    r.depthViews.clear();
+    for (auto i : r.depthImages) if (i) vkDestroyImage(r.device, i, nullptr);
+    r.depthImages.clear();
+    for (auto m : r.depthMemories) if (m) vkFreeMemory(r.device, m, nullptr);
+    r.depthMemories.clear();
+    if (r.pipeline) vkDestroyPipeline(r.device, r.pipeline, nullptr);
+    r.pipeline = VK_NULL_HANDLE;
+    if (r.pipelineLayout) vkDestroyPipelineLayout(r.device, r.pipelineLayout, nullptr);
+    r.pipelineLayout = VK_NULL_HANDLE;
+    if (r.vertexBuffer) vkDestroyBuffer(r.device, r.vertexBuffer, nullptr);
+    r.vertexBuffer = VK_NULL_HANDLE;
+    if (r.vertexMemory) vkFreeMemory(r.device, r.vertexMemory, nullptr);
+    r.vertexMemory = VK_NULL_HANDLE;
+    if (r.renderPass) vkDestroyRenderPass(r.device, r.renderPass, nullptr);
+    r.renderPass = VK_NULL_HANDLE;
+    if (r.commandPool) vkDestroyCommandPool(r.device, r.commandPool, nullptr);
+    r.commandPool = VK_NULL_HANDLE;
+    r.commands.clear();
+    if (r.swapchain) vkDestroySwapchainKHR(r.device, r.swapchain, nullptr);
+    r.swapchain = VK_NULL_HANDLE;
+    if (r.acquired) vkDestroySemaphore(r.device, r.acquired, nullptr);
+    for (auto semaphore : r.rendered) if (semaphore) vkDestroySemaphore(r.device, semaphore, nullptr);
+    r.rendered.clear();
+    if (r.fence) vkDestroyFence(r.device, r.fence, nullptr);
+    r.acquired = VK_NULL_HANDLE;
+    r.fence = VK_NULL_HANDLE;
+}
+
+
+struct Vertex { float position[3]; float color[3]; };
+float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
+float g_cameraX=0.0f,g_cameraY=0.0f,g_cameraZ=0.0f;
+std::mutex g_cameraMutex;
+float g_viewportAspect = 1.0f;
+struct ObjectTransform {
+    float x=0.0f,y=0.0f,z=0.0f;
+    float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
+    float scale=1.0f;
+};
+struct SceneObject { int id; ObjectTransform transform; int meshType=0; };
+std::mutex g_sceneMutex;
+std::vector<SceneObject> g_sceneObjects = {
+    {1, {0.0f,-0.58f,0.0f,0.0f,0.0f,0.0f,20.0f}, 3},
+    {2, {3.2f,3.0f,-3.5f,0.0f,0.0f,0.0f,0.42f}, 1},
+    {101, {-1.65f,0.0f,0.0f,0.0f,0.25f,0.0f,0.48f}},
+    {102, {0.0f,0.0f,0.0f,0.0f,0.0f,0.0f,0.56f}},
+    {103, {1.65f,0.0f,0.0f,0.0f,5.78f,0.0f,0.48f}}
+};
+int g_selectedObjectId = 102;
+int g_contactObjectId = -1;
+
+void transformObjectPoint(const float point[3], const ObjectTransform& transform,
+                          float& x, float& y, float& z) {
+    float px=point[0]*transform.scale,py=point[1]*transform.scale,pz=point[2]*transform.scale;
+    const float cx=std::cos(transform.rotationX),sx=std::sin(transform.rotationX),cy=std::cos(transform.rotationY),sy=std::sin(transform.rotationY),cz=std::cos(transform.rotationZ),sz=std::sin(transform.rotationZ);
+    const float y1=py*cx-pz*sx,z1=py*sx+pz*cx;
+    const float x2=px*cy+z1*sy,z2=-px*sy+z1*cy;
+    x=x2*cz-y1*sz+transform.x;y=x2*sz+y1*cz+transform.y;z=z2+transform.z;
+}
+using MeshTriangle = std::array<std::array<float, 3>, 3>;
+std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
+    std::vector<MeshTriangle> triangles;
+    auto add=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c){triangles.push_back({a,b,c});};
+    if(meshType==1) {
+        constexpr int rings=12,segments=20; constexpr float pi=3.14159265358979323846f;
+        for(int r=0;r<rings;++r) for(int s=0;s<segments;++s) {
+            const float p0=-pi*0.5f+pi*static_cast<float>(r)/rings,p1=-pi*0.5f+pi*static_cast<float>(r+1)/rings;
+            const float t0=2*pi*static_cast<float>(s)/segments,t1=2*pi*static_cast<float>(s+1)/segments;
+            auto point=[](float p,float t){return std::array<float,3>{std::cos(p)*std::cos(t),std::sin(p),std::cos(p)*std::sin(t)};};
+            auto a=point(p0,t0),b=point(p0,t1),c=point(p1,t1),d=point(p1,t0);
+            if(r>0)add(a,b,d); if(r<rings-1)add(b,c,d);
+        }
+    } else if(meshType==2) {
+        constexpr int segments=24; constexpr float tau=6.28318530717958647692f;
+        for(int i=0;i<segments;++i) {
+            const float a=tau*static_cast<float>(i)/segments,b=tau*static_cast<float>(i+1)/segments;
+            std::array<float,3> ba{std::cos(a),-1,std::sin(a)},bb{std::cos(b),-1,std::sin(b)};
+            std::array<float,3> ta{std::cos(a),1,std::sin(a)},tb{std::cos(b),1,std::sin(b)};
+            add(ba,bb,tb);add(ba,tb,ta);add({0,-1,0},bb,ba);add({0,1,0},ta,tb);
+        }
+    } else if(meshType==3) {
+        add({-10,0,-10},{10,0,10},{10,0,-10});add({-10,0,-10},{-10,0,10},{10,0,10});
+    } else {
+        const float f[6][4][3]={
+          {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}},{{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
+          {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}},{{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
+          {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}},{{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}};
+        for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}
+    }
+    return triangles;
+}
+std::vector<Vertex> cubeVertices(float viewportAspect) {
+    const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
+    const float contactColors[6][3]={{0.22f,0.95f,0.34f},{0.08f,0.42f,0.15f},{0.16f,0.78f,0.27f},{0.06f,0.34f,0.12f},{0.19f,0.88f,0.31f},{0.05f,0.27f,0.10f}};
+    struct CameraVertex{float x,y,depth;};
+    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
+    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
+    std::vector<SceneObject> objects;int selectedId,contactId;
+    {std::lock_guard<std::mutex> lock(g_sceneMutex);objects=g_sceneObjects;selectedId=g_selectedObjectId;contactId=g_contactObjectId;}
+    std::vector<Vertex> out;out.reserve(objects.size()*144);
+    const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
+    constexpr float nearPlane=0.12f,farPlane=500.0f;
+    auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool greater){
+        std::vector<CameraVertex> result;if(input.empty())return result;
+        CameraVertex previous=input.back();bool prev=greater?previous.depth>=plane:previous.depth<=plane;
+        for(const auto& current:input){bool inside=greater?current.depth>=plane:current.depth<=plane;
+            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane});}}
+            if(inside)result.push_back(current);previous=current;prev=inside;
+        }return result;
+    };
+    for(const auto& object:objects){
+        const auto mesh=buildPrimitiveMesh(object.meshType);
+        for(size_t ti=0;ti<mesh.size();++ti){
+            std::vector<CameraVertex> polygon;polygon.reserve(5);
+            for(const auto& vertex:mesh[ti]){
+                float x,y,z;transformObjectPoint(vertex.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
+                const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
+                polygon.push_back({rx,ry,4.2f/zoom-rz2});
+            }
+            polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
+            const int face=static_cast<int>(ti%6);const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
+            const float groundColor[3]={0.20f,0.48f,0.25f};
+            const float sunColor[3]={1.0f,0.78f,0.20f};
+            for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
+                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
+                    v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
+                    for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost);}out.push_back(v);}
+            }
+        }
+    }return out;
+}
+bool createTriangleResources(Renderer& r) {
+    const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; }
+    const auto vertices = cubeVertices(viewportAspect);
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = sizeof(Vertex) * (256u * 2048u);
+    bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &r.vertexBuffer))) return false;
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(r.device, r.vertexBuffer, &requirements);
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(r.physical, &memoryProperties);
+    uint32_t memoryType = UINT32_MAX;
+    for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; ++i) {
+        const auto flags = memoryProperties.memoryTypes[i].propertyFlags;
+        if ((requirements.memoryTypeBits & (1u << i)) &&
+            (flags & (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+            memoryType = i; break;
+        }
+    }
+    if (memoryType == UINT32_MAX) return false;
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = memoryType;
+    if (!ok(vkAllocateMemory(r.device, &allocation, nullptr, &r.vertexMemory))) return false;
+    if (!ok(vkBindBufferMemory(r.device, r.vertexBuffer, r.vertexMemory, 0))) return false;
+    void* mapped = nullptr;
+    if (!ok(vkMapMemory(r.device, r.vertexMemory, 0, sizeof(Vertex) * vertices.size(), 0, &mapped))) return false;
+    std::copy(vertices.begin(), vertices.end(), static_cast<Vertex*>(mapped));
+    vkUnmapMemory(r.device, r.vertexMemory);
+
+    VkShaderModuleCreateInfo vertexInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    vertexInfo.codeSize = sizeof(ashen::shaders::kVertex);
+    vertexInfo.pCode = ashen::shaders::kVertex;
+    VkShaderModule vertexShader = VK_NULL_HANDLE;
+    VkResult vertexModuleResult = vkCreateShaderModule(r.device, &vertexInfo, nullptr, &vertexShader);
+    if (!ok(vertexModuleResult)) {
+        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Vertex shader module creation failed: %d", vertexModuleResult);
+        return false;
+    }
+    VkShaderModuleCreateInfo fragmentInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    fragmentInfo.codeSize = sizeof(ashen::shaders::kFragment);
+    fragmentInfo.pCode = ashen::shaders::kFragment;
+    VkShaderModule fragmentShader = VK_NULL_HANDLE;
+    VkResult fragmentModuleResult = vkCreateShaderModule(r.device, &fragmentInfo, nullptr, &fragmentShader);
+    if (!ok(fragmentModuleResult)) {
+        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Fragment shader module creation failed: %d", fragmentModuleResult);
+        vkDestroyShaderModule(r.device, vertexShader, nullptr);
+        return false;
+    }
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertexShader;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragmentShader;
+    stages[1].pName = "main";
+
+    VkVertexInputBindingDescription binding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription attributes[2] = {{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32G32B32_SFLOAT,static_cast<uint32_t>(offsetof(Vertex,color))}};
+    VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 2;
+    vertexInput.pVertexAttributeDescriptions = attributes;
+    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkViewport viewport{0.0f, 0.0f, static_cast<float>(r.extent.width), static_cast<float>(r.extent.height), 0.0f, 1.0f};
+    VkRect2D scissor{{0, 0}, r.extent};
+    VkPipelineViewportStateCreateInfo viewportState{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    viewportState.viewportCount = 1; viewportState.pViewports = &viewport;
+    viewportState.scissorCount = 1; viewportState.pScissors = &scissor;
+    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    depthState.depthTestEnable=VK_TRUE; depthState.depthWriteEnable=VK_TRUE; depthState.depthCompareOp=VK_COMPARE_OP_LESS;
+    depthState.minDepthBounds=0.0f; depthState.maxDepthBounds=1.0f;
+    VkPipelineColorBlendAttachmentState blendAttachment{};
+    blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    blend.attachmentCount = 1; blend.pAttachments = &blendAttachment;
+    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    const bool layoutOk = ok(vkCreatePipelineLayout(r.device, &layoutInfo, nullptr, &r.pipelineLayout));
+    VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    pipelineInfo.stageCount = 2; pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &assembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &raster;
+    pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pDepthStencilState = &depthState;
+    pipelineInfo.pColorBlendState = &blend;
+    pipelineInfo.layout = r.pipelineLayout;
+    pipelineInfo.renderPass = r.renderPass;
+    pipelineInfo.subpass = 0;
+    VkResult pipelineResult = layoutOk
+        ? vkCreateGraphicsPipelines(r.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &r.pipeline)
+        : VK_ERROR_INITIALIZATION_FAILED;
+    const bool pipelineOk = layoutOk && ok(pipelineResult);
+    if (!pipelineOk) {
+        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Graphics pipeline creation failed: %d", pipelineResult);
+    }
+    vkDestroyShaderModule(r.device, vertexShader, nullptr);
+    vkDestroyShaderModule(r.device, fragmentShader, nullptr);
+    return pipelineOk;
+}
+
+bool createSwapchain(Renderer& r) {
+    setStatus("Создание swapchain...");
+    VkSurfaceCapabilitiesKHR caps{};
+    if (!ok(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(r.physical, r.surface, &caps))) return false;
+    uint32_t formatCount = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(r.physical, r.surface, &formatCount, nullptr);
+    if (!formatCount) return false;
+    std::vector<VkSurfaceFormatKHR> formats(formatCount);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(r.physical, r.surface, &formatCount, formats.data());
+    VkSurfaceFormatKHR chosen = formats[0];
+    for (const auto& f : formats) {
+        if (f.format == VK_FORMAT_R8G8B8A8_UNORM || f.format == VK_FORMAT_B8G8R8A8_UNORM) {
+            chosen = f; break;
+        }
+    }
+    if (chosen.format == VK_FORMAT_UNDEFINED) chosen.format = VK_FORMAT_B8G8R8A8_UNORM;
+    r.format = chosen.format;
+    if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) return false;
+    if (caps.currentExtent.width != UINT32_MAX) r.extent = caps.currentExtent;
+    else {
+        const auto w = static_cast<uint32_t>(std::max(1, ANativeWindow_getWidth(r.window)));
+        const auto h = static_cast<uint32_t>(std::max(1, ANativeWindow_getHeight(r.window)));
+        r.extent.width = std::clamp(w, caps.minImageExtent.width, caps.maxImageExtent.width);
+        r.extent.height = std::clamp(h, caps.minImageExtent.height, caps.maxImageExtent.height);
+    }
+    uint32_t imageCount = std::max(caps.minImageCount + 1, 2u);
+    if (caps.maxImageCount) imageCount = std::min(imageCount, caps.maxImageCount);
+    VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    ci.surface = r.surface; ci.minImageCount = imageCount; ci.imageFormat = chosen.format;
+    ci.imageColorSpace = chosen.colorSpace; ci.imageExtent = r.extent; ci.imageArrayLayers = 1;
+    ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT; ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ci.preTransform = caps.currentTransform;
+    const VkCompositeAlphaFlagBitsKHR alphaModes[] = {
+        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+    };
+    bool alphaSelected = false;
+    for (auto mode : alphaModes) {
+        if (caps.supportedCompositeAlpha & mode) { ci.compositeAlpha = mode; alphaSelected = true; break; }
+    }
+    if (!alphaSelected) return false;
+    ci.presentMode = VK_PRESENT_MODE_FIFO_KHR; ci.clipped = VK_TRUE;
+    VkResult swapchainResult = vkCreateSwapchainKHR(r.device, &ci, nullptr, &r.swapchain);
+    if (!ok(swapchainResult)) { setStatus("ОШИБКА: vkCreateSwapchainKHR " + std::to_string(swapchainResult)); return false; }
+
+    uint32_t count = 0;
+    vkGetSwapchainImagesKHR(r.device, r.swapchain, &count, nullptr);
+    std::vector<VkImage> images(count);
+    vkGetSwapchainImagesKHR(r.device, r.swapchain, &count, images.data());
+    for (auto image : images) {
+        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = image; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = r.format;
+        vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        vi.subresourceRange.levelCount = 1; vi.subresourceRange.layerCount = 1;
+        VkImageView view = VK_NULL_HANDLE;
+        if (!ok(vkCreateImageView(r.device, &vi, nullptr, &view))) return false;
+        r.views.push_back(view);
+    }
+
+    VkFormat depthFormat = VK_FORMAT_D32_SFLOAT;
+    VkFormatProperties depthProperties{};
+    vkGetPhysicalDeviceFormatProperties(r.physical, depthFormat, &depthProperties);
+    if (!(depthProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
+        depthFormat = VK_FORMAT_D16_UNORM;
+    VkAttachmentDescription attachments[2]{};
+    attachments[0].format=r.format; attachments[0].samples=VK_SAMPLE_COUNT_1_BIT;
+    attachments[0].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR; attachments[0].storeOp=VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[0].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE; attachments[0].stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[0].initialLayout=VK_IMAGE_LAYOUT_UNDEFINED; attachments[0].finalLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    attachments[1].format=depthFormat; attachments[1].samples=VK_SAMPLE_COUNT_1_BIT;
+    attachments[1].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR; attachments[1].storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE; attachments[1].stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].initialLayout=VK_IMAGE_LAYOUT_UNDEFINED; attachments[1].finalLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference colorRef{0,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference depthRef{1,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass{}; subpass.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount=1; subpass.pColorAttachments=&colorRef; subpass.pDepthStencilAttachment=&depthRef;
+    VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    rp.attachmentCount=2; rp.pAttachments=attachments; rp.subpassCount=1; rp.pSubpasses=&subpass;
+    if (!ok(vkCreateRenderPass(r.device,&rp,nullptr,&r.renderPass))) return false;
+
+    VkPhysicalDeviceMemoryProperties depthMemoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(r.physical,&depthMemoryProperties);
+    for (size_t i=0;i<r.views.size();++i) {
+        VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        imageInfo.imageType=VK_IMAGE_TYPE_2D; imageInfo.format=depthFormat;
+        imageInfo.extent={r.extent.width,r.extent.height,1}; imageInfo.mipLevels=1; imageInfo.arrayLayers=1;
+        imageInfo.samples=VK_SAMPLE_COUNT_1_BIT; imageInfo.tiling=VK_IMAGE_TILING_OPTIMAL;
+        imageInfo.usage=VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        VkImage depthImage=VK_NULL_HANDLE;
+        if (!ok(vkCreateImage(r.device,&imageInfo,nullptr,&depthImage))) return false;
+        VkMemoryRequirements req{}; vkGetImageMemoryRequirements(r.device,depthImage,&req);
+        uint32_t type=UINT32_MAX;
+        for(uint32_t m=0;m<depthMemoryProperties.memoryTypeCount;++m)
+            if((req.memoryTypeBits&(1u<<m))&&(depthMemoryProperties.memoryTypes[m].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)){type=m;break;}
+        if(type==UINT32_MAX) for(uint32_t m=0;m<depthMemoryProperties.memoryTypeCount;++m)
+            if(req.memoryTypeBits&(1u<<m)){type=m;break;}
+        if(type==UINT32_MAX) return false;
+        VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        allocation.allocationSize=req.size; allocation.memoryTypeIndex=type;
+        VkDeviceMemory memory=VK_NULL_HANDLE;
+        if(!ok(vkAllocateMemory(r.device,&allocation,nullptr,&memory))) return false;
+        if(!ok(vkBindImageMemory(r.device,depthImage,memory,0))) return false;
+        VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        viewInfo.image=depthImage; viewInfo.viewType=VK_IMAGE_VIEW_TYPE_2D; viewInfo.format=depthFormat;
+        viewInfo.subresourceRange.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
+        viewInfo.subresourceRange.levelCount=1; viewInfo.subresourceRange.layerCount=1;
+        VkImageView depthView=VK_NULL_HANDLE;
+        if(!ok(vkCreateImageView(r.device,&viewInfo,nullptr,&depthView))) return false;
+        r.depthImages.push_back(depthImage); r.depthMemories.push_back(memory); r.depthViews.push_back(depthView);
+        VkImageView fbViews[2]={r.views[i],depthView};
+        VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        fi.renderPass=r.renderPass; fi.attachmentCount=2; fi.pAttachments=fbViews;
+        fi.width=r.extent.width; fi.height=r.extent.height; fi.layers=1;
+        VkFramebuffer fb=VK_NULL_HANDLE;
+        if(!ok(vkCreateFramebuffer(r.device,&fi,nullptr,&fb))) return false;
+        r.framebuffers.push_back(fb);
+    }
+    setStatus("Swapchain и render pass созданы; создание vertex buffer и graphics pipeline...");
+    if (!createTriangleResources(r)) {
+        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Triangle resources or graphics pipeline creation failed");
+        return false;
+    }
+
+    setStatus("Graphics pipeline создан; создание command buffers и синхронизации...");
+    VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    pi.queueFamilyIndex = r.queueFamily; pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    if (!ok(vkCreateCommandPool(r.device, &pi, nullptr, &r.commandPool))) return false;
+    r.commands.resize(count);
+    VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    ai.commandPool = r.commandPool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = count;
+    if (!ok(vkAllocateCommandBuffers(r.device, &ai, r.commands.data()))) return false;
+    VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    if (!ok(vkCreateSemaphore(r.device, &si, nullptr, &r.acquired))) return false;
+    // Keep a presentation semaphore per swapchain image to avoid reusing one
+    // while the presentation engine may still be waiting on it.
+    r.rendered.resize(count, VK_NULL_HANDLE);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!ok(vkCreateSemaphore(r.device, &si, nullptr, &r.rendered[i]))) return false;
+    }
+    VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    if (!ok(vkCreateFence(r.device, &fence, nullptr, &r.fence))) return false;
+    setStatus("Vulkan готов: swapchain, pipeline, command buffers и синхронизация созданы");
+    return true;
+}
+
+bool createRenderer(Renderer& r, ANativeWindow* window) {
+    r.window = window;
+    setStatus("Создание Vulkan instance...");
+    const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    app.pApplicationName = "ASHEN ENGINE Studio"; app.apiVersion = VK_API_VERSION_1_0;
+    VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    ici.pApplicationInfo = &app; ici.enabledExtensionCount = 2; ici.ppEnabledExtensionNames = extensions;
+    VkResult instanceResult = vkCreateInstance(&ici, nullptr, &r.instance);
+    if (!ok(instanceResult)) { setStatus("ОШИБКА: vkCreateInstance " + std::to_string(instanceResult)); return false; }
+    setStatus("Vulkan instance создан; создание Android surface...");
+    VkAndroidSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
+    sci.window = window;
+    VkResult surfaceResult = vkCreateAndroidSurfaceKHR(r.instance, &sci, nullptr, &r.surface);
+    if (!ok(surfaceResult)) { setStatus("ОШИБКА: vkCreateAndroidSurfaceKHR " + std::to_string(surfaceResult)); return false; }
+    setStatus("Android surface создан; поиск GPU и graphics/present queue...");
+
+    uint32_t n = 0; vkEnumeratePhysicalDevices(r.instance, &n, nullptr);
+    if (!n) return false;
+    std::vector<VkPhysicalDevice> devices(n); vkEnumeratePhysicalDevices(r.instance, &n, devices.data());
+    for (auto candidate : devices) {
+        uint32_t qn = 0; vkGetPhysicalDeviceQueueFamilyProperties(candidate, &qn, nullptr);
+        std::vector<VkQueueFamilyProperties> queues(qn); vkGetPhysicalDeviceQueueFamilyProperties(candidate, &qn, queues.data());
+        for (uint32_t i = 0; i < qn; ++i) {
+            VkBool32 present = VK_FALSE;
+            vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, r.surface, &present);
+            if ((queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present) {
+                r.physical = candidate; r.queueFamily = i; break;
+            }
+        }
+        if (r.physical) break;
+    }
+    if (!r.physical) { setStatus("ОШИБКА: не найден GPU с graphics + present queue"); return false; }
+    VkPhysicalDeviceProperties selectedProps{};
+    vkGetPhysicalDeviceProperties(r.physical, &selectedProps);
+    setStatus(std::string("GPU выбран: ") + selectedProps.deviceName + "; создание VkDevice...");
+    const float priority = 1.0f;
+    VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    qci.queueFamilyIndex = r.queueFamily; qci.queueCount = 1; qci.pQueuePriorities = &priority;
+    uint32_t extensionCount = 0;
+    if (!ok(vkEnumerateDeviceExtensionProperties(r.physical, nullptr, &extensionCount, nullptr))) return false;
+    std::vector<VkExtensionProperties> availableExtensions(extensionCount);
+    if (!ok(vkEnumerateDeviceExtensionProperties(r.physical, nullptr, &extensionCount, availableExtensions.data()))) return false;
+    const bool hasSwapchain = std::any_of(availableExtensions.begin(), availableExtensions.end(),
+        [](const VkExtensionProperties& e) { return std::string(e.extensionName) == VK_KHR_SWAPCHAIN_EXTENSION_NAME; });
+    if (!hasSwapchain) return false;
+    const char* deviceExt[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
+    dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = deviceExt;
+    VkResult deviceResult = vkCreateDevice(r.physical, &dci, nullptr, &r.device);
+    if (!ok(deviceResult)) { setStatus("ОШИБКА: vkCreateDevice " + std::to_string(deviceResult)); return false; }
+    setStatus("VkDevice создан; инициализация swapchain и графики...");
+    vkGetDeviceQueue(r.device, r.queueFamily, 0, &r.queue);
+    return createSwapchain(r);
+}
+
+bool recreateSwapchain(Renderer& r) {
+    if (!r.device) return false;
+    if (!ok(vkDeviceWaitIdle(r.device))) return false;
+    destroySwapchain(r);
+    return createSwapchain(r);
+}
+
+void destroyRenderer(Renderer& r) {
+    if (r.device) {
+        destroySwapchain(r);
+        vkDestroyDevice(r.device, nullptr);
+    }
+    if (r.surface && r.instance) vkDestroySurfaceKHR(r.instance, r.surface, nullptr);
+    if (r.instance) vkDestroyInstance(r.instance, nullptr);
+    if (r.window) ANativeWindow_release(r.window);
+    r = Renderer{};
+}
+} // namespace
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jobject surface) {
+    auto* window = ANativeWindow_fromSurface(env, surface);
+    if (!window) { setStatus("ОШИБКА: Android не предоставил ANativeWindow"); return JNI_FALSE; }
+    destroyRenderer(g_renderer);
+    const bool created = createRenderer(g_renderer, window);
+    if (!created) {
+        std::string lastStatus;
+        { std::lock_guard<std::mutex> lock(g_statusMutex); lastStatus = g_status; }
+        setStatus("ОШИБКА ИНИЦИАЛИЗАЦИИ: " + lastStatus);
+        destroyRenderer(g_renderer);
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
+    Renderer& renderer = g_renderer;
+    if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
+    VkResult waitResult = vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL);
+    if (!ok(waitResult)) { setStatus("ОШИБКА кадра: vkWaitForFences " + std::to_string(waitResult)); return JNI_FALSE; }
+    uint32_t index = 0;
+    VkResult acquire = vkAcquireNextImageKHR(renderer.device, renderer.swapchain, 100000000ULL, renderer.acquired, VK_NULL_HANDLE, &index);
+    if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
+        return recreateSwapchain(renderer) ? JNI_FALSE : JNI_FALSE;
+    }
+    if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) { setStatus("ОШИБКА кадра: vkAcquireNextImageKHR " + std::to_string(acquire)); return JNI_FALSE; }
+    VkResult resetFenceResult = vkResetFences(renderer.device, 1, &renderer.fence);
+    if (!ok(resetFenceResult)) { setStatus("ОШИБКА кадра: vkResetFences " + std::to_string(resetFenceResult)); return JNI_FALSE; }
+    VkCommandBuffer cmd = renderer.commands[index];
+    VkResult resetCommandResult = vkResetCommandBuffer(cmd, 0);
+    if (!ok(resetCommandResult)) { setStatus("ОШИБКА кадра: vkResetCommandBuffer " + std::to_string(resetCommandResult)); return JNI_FALSE; }
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
+    if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
+    // High-contrast diagnostic clear, independent of the triangle shaders.
+    float viewportAspect;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    const auto updatedVertices = cubeVertices(viewportAspect);
+    void* mappedVertices = nullptr;
+    if (updatedVertices.size() > 256u * 72u) return JNI_FALSE;
+    if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
+    std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
+    vkUnmapMemory(renderer.device, renderer.vertexMemory);
+    VkClearValue clears[2]{}; clears[0].color = {{0.42f, 0.68f, 0.88f, 1.0f}};
+    clears[1].depthStencil = {1.0f, 0};
+    VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
+    pass.renderArea.extent = renderer.extent; pass.clearValueCount = 2; pass.pClearValues = clears;
+    vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
+    const VkDeviceSize vertexOffset = 0;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
+    const uint32_t cubeVertexCount = static_cast<uint32_t>(updatedVertices.size());
+    vkCmdDraw(cmd, cubeVertexCount, 1, 0, 0);
+    vkCmdEndRenderPass(cmd);
+    if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
+    const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.waitSemaphoreCount = 1; submit.pWaitSemaphores = &renderer.acquired;
+    submit.pWaitDstStageMask = &stage; submit.commandBufferCount = 1; submit.pCommandBuffers = &cmd;
+    const VkSemaphore renderFinished = renderer.rendered[index];
+    submit.signalSemaphoreCount = 1; submit.pSignalSemaphores = &renderFinished;
+    if (!ok(vkQueueSubmit(renderer.queue, 1, &submit, renderer.fence))) return VK_FALSE;
+    VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    present.waitSemaphoreCount = 1; present.pWaitSemaphores = &renderFinished;
+    present.swapchainCount = 1; present.pSwapchains = &renderer.swapchain; present.pImageIndices = &index;
+    const VkResult result = vkQueuePresentKHR(renderer.queue, &present);
+    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || acquire == VK_SUBOPTIMAL_KHR) {
+        recreateSwapchain(renderer);
+        return JNI_FALSE;
+    }
+    if (result != VK_SUCCESS) { setStatus("ОШИБКА кадра: vkQueuePresentKHR " + std::to_string(result)); return JNI_FALSE; }
+    setStatus("vkQueuePresentKHR: VK_SUCCESS · кадр поставлен в очередь отображения");
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat yaw, jfloat pitch, jfloat zoom) {
+    std::lock_guard<std::mutex> lock(g_cameraMutex);
+    g_yaw = yaw;
+    g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
+    g_zoom = std::clamp(static_cast<float>(zoom), 0.15f, 8.0f);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, jfloat x, jfloat y, jfloat z) {
+    std::lock_guard<std::mutex> lock(g_cameraMutex);
+    g_cameraX=std::clamp(static_cast<float>(x),-100.0f,100.0f);
+    g_cameraY=std::clamp(static_cast<float>(y),-100.0f,100.0f);
+    g_cameraZ=std::clamp(static_cast<float>(z),-100.0f,100.0f);
+}
+
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat ndcX, jfloat ndcY) {
+    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
+    const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
+    const float viewOriginZ=4.2f/zoom;
+    float viewportAspect;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=ndcY/1.55f,viewDirZ=-1.0f;
+    auto inverseCamera=[&](float vx,float vy,float vz,float& wx,float& wy,float& wz) {
+        const float rz=-vy*sp+vz*cp;
+        wx=vx*cy+rz*sy; wy=vy*cp+vz*sp; wz=-vx*sy+rz*cy;
+    };
+    float ox,oy,oz,dx,dy,dz;
+    inverseCamera(0.0f,0.0f,viewOriginZ,ox,oy,oz);
+    ox+=cameraX;oy+=cameraY;oz+=cameraZ;
+    inverseCamera(viewDirX,viewDirY,viewDirZ,dx,dy,dz);
+    std::vector<SceneObject> objects;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    float closest=1.0e30f; int pickedId=-1;
+    for(const auto& object:objects) {
+        const auto& t=object.transform;
+        const float cx=std::cos(t.rotationX),sx=std::sin(t.rotationX),cy=std::cos(t.rotationY),sy=std::sin(t.rotationY),cz=std::cos(t.rotationZ),sz=std::sin(t.rotationZ);
+        const float inv=1.0f/t.scale;
+        auto inverseObject=[&](float wx,float wy,float wz,bool point,float out[3]){
+            float px=point?wx-t.x:wx,py=point?wy-t.y:wy,pz=point?wz-t.z:wz;
+            const float x1=px*cz+py*sz,y1=-px*sz+py*cz;
+            const float x2=x1*cy-pz*sy,z2=x1*sy+pz*cy;
+            out[0]=x2*inv;out[1]=(y1*cx+z2*sx)*inv;out[2]=(-y1*sx+z2*cx)*inv;
+        };
+        float lo[3],ld[3];inverseObject(ox,oy,oz,true,lo);inverseObject(dx,dy,dz,false,ld);
+        float nearT=0.0f,farT=1.0e30f; bool hit=true;
+        for(int axis=0;axis<3;++axis) {
+            if(std::abs(ld[axis])<1.0e-7f) { if(lo[axis]<-1.0f||lo[axis]>1.0f) hit=false; continue; }
+            float t1=(-1.0f-lo[axis])/ld[axis],t2=(1.0f-lo[axis])/ld[axis];
+            if(t1>t2) std::swap(t1,t2);
+            nearT=std::max(nearT,t1); farT=std::min(farT,t2);
+            if(nearT>farT) { hit=false; break; }
+        }
+        if(hit&&farT>=0.0f&&nearT<closest) { closest=nearT; pickedId=object.id; }
+    }
+    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }
+    return pickedId;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jint objectId) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (objectId == -1 || found != g_sceneObjects.end()) g_selectedObjectId = objectId;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetContactObject(JNIEnv*, jobject, jint objectId) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
+    g_contactObjectId=(found!=g_sceneObjects.end())?objectId:-1;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    g_sceneObjects.clear();
+    g_selectedObjectId = -1;
+    g_contactObjectId = -1;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint objectId,
+        jfloat x, jfloat y, jfloat z, jfloat scale, jint meshType) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    if (objectId < 0 || g_sceneObjects.size() >= 256) return JNI_FALSE;
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found != g_sceneObjects.end()) return JNI_FALSE;
+    ObjectTransform transform{};
+    transform.x = std::clamp(static_cast<float>(x), -5.0f, 5.0f);
+    transform.y = std::clamp(static_cast<float>(y), -5.0f, 5.0f);
+    transform.z = std::clamp(static_cast<float>(z), -5.0f, 5.0f);
+    transform.scale = std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
+    g_sceneObjects.push_back({objectId, transform, std::clamp(static_cast<int>(meshType), 0, 3)});
+    g_selectedObjectId = objectId;
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint objectId) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found == g_sceneObjects.end()) return;
+    g_sceneObjects.erase(found);
+    if (g_selectedObjectId == objectId) g_selectedObjectId = -1;
+    if (g_contactObjectId == objectId) g_contactObjectId = -1;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,jint objectId,jfloat x,jfloat y,jfloat z,jfloat rotationX,jfloat rotationY,jfloat rotationZ,jfloat scale){
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
+    if(found==g_sceneObjects.end())return;
+    found->transform.x=std::clamp(static_cast<float>(x), -5.0f, 5.0f);
+    found->transform.y=std::clamp(static_cast<float>(y), -5.0f, 5.0f);
+    found->transform.z=std::clamp(static_cast<float>(z), -5.0f, 5.0f);
+    auto wrap=[](float a){constexpr float tau=6.28318530718f;a=std::fmod(a,tau);return a<0?a+tau:a;};
+    found->transform.rotationX=wrap(rotationX);found->transform.rotationY=wrap(rotationY);found->transform.rotationZ=wrap(rotationZ);
+    found->transform.scale=std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(g_statusMutex);
+    return env->NewStringUTF(g_status.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeDestroySurface(JNIEnv*, jobject) {
+    destroyRenderer(g_renderer);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
+    VkApplicationInfo app{};
+    app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    app.pApplicationName = "ASHEN ENGINE";
+    app.pEngineName = "ASHEN ENGINE";
+    app.apiVersion = VK_API_VERSION_1_0;
+    VkInstanceCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    ci.pApplicationInfo = &app;
+    VkInstance instance = VK_NULL_HANDLE;
+    const VkResult created = vkCreateInstance(&ci, nullptr, &instance);
+    if (created != VK_SUCCESS) {
+        const std::string json = "{\"engine\":\"ASHEN ENGINE\",\"vulkan\":false,\"deviceCount\":0}";
+        return env->NewStringUTF(json.c_str());
+    }
+    uint32_t count = 0;
+    const VkResult enumerated = vkEnumeratePhysicalDevices(instance, &count, nullptr);
+    std::ostringstream out;
+    out << "{\"engine\":\"ASHEN ENGINE\",\"vulkan\":"
+        << (enumerated == VK_SUCCESS ? "true" : "false")
+        << ",\"deviceCount\":" << (enumerated == VK_SUCCESS ? count : 0) << ",\"devices\":[";
+    if (enumerated == VK_SUCCESS && count > 0) {
+        std::vector<VkPhysicalDevice> devices(count);
+        if (vkEnumeratePhysicalDevices(instance, &count, devices.data()) == VK_SUCCESS) {
+            for (uint32_t i = 0; i < count; ++i) {
+                VkPhysicalDeviceProperties props{};
+                vkGetPhysicalDeviceProperties(devices[i], &props);
+                if (i) out << ',';
+                out << "{\"name\":\"" << props.deviceName << "\",\"apiVersion\":\""
+                    << VK_VERSION_MAJOR(props.apiVersion) << '.'
+                    << VK_VERSION_MINOR(props.apiVersion) << '.'
+                    << VK_VERSION_PATCH(props.apiVersion) << "\"}";
+            }
+        }
+    }
+    out << "]}";
+    vkDestroyInstance(instance, nullptr);
+    const std::string json = out.str();
+    return env->NewStringUTF(json.c_str());
+}
