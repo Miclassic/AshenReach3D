@@ -131,7 +131,40 @@ def ask(messages):
         raise RuntimeError("Groq unified diff has no valid numeric hunk header (expected @@ -old,count +new,count @@): "+patch[:1200])
     if len(re.findall(r"^@@", patch, flags=re.MULTILINE)) != len(hunks):
         raise RuntimeError("Groq unified diff contains a malformed hunk header: "+patch[:1200])
-    return {"summary": "Generated a unified diff repair", "patch": patch}
+    # Recompute hunk counts; model-generated counts are frequently inaccurate.
+    lines = patch.splitlines()
+    out = []
+    i = 0
+    hunk_re = re.compile(r"^@@ -(\\d+)(?:,\\d+)? \\+(\\d+)(?:,\\d+)? @@(.*)$")
+    while i < len(lines):
+        m = hunk_re.match(lines[i])
+        if not m:
+            out.append(lines[i])
+            i += 1
+            continue
+        old_start, new_start, suffix = m.groups()
+        i += 1
+        body = []
+        old_n = new_n = 0
+        while i < len(lines) and not lines[i].startswith(("@@ ", "diff --git ", "--- a/")):
+            x = lines[i]
+            if x.startswith(" "):
+                old_n += 1
+                new_n += 1
+            elif x.startswith("-"):
+                old_n += 1
+            elif x.startswith("+"):
+                new_n += 1
+            elif not x.startswith("\\\\"):
+                raise RuntimeError("Malformed diff hunk body: " + x[:160])
+            body.append(x)
+            i += 1
+        if not body:
+            raise RuntimeError("Empty unified diff hunk")
+        out.append(f"@@ -{old_start},{old_n} +{new_start},{new_n} @@{suffix}")
+        out.extend(body)
+    patch = "\\n".join(out) + "\\n"
+    return {"summary": "Generated and normalized unified diff", "patch": patch}
 
 def main():
     task=os.environ["ASHEN_TASK"].strip()
