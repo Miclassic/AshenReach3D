@@ -1,17 +1,17 @@
 package com.ashen.ai
 
+import android.view.Surface
+
 /**
- * Narrow JNI boundary for the native ASHEN ENGINE runtime.
- *
- * Keep Android UI and app services in Kotlin; engine state and rendering
- * will live in the native module.
+ * JNI boundary for the ASHEN ENGINE Vulkan runtime and Android presentation surface.
  */
 object NativeEngineBridge {
-    init {
-        System.loadLibrary("ashen_engine")
-    }
+    init { System.loadLibrary("ashen_engine") }
 
     external fun nativeRuntimeInfo(): String
+    external fun nativeCreateSurface(surface: Surface): Boolean
+    external fun nativeRenderFrame(): Boolean
+    external fun nativeDestroySurface()
 
     fun runtimeInfo(): String = nativeRuntimeInfo()
 }
