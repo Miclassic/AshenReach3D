@@ -114,7 +114,7 @@ def ask(messages):
     content=data["choices"][0]["message"]["content"].strip()
     # Accept a plain JSON object or a fenced JSON object, but nothing else.
     if content.startswith("```"):
-        content=re.sub(r"^\\`\\`\\`(?:json)?\\s*|\\s*\\`\\`\\`$", "", content, flags=re.I)
+        content=re.sub(r"^```(?:json)?\\s*|\\s*```$", "", content, flags=re.I)
     first, last = content.find("{"), content.rfind("}")
     if first < 0 or last <= first:
         raise RuntimeError("Groq returned no JSON object: "+content[:1200])
