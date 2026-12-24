@@ -84,6 +84,7 @@ class AgentAccessibilityService : AccessibilityService() {
         captureButton = null
     }
 
+    @Suppress("DEPRECATION")
     private fun captureCurrentScreen() {
         if (Build.VERSION.SDK_INT < 30 || captureInProgress) return
         val now = android.os.SystemClock.elapsedRealtime()
