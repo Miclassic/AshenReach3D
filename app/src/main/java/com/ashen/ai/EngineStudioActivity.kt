@@ -1,0 +1,144 @@
+package com.ashen.ai
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.graphics.Color
+
+/**
+ * First native Studio milestone: Android Vulkan surface, swapchain and render-pass presentation.
+ * Scene geometry and draw pipelines are intentionally a separate next milestone.
+ */
+class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
+    private lateinit var surfaceView: SurfaceView
+    private lateinit var status: TextView
+    @Volatile private var renderThread: Thread? = null
+    @Volatile private var running = false
+    @Volatile private var surfaceReady = false
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(13, 17, 25)
+        window.navigationBarColor = Color.rgb(13, 17, 25)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(13, 17, 25))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(TextView(this).apply {
+            text = "ASHEN ENGINE  /  STUDIO"
+            textSize = 17f
+            setTextColor(Color.rgb(232, 210, 170))
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        top.addView(TextView(this).apply {
+            text = "ГОТОВО"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(-2, dp(44)))
+        root.addView(top)
+
+        status = TextView(this).apply {
+            text = "Vulkan: ожидание Android Surface"
+            textSize = 11f
+            setTextColor(Color.rgb(155, 166, 184))
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        root.addView(status)
+
+        surfaceView = SurfaceView(this).apply {
+            setBackgroundColor(Color.rgb(9, 12, 18))
+            holder.addCallback(this@EngineStudioActivity)
+        }
+        root.addView(surfaceView, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setBackgroundColor(Color.rgb(25, 32, 44))
+        }
+        panel.addView(TextView(this).apply {
+            text = "VIEWPORT  ·  VULKAN"
+            textSize = 12f
+            setTextColor(Color.rgb(232, 210, 170))
+        })
+        panel.addView(TextView(this).apply {
+            text = "Android Surface  •  Swapchain  •  Render pass\nСледующий этап: mesh, камера и инструменты сцены."
+            textSize = 12f
+            setTextColor(Color.rgb(190, 198, 211))
+            setPadding(0, dp(6), 0, 0)
+        })
+        root.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        setContentView(root)
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        surfaceReady = true
+        startRenderer(holder)
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (surfaceReady && renderThread?.isAlive != true) startRenderer(holder)
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceReady = false
+        stopRenderer()
+    }
+
+    private fun startRenderer(holder: SurfaceHolder) {
+        stopRenderer()
+        running = true
+        val surface = holder.surface
+        renderThread = Thread({
+            val created = try { NativeEngineBridge.nativeCreateSurface(surface) } catch (_: Throwable) { false }
+            runOnUiThread {
+                status.text = if (created) "Vulkan surface активна · swapchain presentation работает"
+                    else "Не удалось создать Vulkan surface на этом устройстве"
+            }
+            if (created) {
+                while (running && surfaceReady && surface.isValid) {
+                    val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (_: Throwable) { false }
+                    try { Thread.sleep(if (frameOk) 16 else 100) } catch (_: InterruptedException) { break }
+                }
+            }
+            try { NativeEngineBridge.nativeDestroySurface() } catch (_: Throwable) {}
+        }, "AshenVulkanRender").apply { start() }
+    }
+
+    private fun stopRenderer() {
+        running = false
+        val thread = renderThread
+        if (thread != null && thread !== Thread.currentThread()) {
+            thread.interrupt()
+            try { thread.join(2000) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
+        renderThread = null
+    }
+
+    override fun onPause() {
+        stopRenderer()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::surfaceView.isInitialized && surfaceView.holder.surface.isValid && surfaceReady) {
+            startRenderer(surfaceView.holder)
+        }
+    }
+
+    override fun onDestroy() {
+        stopRenderer()
+        super.onDestroy()
+    }
+}
