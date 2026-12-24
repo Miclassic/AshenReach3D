@@ -19,6 +19,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var renderThread: Thread? = null
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
+    private var surfaceWidth = 0
+    private var surfaceHeight = 0
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -83,15 +85,23 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surfaceReady = true
+        surfaceWidth = holder.surfaceFrame.width()
+        surfaceHeight = holder.surfaceFrame.height()
         startRenderer(holder)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (surfaceReady && renderThread?.isAlive != true) startRenderer(holder)
+        val resized = surfaceWidth != 0 && surfaceHeight != 0 &&
+            (surfaceWidth != width || surfaceHeight != height)
+        surfaceWidth = width
+        surfaceHeight = height
+        if (surfaceReady && (resized || renderThread?.isAlive != true)) startRenderer(holder)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         surfaceReady = false
+        surfaceWidth = 0
+        surfaceHeight = 0
         stopRenderer()
     }
 
