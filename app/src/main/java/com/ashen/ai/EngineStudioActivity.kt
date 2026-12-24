@@ -32,8 +32,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
     private var cameraYaw = 0.55f
-    private var cameraPitch = -0.35f
-    private var cameraZoom = 1.0f
+    private var cameraPitch = 0.0f
+    private var cameraZoom = 1.15f
     @Volatile private var cameraX = 0f
     @Volatile private var cameraY = 0f
     @Volatile private var cameraZ = 0f
@@ -48,7 +48,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var meshType: Int = 0
     )
     private val sceneObjects = mutableListOf(
-        StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 20f, 3),
+        StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 4f, 3),
         StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
         StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
         StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
@@ -56,6 +56,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     )
     private var nextObjectId = 104
     private var objectPicker: LinearLayout? = null
+    private var toolsDrawer: android.widget.ScrollView? = null
+    private var toolsToggle: TextView? = null
     private var activeObjectId: Int? = 102
     private var cameraControlMode = false
     private var transformAxis = 0 // 0=free, 1=X, 2=Y, 3=Z
@@ -567,13 +569,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
         // Keep the viewport dominant: editing controls live in a collapsible,
         // height-limited drawer instead of permanently shrinking the scene.
-        val toolsDrawer = android.widget.ScrollView(this).apply {
+        val drawer = android.widget.ScrollView(this).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
             visibility = View.GONE
             addView(toolsPanel, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
-        val toolsToggle = label("⌃", 18f, 0xffeeeeee.toInt()).apply {
+        toolsDrawer = drawer
+        val toggle = label("⌃", 18f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff303030.toInt(), 12)
             contentDescription = "Открыть инструменты"
@@ -585,16 +588,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             addView(label("ИНСТРУМЕНТЫ СЦЕНЫ", 11f, 0xffcccccc.toInt()).apply {
                 letterSpacing = 0.08f
             }, LinearLayout.LayoutParams(0, dp(40), 1f))
-            addView(toolsToggle, LinearLayout.LayoutParams(dp(42), dp(38)))
+            addView(toggle, LinearLayout.LayoutParams(dp(42), dp(38)))
             setOnClickListener {
-                val opening = toolsDrawer.visibility != View.VISIBLE
-                toolsDrawer.visibility = if (opening) View.VISIBLE else View.GONE
-                toolsToggle.text = if (opening) "⌄" else "⌃"
-                toolsToggle.contentDescription = if (opening) "Свернуть инструменты" else "Открыть инструменты"
+                val opening = drawer.visibility != View.VISIBLE
+                drawer.visibility = if (opening) View.VISIBLE else View.GONE
+                toggle.text = if (opening) "⌄" else "⌃"
+                toggle.contentDescription = if (opening) "Свернуть инструменты" else "Открыть инструменты"
             }
         }
         root.addView(toolsBar, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
-        root.addView(toolsDrawer, LinearLayout.LayoutParams(-1,
+        toolsToggle = toggle
+        root.addView(drawer, LinearLayout.LayoutParams(-1,
             minOf(dp(250), (resources.displayMetrics.heightPixels * 0.32f).toInt())
         ).apply { topMargin = dp(6) })
         updateHistoryControls()
@@ -869,7 +873,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             // Version 1 scenes predate the editable starter environment.
             if (root.optInt("version", 1) < 2) {
                 if (sceneObjects.none { it.id == 1 }) sceneObjects.add(0,
-                    StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 20f, 3))
+                    StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 4f, 3))
                 if (sceneObjects.none { it.id == 2 }) sceneObjects.add(
                     StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1))
             }
@@ -1019,7 +1023,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         beginEdit()
         sceneObjects.clear()
         sceneObjects.addAll(listOf(
-            StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 20f, 3),
+            StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 4f, 3),
             StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
             StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
             StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
@@ -1028,13 +1032,16 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         nextObjectId = 104
         activeObjectId = 102
         cameraYaw = 0.55f
-        cameraPitch = -0.35f
-        cameraZoom = 1.0f
+        cameraPitch = 0.0f
+        cameraZoom = 1.15f
         cameraX = 0f
         cameraY = 0f
         cameraZ = 0f
         transformAxis = 0
         syncSceneToNative()
+        toolsDrawer?.visibility = View.VISIBLE
+        toolsToggle?.text = "⌄"
+        toolsToggle?.contentDescription = "Свернуть инструменты"
         refreshObjectPicker()
         applyEditState(captureEditState())
         endEdit()
