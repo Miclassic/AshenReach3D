@@ -32,8 +32,18 @@ def ask(messages):
         "messages": messages}).encode()
     req = urllib.request.Request(API, data=payload, headers={
         "Authorization":"Bearer "+os.environ["GROQ_API_KEY"], "Content-Type":"application/json"})
-    with urllib.request.urlopen(req, timeout=90) as r:
-        data=json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            data=json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raw=e.read().decode("utf-8", errors="replace")
+        try:
+            detail=json.loads(raw).get("error", {}).get("message", raw)
+        except (ValueError, AttributeError):
+            detail=raw or e.reason
+        raise RuntimeError(f"Groq API HTTP {e.code} for model '{MODEL}': {detail}") from e
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Could not reach Groq API: {e.reason}") from e
     return json.loads(data["choices"][0]["message"]["content"])
 
 def main():
