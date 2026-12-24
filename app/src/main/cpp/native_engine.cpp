@@ -31,6 +31,7 @@ struct Renderer {
 };
 
 bool ok(VkResult r) { return r == VK_SUCCESS; }
+Renderer g_renderer;
 
 void destroySwapchain(Renderer& r) {
     if (r.device == VK_NULL_HANDLE) return;
@@ -192,14 +193,13 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jobject surface) {
     auto* window = ANativeWindow_fromSurface(env, surface);
     if (!window) return JNI_FALSE;
-    static Renderer renderer;
-    destroyRenderer(renderer);
-    return createRenderer(renderer, window) ? JNI_TRUE : (destroyRenderer(renderer), JNI_FALSE);
+    destroyRenderer(g_renderer);
+    return createRenderer(g_renderer, window) ? JNI_TRUE : (destroyRenderer(g_renderer), JNI_FALSE);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
-    static Renderer renderer;
+    Renderer& renderer = g_renderer;
     if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
     if (!ok(vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, UINT64_MAX))) return JNI_FALSE;
     uint32_t index = 0;
@@ -233,6 +233,5 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeDestroySurface(JNIEnv*, jobject) {
-    static Renderer renderer;
-    destroyRenderer(renderer);
+    destroyRenderer(g_renderer);
 }
