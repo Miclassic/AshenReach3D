@@ -116,8 +116,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     else "Не удалось создать Vulkan surface на этом устройстве"
             }
             if (created) {
+                var firstFramePresented = false
                 while (running && surfaceReady && surface.isValid) {
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (_: Throwable) { false }
+                    if (frameOk && !firstFramePresented) {
+                        firstFramePresented = true
+                        runOnUiThread {
+                            status.text = "Кадр Vulkan выведен · проверяем видимость тестового треугольника"
+                        }
+                    }
                     try { Thread.sleep(if (frameOk) 16 else 100) } catch (_: InterruptedException) { break }
                 }
             }
