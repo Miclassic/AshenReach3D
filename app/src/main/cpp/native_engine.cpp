@@ -384,9 +384,17 @@ void destroyRenderer(Renderer& r) {
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jobject surface) {
     auto* window = ANativeWindow_fromSurface(env, surface);
-    if (!window) return JNI_FALSE;
+    if (!window) { setStatus("ОШИБКА: Android не предоставил ANativeWindow"); return JNI_FALSE; }
     destroyRenderer(g_renderer);
-    return createRenderer(g_renderer, window) ? JNI_TRUE : (destroyRenderer(g_renderer), JNI_FALSE);
+    const bool created = createRenderer(g_renderer, window);
+    if (!created) {
+        std::string lastStatus;
+        { std::lock_guard<std::mutex> lock(g_statusMutex); lastStatus = g_status; }
+        setStatus("ОШИБКА ИНИЦИАЛИЗАЦИИ: " + lastStatus);
+        destroyRenderer(g_renderer);
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -401,11 +409,14 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         return recreateSwapchain(renderer) ? JNI_FALSE : JNI_FALSE;
     }
     if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) { setStatus("ОШИБКА кадра: vkAcquireNextImageKHR " + std::to_string(acquire)); return JNI_FALSE; }
-    vkResetFences(renderer.device, 1, &renderer.fence);
+    VkResult resetFenceResult = vkResetFences(renderer.device, 1, &renderer.fence);
+    if (!ok(resetFenceResult)) { setStatus("ОШИБКА кадра: vkResetFences " + std::to_string(resetFenceResult)); return JNI_FALSE; }
     VkCommandBuffer cmd = renderer.commands[index];
-    vkResetCommandBuffer(cmd, 0);
+    VkResult resetCommandResult = vkResetCommandBuffer(cmd, 0);
+    if (!ok(resetCommandResult)) { setStatus("ОШИБКА кадра: vkResetCommandBuffer " + std::to_string(resetCommandResult)); return JNI_FALSE; }
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    vkBeginCommandBuffer(cmd, &begin);
+    VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
+    if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
     // High-contrast diagnostic clear, independent of the triangle shaders.
     VkClearValue clear{}; clear.color = {{0.08f, 0.30f, 0.62f, 1.0f}};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
