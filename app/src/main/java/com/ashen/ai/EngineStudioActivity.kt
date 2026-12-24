@@ -31,6 +31,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var lastPinchDistance = 0f
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int) =
@@ -135,7 +136,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        lastTouchX = event.x; lastTouchY = event.y; true
+                        activePointerId = event.getPointerId(0)
+                        lastTouchX = event.getX(0)
+                        lastTouchY = event.getY(0)
+                        lastPinchDistance = 0f
+                        true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
                         if (event.pointerCount >= 2) {
@@ -143,6 +148,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val dy = event.getY(0) - event.getY(1)
                             lastPinchDistance = sqrt(dx * dx + dy * dy)
                         }
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -153,16 +159,42 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             if (lastPinchDistance > 0f && distance > 0f)
                                 cameraZoom = (cameraZoom * distance / lastPinchDistance).coerceIn(0.65f, 1.8f)
                             lastPinchDistance = distance
-                        } else {
-                            cameraYaw += (event.x - lastTouchX) * 0.008f
-                            cameraPitch = (cameraPitch + (event.y - lastTouchY) * 0.008f).coerceIn(-1.35f, 1.35f)
-                            lastTouchX = event.x; lastTouchY = event.y
+                            activePointerId = MotionEvent.INVALID_POINTER_ID
+                        } else if (event.pointerCount == 1) {
+                            val index = if (activePointerId != MotionEvent.INVALID_POINTER_ID)
+                                event.findPointerIndex(activePointerId) else -1
+                            if (index >= 0) {
+                                val x = event.getX(index)
+                                val y = event.getY(index)
+                                cameraYaw += (x - lastTouchX) * 0.008f
+                                cameraPitch = (cameraPitch + (y - lastTouchY) * 0.008f).coerceIn(-1.35f, 1.35f)
+                                lastTouchX = x
+                                lastTouchY = y
+                            } else {
+                                activePointerId = event.getPointerId(0)
+                                lastTouchX = event.getX(0)
+                                lastTouchY = event.getY(0)
+                            }
                         }
                         try { NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom) } catch (_: Throwable) {}
                         true
                     }
-                    MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        lastPinchDistance = 0f; true
+                    MotionEvent.ACTION_POINTER_UP -> {
+                        val remainingIndex = if (event.actionIndex == 0) 1 else 0
+                        if (remainingIndex < event.pointerCount) {
+                            activePointerId = event.getPointerId(remainingIndex)
+                            lastTouchX = event.getX(remainingIndex)
+                            lastTouchY = event.getY(remainingIndex)
+                        } else {
+                            activePointerId = MotionEvent.INVALID_POINTER_ID
+                        }
+                        lastPinchDistance = 0f
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        lastPinchDistance = 0f
+                        true
                     }
                     else -> true
                 }
