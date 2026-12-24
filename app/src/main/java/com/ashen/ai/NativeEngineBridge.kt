@@ -11,6 +11,7 @@ object NativeEngineBridge {
     external fun nativeRuntimeInfo(): String
     external fun nativeCreateSurface(surface: Surface): Boolean
     external fun nativeRenderFrame(): Boolean
+    external fun nativeSetCamera(yaw: Float, pitch: Float, zoom: Float)
     external fun nativeGetStatus(): String
     external fun nativeDestroySurface()
 
