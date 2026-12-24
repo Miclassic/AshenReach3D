@@ -634,10 +634,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             "plane" -> 3
                             else -> 0
                         }
-                        if (mesh == 0) {
-                            // Unknown mesh type – skip this action safely
-                            continue
-                        }
                         val before = sceneObjects.size
                         addPrimitive(mesh)
                         if (sceneObjects.size > before) {
