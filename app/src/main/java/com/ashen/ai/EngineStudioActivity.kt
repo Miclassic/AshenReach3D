@@ -895,7 +895,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             objects.put(JSONObject()
                 .put("id", obj.id).put("name", obj.name).put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                 .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
-                .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble()))
+                .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
+                .put("meshType", obj.meshType))
         }
         return root.put("objects", objects).toString()
     }
