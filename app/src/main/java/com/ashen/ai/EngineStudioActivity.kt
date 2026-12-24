@@ -2,15 +2,19 @@ package com.ashen.ai
 
 import android.app.Activity
 import android.os.Bundle
+import android.graphics.Color
+import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.graphics.Color
+import android.view.View
 
 /**
- * Native Studio viewport with a Vulkan swapchain and first triangle draw pipeline.
+ * ASHEN ENGINE Studio — visual language aligned with the main Ashen chat.
+ * Vulkan status is read from the native renderer; the viewport remains a real Android surface.
  */
 class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
@@ -18,89 +22,147 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var renderThread: Thread? = null
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
-    private var surfaceWidth = 0
-    private var surfaceHeight = 0
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun rounded(color: Int, radius: Int) =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
+
+    private fun label(value: String, size: Float, color: Int) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(13, 17, 25)
-        window.navigationBarColor = Color.rgb(13, 17, 25)
+        window.statusBarColor = Color.rgb(33, 33, 33)
+        window.navigationBarColor = Color.rgb(33, 33, 33)
+        window.decorView.systemUiVisibility = 0
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(13, 17, 25))
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setBackgroundColor(Color.rgb(33, 33, 33))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = if (android.os.Build.VERSION.SDK_INT >= 30)
+                    insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                else null
+                val top = bars?.top ?: insets.systemWindowInsetTop
+                val bottom = bars?.bottom ?: insets.systemWindowInsetBottom
+                view.setPadding(dp(14), dp(8) + top, dp(14), dp(8) + bottom)
+                insets
+            }
         }
-        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(TextView(this).apply {
-            text = "ASHEN ENGINE  /  STUDIO"
-            textSize = 17f
-            setTextColor(Color.rgb(232, 210, 170))
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        top.addView(TextView(this).apply {
-            text = "ГОТОВО"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setPadding(dp(12), 0, dp(12), 0)
-            setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(-2, dp(44)))
-        root.addView(top)
 
-        status = TextView(this).apply {
-            text = "Vulkan: ожидание Android Surface"
-            textSize = 11f
-            setTextColor(Color.rgb(155, 166, 184))
-            setPadding(0, dp(4), 0, dp(10))
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(5), dp(2), dp(12))
+        }
+        val back = label("‹", 29f, 0xffe6e6e6.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff303030.toInt(), 14)
+            contentDescription = "Назад"
+            setOnClickListener { finish() }
+        }
+        header.addView(back, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        brand.addView(label("Ashen", 19f, 0xfff2f2f2.toInt()).apply {
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        })
+        brand.addView(label("ENGINE STUDIO", 10f, 0xff999999.toInt()).apply { letterSpacing = 0.08f })
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val more = label("⋯", 25f, 0xffe6e6e6.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff303030.toInt(), 14)
+            contentDescription = "Информация о Studio"
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@EngineStudioActivity)
+                    .setTitle("ASHEN ENGINE Studio")
+                    .setMessage(status.text.toString())
+                    .setPositiveButton("ОК", null)
+                    .show()
+            }
+        }
+        header.addView(more, LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(header)
+
+        status = label("Подключение Vulkan…", 11f, 0xffaaaaaa.toInt()).apply {
+            setPadding(dp(3), 0, dp(3), dp(10))
+            maxLines = 2
         }
         root.addView(status)
 
+        val viewportCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xff202630.toInt(), 18)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        val viewportHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        viewportHeader.addView(label("VIEWPORT", 11f, 0xfff2f2f2.toInt()).apply {
+            letterSpacing = 0.12f
+            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, dp(28), 1f))
+        viewportHeader.addView(label("VULKAN  ·  3D", 9f, 0xff999999.toInt()).apply {
+            letterSpacing = 0.08f
+        })
+        viewportCard.addView(viewportHeader)
+
+        val viewportFrame = FrameLayout(this).apply {
+            background = rounded(0xff11151c.toInt(), 12)
+            clipToOutline = true
+        }
         surfaceView = SurfaceView(this).apply {
-            setBackgroundColor(Color.rgb(9, 12, 18))
+            // Explicitly place the native Vulkan surface above the app window.
+            // This isolates SurfaceView composition from the window's dark background.
+            setZOrderOnTop(true)
+            holder.setFormat(PixelFormat.OPAQUE)
             holder.addCallback(this@EngineStudioActivity)
         }
-        root.addView(surfaceView, LinearLayout.LayoutParams(-1, 0, 1f))
+        viewportFrame.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        viewportCard.addView(viewportFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(6)
+        })
+        root.addView(viewportCard, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val panel = LinearLayout(this).apply {
+        val toolsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(Color.rgb(25, 32, 44))
+            background = rounded(0xff303030.toInt(), 18)
+            setPadding(dp(13), dp(12), dp(13), dp(12))
         }
-        panel.addView(TextView(this).apply {
-            text = "VIEWPORT  ·  VULKAN"
-            textSize = 12f
-            setTextColor(Color.rgb(232, 210, 170))
+        toolsPanel.addView(label("ASHEN ENGINE", 10f, 0xffaaaaaa.toInt()).apply {
+            letterSpacing = 0.12f
+            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
         })
-        panel.addView(TextView(this).apply {
-            text = "Vulkan draw pipeline  •  SPIR-V shaders  •  vertex buffer\nСледующий этап: 3D mesh, depth buffer и камера."
-            textSize = 12f
-            setTextColor(Color.rgb(190, 198, 211))
-            setPadding(0, dp(6), 0, 0)
+        toolsPanel.addView(label("Сцена готова к редактированию", 14f, 0xfff0f0f0.toInt()).apply {
+            setPadding(0, dp(5), 0, dp(2))
         })
-        root.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        toolsPanel.addView(label("Следующий этап: mesh, depth buffer, камера и инструменты сцены.", 11f, 0xffaaaaaa.toInt()))
+        root.addView(toolsPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+
+        root.addView(label("ASHEN может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(2))
+        })
         setContentView(root)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surfaceReady = true
-        surfaceWidth = holder.surfaceFrame.width()
-        surfaceHeight = holder.surfaceFrame.height()
         startRenderer(holder)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        val resized = surfaceWidth != 0 && surfaceHeight != 0 &&
-            (surfaceWidth != width || surfaceHeight != height)
-        surfaceWidth = width
-        surfaceHeight = height
-        if (surfaceReady && (resized || renderThread?.isAlive != true)) startRenderer(holder)
+        if (surfaceReady && renderThread?.isAlive != true) startRenderer(holder)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         surfaceReady = false
-        surfaceWidth = 0
-        surfaceHeight = 0
         stopRenderer()
     }
 
@@ -112,22 +174,21 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val created = try { NativeEngineBridge.nativeCreateSurface(surface) } catch (_: Throwable) { false }
             runOnUiThread {
                 status.text = try { NativeEngineBridge.nativeGetStatus() }
-                    catch (_: Throwable) { if (created) "Vulkan: renderer создан" else "Ошибка инициализации Vulkan" }
+                    catch (_: Throwable) { if (created) "Vulkan renderer создан" else "Ошибка инициализации Vulkan" }
             }
             if (created) {
-                var firstFramePresented = false
                 var lastStatusUpdate = 0L
                 while (running && surfaceReady && surface.isValid) {
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (_: Throwable) { false }
-                    if (frameOk && !firstFramePresented) firstFramePresented = true
                     val now = System.currentTimeMillis()
-                    if (now - lastStatusUpdate >= 500L) {
+                    if (now - lastStatusUpdate >= 700L) {
                         lastStatusUpdate = now
                         val nativeStatus = try { NativeEngineBridge.nativeGetStatus() }
-                            catch (_: Throwable) { "Не удалось получить native Vulkan status" }
+                            catch (_: Throwable) { "Не удалось получить Vulkan status" }
                         runOnUiThread { status.text = nativeStatus }
                     }
-                    try { Thread.sleep(if (frameOk) 16 else 100) } catch (_: InterruptedException) { break }
+                    try { Thread.sleep(if (frameOk) 16 else 100) }
+                    catch (_: InterruptedException) { break }
                 }
             }
             try { NativeEngineBridge.nativeDestroySurface() } catch (_: Throwable) {}
@@ -151,9 +212,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
-        if (::surfaceView.isInitialized && surfaceView.holder.surface.isValid && surfaceReady) {
+        if (::surfaceView.isInitialized && surfaceView.holder.surface.isValid && surfaceReady)
             startRenderer(surfaceView.holder)
-        }
     }
 
     override fun onDestroy() {
