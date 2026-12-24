@@ -131,6 +131,10 @@ std::vector<Vertex> cubeVertices() {
       for(int c=0;c<3;++c)v.color[c]=colors[face][c];
       out.push_back(v);
     }
+    // Keep the original cyan triangle as a visible Vulkan smoke-test marker.
+    out.push_back({{0.70f,0.62f,0.05f},{0.28f,0.82f,1.0f}});
+    out.push_back({{0.96f,0.62f,0.05f},{0.28f,0.82f,1.0f}});
+    out.push_back({{0.83f,0.92f,0.05f},{0.28f,0.82f,1.0f}});
     return out;
 }
 
@@ -524,6 +528,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     const VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
     vkCmdDraw(cmd, 36, 1, 0, 0);
+    vkCmdDraw(cmd, 3, 1, 36, 0);
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
