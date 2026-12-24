@@ -406,6 +406,9 @@ class MainActivity : Activity() {
 
     private fun showAppMenu(anchor: View) {
         android.widget.PopupMenu(this, anchor).apply {
+            menu.add("ASHEN ENGINE Studio").setOnMenuItemClickListener {
+                startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)); true
+            }
             menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
             menu.add("Управление экраном").setOnMenuItemClickListener { showAccessibilityHelp(); true }
             menu.add("Статус подключения").setOnMenuItemClickListener {
