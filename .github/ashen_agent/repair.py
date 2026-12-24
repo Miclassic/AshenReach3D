@@ -89,14 +89,14 @@ def context_files(paths, task):
     return files, index[:24]
 
 def ask(messages):
-    payload = json.dumps({"model": MODEL, "temperature": 0.1, "response_format": {"type":"json_object"},
+    # Avoid Groq's constrained JSON mode: gpt-oss can fail its JSON decoder
+    # on long unified diffs even when the model can produce the requested patch.
+    payload = json.dumps({"model": MODEL, "temperature": 0.1,
         "messages": messages}).encode()
     req = urllib.request.Request(API, data=payload, headers={
         "Authorization":"Bearer "+os.environ["GROQ_API_KEY"],
         "Content-Type":"application/json",
         "Accept":"application/json",
-        # Use an explicit application identity; urllib's default Python-urllib
-        # signature can be rejected by Groq's Cloudflare edge (HTTP 403/1010).
         "User-Agent":"ASHEN-ENGINE-Autonomous-Repair/1.0"
     })
     try:
@@ -111,7 +111,20 @@ def ask(messages):
         raise RuntimeError(f"Groq API HTTP {e.code} for model '{MODEL}': {detail}") from e
     except urllib.error.URLError as e:
         raise RuntimeError(f"Could not reach Groq API: {e.reason}") from e
-    return json.loads(data["choices"][0]["message"]["content"])
+    content=data["choices"][0]["message"]["content"].strip()
+    # Accept a plain JSON object or a fenced JSON object, but nothing else.
+    if content.startswith("```"):
+        content=re.sub(r"^\\`\\`\\`(?:json)?\\s*|\\s*\\`\\`\\`$", "", content, flags=re.I)
+    first, last = content.find("{"), content.rfind("}")
+    if first < 0 or last <= first:
+        raise RuntimeError("Groq returned no JSON object: "+content[:1200])
+    try:
+        result=json.loads(content[first:last+1])
+    except ValueError as e:
+        raise RuntimeError("Groq returned invalid JSON: "+str(e)+"; output="+content[:1200]) from e
+    if not isinstance(result, dict):
+        raise RuntimeError("Groq response JSON must be an object")
+    return result
 
 def main():
     task=os.environ["ASHEN_TASK"].strip()
@@ -123,7 +136,7 @@ def main():
     print("ASHEN_CONTEXT_FILES=" + json.dumps(
         [{"path": p, "chars": len(v)} for p, v in files.items()]))
     system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer.
-Return ONLY JSON: {"summary":"...","patch":"unified diff"} .
+Return one valid JSON object only, with exactly these keys: "summary" (string) and "patch" (string containing a unified diff). Do not use Markdown fences or add text outside the JSON object.
 Use only provided excerpts. They include original line numbers, not complete files. Return a minimal standard unified diff in the patch field; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
 You may edit only app/src/main/java/, app/src/main/cpp/, app/src/main/shaders/, and root app/build.gradle.kts, build.gradle.kts, settings.gradle.kts, gradle.properties.
 Never edit workflows, secrets, signing, permissions, dependencies unless essential and explained. No downloads, obfuscated code, telemetry, credential access, destructive commands, or network exfiltration.
