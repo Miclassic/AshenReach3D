@@ -56,6 +56,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var objectPicker: LinearLayout? = null
     private var activeObjectId: Int? = 102
     private var cameraControlMode = false
+    private var transformAxis = 0 // 0=free, 1=X, 2=Y, 3=Z
     private lateinit var cameraModeButton: TextView
     private lateinit var deselectButton: TextView
     private var touchStartedOnObject = false
@@ -338,9 +339,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                         val cy=kotlin.math.cos(cameraYaw);val sy=kotlin.math.sin(cameraYaw)
                                         val cp=kotlin.math.cos(cameraPitch);val sp=kotlin.math.sin(cameraPitch)
                                         val obj=selectedSceneObject()
-                                        obj.x += screenRight*cy + screenUp*sp*sy
-                                        obj.y += screenUp*cp
-                                        obj.z += -screenRight*sy + screenUp*sp*cy
+                                        val moveX=screenRight*cy + screenUp*sp*sy
+                                        val moveY=screenUp*cp
+                                        val moveZ=-screenRight*sy + screenUp*sp*cy
+                                        when(transformAxis) {
+                                            1 -> obj.x += moveX
+                                            2 -> obj.y += moveY
+                                            3 -> obj.z += moveZ
+                                            else -> { obj.x += moveX; obj.y += moveY; obj.z += moveZ }
+                                        }
                                         pushObjectTransform()
                                     }
                                 }
@@ -450,6 +457,20 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             })
         }
         toolsPanel.addView(objectPicker)
+        val axisRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
+        listOf("Свободно", "X", "Y", "Z").forEachIndexed { index, axis ->
+            val control = label(axis, 11f, 0xffeeeeee.toInt()).apply {
+                gravity = Gravity.CENTER
+                background = rounded(if (transformAxis == index) 0xff356b70.toInt() else 0xff414141.toInt(), 8)
+                setOnClickListener {
+                    transformAxis = index
+                    for (i in 0 until axisRow.childCount) axisRow.getChildAt(i).background =
+                        rounded(if (i == index) 0xff356b70.toInt() else 0xff414141.toInt(), 8)
+                }
+            }
+            axisRow.addView(control, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(5) })
+        }
+        toolsPanel.addView(axisRow)
         val addPrimitiveButton = label("+ Добавить примитив", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff356b70.toInt(), 10)
@@ -563,7 +584,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         root.addView(toolsBar, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
         root.addView(toolsDrawer, LinearLayout.LayoutParams(-1,
-            minOf(dp(190), (resources.displayMetrics.heightPixels * 0.25f).toInt())
+            minOf(dp(250), (resources.displayMetrics.heightPixels * 0.32f).toInt())
         ).apply { topMargin = dp(6) })
         updateHistoryControls()
 
@@ -691,9 +712,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val index = sceneObjects.size
         val gridSpacing = 1.05f
         val x = (((index % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
-        val y = 0f
-        val z = ((((index / 5) % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
-        val scale = 0.42f
+        val y = if (meshType == 3) -0.58f else 0f
+        val z = if (meshType == 3) 0f else ((((index / 5) % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
+        val x = if (meshType == 3) 0f else x
+        val scale = if (meshType == 3) 4.0f else 0.42f
         val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, meshType) } catch (_: Throwable) { false }
         if (!created) {
             endEdit()
