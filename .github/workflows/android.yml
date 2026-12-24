@@ -2,7 +2,7 @@ name: Build Ashen AI APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, ashen-engine-foundation]
     paths:
       - 'app/**'
       - '*.gradle.kts'
@@ -20,7 +20,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
       - name: Restore permanent signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ASHEN_KEYSTORE_BASE64 }}
