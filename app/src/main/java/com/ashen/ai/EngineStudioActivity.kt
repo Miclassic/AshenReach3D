@@ -35,9 +35,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var x: Float, var y: Float, var rotationY: Float, var scale: Float
     )
     private val sceneObjects = mutableListOf(
-        StudioObject(101, "Куб 1", -1.00f, 0.0f, 0.25f, 0.48f),
+        StudioObject(101, "Куб 1", -1.20f, 0.0f, 0.25f, 0.48f),
         StudioObject(102, "Куб 2", 0.00f, 0.0f, 0.00f, 0.56f),
-        StudioObject(103, "Куб 3", 1.00f, 0.0f, 5.78f, 0.48f)
+        StudioObject(103, "Куб 3", 1.20f, 0.0f, 5.78f, 0.48f)
     )
     private var activeObjectId = 102
     private val transformSliders = mutableListOf<SeekBar>()
@@ -45,6 +45,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var lastPinchDistance = 0f
+    private var tapDownX = 0f
+    private var tapDownY = 0f
+    private var touchDragged = false
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -159,6 +162,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         activePointerId = event.getPointerId(0)
                         lastTouchX = event.getX(0)
                         lastTouchY = event.getY(0)
+                        tapDownX = lastTouchX
+                        tapDownY = lastTouchY
+                        touchDragged = false
                         lastPinchDistance = 0f
                         true
                     }
@@ -186,8 +192,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             if (index >= 0) {
                                 val x = event.getX(index)
                                 val y = event.getY(index)
-                                cameraYaw += (x - lastTouchX) * 0.008f
-                                cameraPitch = (cameraPitch + (y - lastTouchY) * 0.008f).coerceIn(-1.35f, 1.35f)
+                                if (kotlin.math.hypot((x - tapDownX).toDouble(), (y - tapDownY).toDouble()) > dp(8)) {
+                                    touchDragged = true
+                                    cameraYaw += (x - lastTouchX) * 0.008f
+                                    cameraPitch = (cameraPitch + (y - lastTouchY) * 0.008f).coerceIn(-1.35f, 1.35f)
+                                }
                                 lastTouchX = x
                                 lastTouchY = y
                             } else {
@@ -211,9 +220,23 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         lastPinchDistance = 0f
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
+                        if (!touchDragged && lastPinchDistance == 0f) {
+                            val ndcX = event.getX() / surfaceView.width.coerceAtLeast(1) * 2f - 1f
+                            val ndcY = event.getY() / surfaceView.height.coerceAtLeast(1) * 2f - 1f
+                            val pickedId = try { NativeEngineBridge.nativePickObject(ndcX, ndcY) }
+                                catch (_: Throwable) { -1 }
+                            if (pickedId >= 0) selectSceneObject(pickedId)
+                        }
                         activePointerId = MotionEvent.INVALID_POINTER_ID
                         lastPinchDistance = 0f
+                        touchDragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        lastPinchDistance = 0f
+                        touchDragged = false
                         true
                     }
                     else -> true
@@ -238,7 +261,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         toolsPanel.addView(label("Сцена готова к редактированию", 14f, 0xfff0f0f0.toInt()).apply {
             setPadding(0, dp(5), 0, dp(2))
         })
-        toolsPanel.addView(label("3 объекта · выбор объекта и индивидуальные трансформации · orbit и zoom.", 11f, 0xffaaaaaa.toInt()))
+        toolsPanel.addView(label("Касание куба — выбор · перетаскивание — orbit · pinch — zoom · столкновения кубов.", 11f, 0xffaaaaaa.toInt()))
         toolsPanel.addView(label("ОБЪЕКТ · ТРАНСФОРМАЦИЯ", 10f, 0xff80cbc4.toInt()).apply {
             letterSpacing = 0.08f
             setPadding(0, dp(9), 0, dp(2))
@@ -291,10 +314,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             toolsPanel.addView(slider, LinearLayout.LayoutParams(-1, dp(25)))
         }
 
-        addTransformSlider("Положение X", 200, 100, { value ->
-            "%+.2f".format(java.util.Locale.US, (value - 100) / 100f)
+        addTransformSlider("Положение X", 300, 150, { value ->
+            "%+.2f".format(java.util.Locale.US, (value - 150) / 100f)
         }) { value ->
-            selectedSceneObject().x = (value - 100) / 100f
+            selectedSceneObject().x = (value - 150) / 100f
             pushObjectTransform()
         }
         addTransformSlider("Положение Y", 200, 100, { value ->
@@ -422,13 +445,45 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         pushObjectTransform()
     }
 
+    private fun resolveSceneCollisions(moving: StudioObject) {
+        repeat(6) {
+            var changed = false
+            for (other in sceneObjects) {
+                if (other.id == moving.id) continue
+                val movingHalfX = moving.scale * (kotlin.math.abs(kotlin.math.cos(moving.rotationY)) +
+                    kotlin.math.abs(kotlin.math.sin(moving.rotationY)))
+                val otherHalfX = other.scale * (kotlin.math.abs(kotlin.math.cos(other.rotationY)) +
+                    kotlin.math.abs(kotlin.math.sin(other.rotationY)))
+                val overlapX = movingHalfX + otherHalfX - kotlin.math.abs(moving.x - other.x)
+                val overlapY = moving.scale + other.scale - kotlin.math.abs(moving.y - other.y)
+                if (overlapX > 0f && overlapY > 0f) {
+                    val signX = if (moving.x > other.x || (moving.x == other.x && moving.id > other.id)) 1f else -1f
+                    val signY = if (moving.y > other.y || (moving.y == other.y && moving.id > other.id)) 1f else -1f
+                    if (overlapX < overlapY) moving.x += signX * (overlapX + 0.002f)
+                    else moving.y += signY * (overlapY + 0.002f)
+                    moving.x = moving.x.coerceIn(-1.5f, 1.5f)
+                    moving.y = moving.y.coerceIn(-1.25f, 1.25f)
+                    changed = true
+                }
+            }
+            if (!changed) return
+        }
+    }
+
     private fun pushObjectTransform() {
         val selected = selectedSceneObject()
+        resolveSceneCollisions(selected)
         try {
             NativeEngineBridge.nativeSetObjectTransform(
                 selected.id, selected.x, selected.y, selected.rotationY, selected.scale
             )
         } catch (_: Throwable) {}
+        if (transformSliders.size == 4) {
+            val xProgress = ((selected.x + 1.5f) * 100f).toInt().coerceIn(0, 300)
+            if (transformSliders[0].progress != xProgress) transformSliders[0].progress = xProgress
+            val yProgress = ((selected.y + 1.0f) * 100f).toInt().coerceIn(0, 200)
+            if (transformSliders[1].progress != yProgress) transformSliders[1].progress = yProgress
+        }
     }
 
     private fun stopRenderer() {

@@ -110,9 +110,9 @@ struct ObjectTransform {
 struct SceneObject { int id; ObjectTransform transform; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
-    {101, {-1.00f, 0.0f, 0.25f, 0.48f}},
+    {101, {-1.20f, 0.0f, 0.25f, 0.48f}},
     {102, { 0.00f, 0.0f, 0.00f, 0.56f}},
-    {103, { 1.00f, 0.0f, 5.78f, 0.48f}}
+    {103, { 1.20f, 0.0f, 5.78f, 0.48f}}
 };
 int g_selectedObjectId = 102;
 
@@ -599,6 +599,44 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat ya
     g_yaw = yaw;
     g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
     g_zoom = std::clamp(static_cast<float>(zoom), 0.65f, 1.8f);
+}
+
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat ndcX, jfloat ndcY) {
+    float yaw,pitch,zoom;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
+    const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
+    const float viewOriginZ=4.2f/zoom;
+    const float viewDirX=ndcX/1.55f,viewDirY=ndcY/1.55f,viewDirZ=-1.0f/zoom;
+    auto inverseCamera=[&](float vx,float vy,float vz,float& wx,float& wy,float& wz) {
+        const float rz=-vy*sp+vz*cp;
+        wx=vx*cy+rz*sy; wy=vy*cp+vz*sp; wz=-vx*sy+rz*cy;
+    };
+    float ox,oy,oz,dx,dy,dz;
+    inverseCamera(0.0f,0.0f,viewOriginZ,ox,oy,oz);
+    inverseCamera(viewDirX,viewDirY,viewDirZ,dx,dy,dz);
+    std::vector<SceneObject> objects;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    float closest=1.0e30f; int pickedId=-1;
+    for(const auto& object:objects) {
+        const float c=std::cos(object.transform.rotationY),s=std::sin(object.transform.rotationY);
+        const float inv=1.0f/object.transform.scale;
+        const float px=ox-object.transform.x,py=oy-object.transform.y,pz=oz;
+        const float lo[3]={(px*c+pz*s)*inv,py*inv,(-px*s+pz*c)*inv};
+        const float ld[3]={(dx*c+dz*s)*inv,dy*inv,(-dx*s+dz*c)*inv};
+        float nearT=0.0f,farT=1.0e30f; bool hit=true;
+        for(int axis=0;axis<3;++axis) {
+            if(std::abs(ld[axis])<1.0e-7f) { if(lo[axis]<-1.0f||lo[axis]>1.0f) hit=false; continue; }
+            float t1=(-1.0f-lo[axis])/ld[axis],t2=(1.0f-lo[axis])/ld[axis];
+            if(t1>t2) std::swap(t1,t2);
+            nearT=std::max(nearT,t1); farT=std::min(farT,t2);
+            if(nearT>farT) { hit=false; break; }
+        }
+        if(hit&&farT>=0.0f&&nearT<closest) { closest=nearT; pickedId=object.id; }
+    }
+    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }
+    return pickedId;
 }
 
 extern "C" JNIEXPORT void JNICALL
