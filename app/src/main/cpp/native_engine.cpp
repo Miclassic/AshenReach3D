@@ -73,7 +73,9 @@ bool createSwapchain(Renderer& r) {
             chosen = f; break;
         }
     }
+    if (chosen.format == VK_FORMAT_UNDEFINED) chosen.format = VK_FORMAT_B8G8R8A8_UNORM;
     r.format = chosen.format;
+    if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) return false;
     if (caps.currentExtent.width != UINT32_MAX) r.extent = caps.currentExtent;
     else {
         const auto w = static_cast<uint32_t>(std::max(1, ANativeWindow_getWidth(r.window)));
@@ -87,7 +89,16 @@ bool createSwapchain(Renderer& r) {
     ci.surface = r.surface; ci.minImageCount = imageCount; ci.imageFormat = chosen.format;
     ci.imageColorSpace = chosen.colorSpace; ci.imageExtent = r.extent; ci.imageArrayLayers = 1;
     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT; ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    ci.preTransform = caps.currentTransform; ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    ci.preTransform = caps.currentTransform;
+    const VkCompositeAlphaFlagBitsKHR alphaModes[] = {
+        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+    };
+    bool alphaSelected = false;
+    for (auto mode : alphaModes) {
+        if (caps.supportedCompositeAlpha & mode) { ci.compositeAlpha = mode; alphaSelected = true; break; }
+    }
+    if (!alphaSelected) return false;
     ci.presentMode = VK_PRESENT_MODE_FIFO_KHR; ci.clipped = VK_TRUE;
     if (!ok(vkCreateSwapchainKHR(r.device, &ci, nullptr, &r.swapchain))) return false;
 
@@ -173,12 +184,26 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     qci.queueFamilyIndex = r.queueFamily; qci.queueCount = 1; qci.pQueuePriorities = &priority;
+    uint32_t extensionCount = 0;
+    if (!ok(vkEnumerateDeviceExtensionProperties(r.physical, nullptr, &extensionCount, nullptr))) return false;
+    std::vector<VkExtensionProperties> availableExtensions(extensionCount);
+    if (!ok(vkEnumerateDeviceExtensionProperties(r.physical, nullptr, &extensionCount, availableExtensions.data()))) return false;
+    const bool hasSwapchain = std::any_of(availableExtensions.begin(), availableExtensions.end(),
+        [](const VkExtensionProperties& e) { return std::string(e.extensionName) == VK_KHR_SWAPCHAIN_EXTENSION_NAME; });
+    if (!hasSwapchain) return false;
     const char* deviceExt[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = deviceExt;
     if (!ok(vkCreateDevice(r.physical, &dci, nullptr, &r.device))) return false;
     vkGetDeviceQueue(r.device, r.queueFamily, 0, &r.queue);
+    return createSwapchain(r);
+}
+
+bool recreateSwapchain(Renderer& r) {
+    if (!r.device) return false;
+    if (!ok(vkDeviceWaitIdle(r.device))) return false;
+    destroySwapchain(r);
     return createSwapchain(r);
 }
 
@@ -206,11 +231,13 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     Renderer& renderer = g_renderer;
     if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
-    if (!ok(vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, UINT64_MAX))) return JNI_FALSE;
+    if (!ok(vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL))) return JNI_FALSE;
     uint32_t index = 0;
-    VkResult acquire = vkAcquireNextImageKHR(renderer.device, renderer.swapchain, UINT64_MAX, renderer.acquired, VK_NULL_HANDLE, &index);
-    if (acquire == VK_ERROR_OUT_OF_DATE_KHR || acquire == VK_SUBOPTIMAL_KHR) return JNI_FALSE;
-    if (!ok(acquire)) return JNI_FALSE;
+    VkResult acquire = vkAcquireNextImageKHR(renderer.device, renderer.swapchain, 100000000ULL, renderer.acquired, VK_NULL_HANDLE, &index);
+    if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
+        return recreateSwapchain(renderer) ? JNI_FALSE : JNI_FALSE;
+    }
+    if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) return JNI_FALSE;
     vkResetFences(renderer.device, 1, &renderer.fence);
     VkCommandBuffer cmd = renderer.commands[index];
     vkResetCommandBuffer(cmd, 0);
@@ -233,7 +260,11 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     present.waitSemaphoreCount = 1; present.pWaitSemaphores = &renderer.rendered;
     present.swapchainCount = 1; present.pSwapchains = &renderer.swapchain; present.pImageIndices = &index;
     const VkResult result = vkQueuePresentKHR(renderer.queue, &present);
-    return (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) ? JNI_TRUE : JNI_FALSE;
+    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || acquire == VK_SUBOPTIMAL_KHR) {
+        recreateSwapchain(renderer);
+        return JNI_FALSE;
+    }
+    return result == VK_SUCCESS ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
