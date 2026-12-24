@@ -111,18 +111,21 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         renderThread = Thread({
             val created = try { NativeEngineBridge.nativeCreateSurface(surface) } catch (_: Throwable) { false }
             runOnUiThread {
-                status.text = if (created) "Vulkan: surface и triangle pipeline созданы · запуск вывода кадров"
-                    else "Ошибка создания Vulkan renderer · подробности в Logcat (AshenVulkan)"
+                status.text = try { NativeEngineBridge.nativeGetStatus() }
+                    catch (_: Throwable) { if (created) "Vulkan: renderer создан" else "Ошибка инициализации Vulkan" }
             }
             if (created) {
                 var firstFramePresented = false
+                var lastStatusUpdate = 0L
                 while (running && surfaceReady && surface.isValid) {
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (_: Throwable) { false }
-                    if (frameOk && !firstFramePresented) {
-                        firstFramePresented = true
-                        runOnUiThread {
-                            status.text = "Кадр Vulkan выведен · проверяем видимость тестового треугольника"
-                        }
+                    if (frameOk && !firstFramePresented) firstFramePresented = true
+                    val now = System.currentTimeMillis()
+                    if (now - lastStatusUpdate >= 500L) {
+                        lastStatusUpdate = now
+                        val nativeStatus = try { NativeEngineBridge.nativeGetStatus() }
+                            catch (_: Throwable) { "Не удалось получить native Vulkan status" }
+                        runOnUiThread { status.text = nativeStatus }
                     }
                     try { Thread.sleep(if (frameOk) 16 else 100) } catch (_: InterruptedException) { break }
                 }
