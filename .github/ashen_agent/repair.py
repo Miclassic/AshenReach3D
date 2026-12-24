@@ -6,7 +6,7 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 220000
+MAX_TOTAL = 18000
 ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
@@ -28,35 +28,57 @@ def tracked_sources():
     return selected
 
 def context_files(paths, task):
-    # Rank source files by task relevance instead of silently taking the first
-    # alphabetical files until the context budget is exhausted.
+    # Send compact, line-numbered source windows to stay within Groq's TPM limit.
     terms = set(re.findall(r"[a-zA-Z_][a-zA-Z0-9_]{2,}", task.lower()))
-    terms.update({"scene_actions", "sceneaction", "scene", "object", "camera", "transform"})
+    terms.update({"scene_actions", "add_object", "transform_object", "select_object",
+                  "set_camera", "rename_object", "delete_object", "json"})
     ranked = []
     for p in paths:
         try:
-            content = pathlib.Path(p).read_text(errors="replace")
+            lines = pathlib.Path(p).read_text(errors="replace").splitlines()
         except OSError:
             continue
-        if len(content) > 80000:
-            continue
         name = p.lower().replace("/", " ").replace(".", " ").replace("_", " ")
-        haystack = (name + " " + content[:30000].lower())
-        score = sum(3 for term in terms if term in name)
-        score += sum(1 for term in terms if term in haystack)
-        # Prefer implementation files over build/config metadata on ties.
+        haystack = name + " " + " ".join(lines[: min(len(lines), 250)])
+        score = sum(4 for term in terms if term in name)
+        score += sum(1 for term in terms if term in haystack.lower())
         if p.endswith(".kt"): score += 2
         elif p.endswith((".cpp", ".h")): score += 1
-        ranked.append((score, p, content))
+        ranked.append((score, p, lines))
     ranked.sort(key=lambda item: (-item[0], item[1]))
     files, total = {}, 0
-    for score, p, content in ranked:
-        if total + len(content) > MAX_TOTAL:
+    index = []
+    for score, p, lines in ranked:
+        index.append({"path": p, "lines": len(lines), "relevance": score})
+        if len(files) >= MAX_FILES or total >= MAX_TOTAL:
             continue
-        files[p] = content
-        total += len(content)
-    return files, [{"path": p, "chars": len(content), "relevance": score}
-                   for score, p, content in ranked]
+        # Include compact windows around task terms; preserve original line numbers.
+        hits = []
+        for i, line in enumerate(lines):
+            low = line.lower()
+            if any(term in low for term in terms):
+                hits.append(i)
+        if not hits:
+            continue
+        spans = []
+        for hit in hits:
+            a, b = max(0, hit - 18), min(len(lines), hit + 42)
+            if spans and a <= spans[-1][1] + 3:
+                spans[-1] = (spans[-1][0], max(spans[-1][1], b))
+            else:
+                spans.append((a, b))
+        chunks = []
+        for a, b in spans:
+            chunk = "\\n".join(f"{n+1}: {lines[n]}" for n in range(a, b))
+            chunks.append(f"--- lines {a+1}-{b} ---\\n{chunk}")
+        excerpt = "\\n\\n".join(chunks)
+        remaining = MAX_TOTAL - total
+        if len(excerpt) > remaining:
+            excerpt = excerpt[:remaining]
+        if excerpt.strip():
+            files[p] = excerpt
+            total += len(excerpt)
+    return files, index
 
 def ask(messages):
     payload = json.dumps({"model": MODEL, "temperature": 0.1, "response_format": {"type":"json_object"},
@@ -93,8 +115,8 @@ def main():
     print("ASHEN_CONTEXT_FILES=" + json.dumps(
         [{"path": p, "chars": len(v)} for p, v in files.items()]))
     system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer.
-Return ONLY JSON: {"summary":"...","edits":[{"path":"...","content":"complete replacement file"}]}.
-Use only provided files. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
+Return ONLY JSON: {"summary":"...","patch":"unified diff"} .
+Use only provided excerpts. They include original line numbers, not complete files. Return a minimal standard unified diff in the patch field; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
 You may edit only app/src/main/java/, app/src/main/cpp/, app/src/main/shaders/, and root app/build.gradle.kts, build.gradle.kts, settings.gradle.kts, gradle.properties.
 Never edit workflows, secrets, signing, permissions, dependencies unless essential and explained. No downloads, obfuscated code, telemetry, credential access, destructive commands, or network exfiltration.
 Do not include secrets. Max 8 changed files. If insufficient context, return edits=[] and explain.
