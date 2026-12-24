@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -44,6 +45,13 @@ struct Renderer {
 
 bool ok(VkResult r) { return r == VK_SUCCESS; }
 Renderer g_renderer;
+std::mutex g_statusMutex;
+std::string g_status = "Ожидание Vulkan";
+void setStatus(const std::string& value) {
+    std::lock_guard<std::mutex> lock(g_statusMutex);
+    g_status = value;
+    __android_log_print(ANDROID_LOG_INFO, "AshenVulkan", "%s", value.c_str());
+}
 
 void destroySwapchain(Renderer& r) {
     if (r.device == VK_NULL_HANDLE) return;
@@ -194,6 +202,7 @@ bool createTriangleResources(Renderer& r) {
 }
 
 bool createSwapchain(Renderer& r) {
+    setStatus("Создание swapchain...");
     VkSurfaceCapabilitiesKHR caps{};
     if (!ok(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(r.physical, r.surface, &caps))) return false;
     uint32_t formatCount = 0;
@@ -234,7 +243,8 @@ bool createSwapchain(Renderer& r) {
     }
     if (!alphaSelected) return false;
     ci.presentMode = VK_PRESENT_MODE_FIFO_KHR; ci.clipped = VK_TRUE;
-    if (!ok(vkCreateSwapchainKHR(r.device, &ci, nullptr, &r.swapchain))) return false;
+    VkResult swapchainResult = vkCreateSwapchainKHR(r.device, &ci, nullptr, &r.swapchain);
+    if (!ok(swapchainResult)) { setStatus("ОШИБКА: vkCreateSwapchainKHR " + std::to_string(swapchainResult)); return false; }
 
     uint32_t count = 0;
     vkGetSwapchainImagesKHR(r.device, r.swapchain, &count, nullptr);
@@ -272,11 +282,13 @@ bool createSwapchain(Renderer& r) {
         if (!ok(vkCreateFramebuffer(r.device, &fi, nullptr, &fb))) return false;
         r.framebuffers.push_back(fb);
     }
+    setStatus("Swapchain и render pass созданы; создание vertex buffer и graphics pipeline...");
     if (!createTriangleResources(r)) {
         __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Triangle resources or graphics pipeline creation failed");
         return false;
     }
 
+    setStatus("Graphics pipeline создан; создание command buffers и синхронизации...");
     VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pi.queueFamilyIndex = r.queueFamily; pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     if (!ok(vkCreateCommandPool(r.device, &pi, nullptr, &r.commandPool))) return false;
@@ -289,20 +301,26 @@ bool createSwapchain(Renderer& r) {
         !ok(vkCreateSemaphore(r.device, &si, nullptr, &r.rendered))) return false;
     VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     if (!ok(vkCreateFence(r.device, &fence, nullptr, &r.fence))) return false;
+    setStatus("Vulkan готов: swapchain, pipeline, command buffers и синхронизация созданы");
     return true;
 }
 
 bool createRenderer(Renderer& r, ANativeWindow* window) {
     r.window = window;
+    setStatus("Создание Vulkan instance...");
     const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "ASHEN ENGINE Studio"; app.apiVersion = VK_API_VERSION_1_0;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app; ici.enabledExtensionCount = 2; ici.ppEnabledExtensionNames = extensions;
-    if (!ok(vkCreateInstance(&ici, nullptr, &r.instance))) return false;
+    VkResult instanceResult = vkCreateInstance(&ici, nullptr, &r.instance);
+    if (!ok(instanceResult)) { setStatus("ОШИБКА: vkCreateInstance " + std::to_string(instanceResult)); return false; }
+    setStatus("Vulkan instance создан; создание Android surface...");
     VkAndroidSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
     sci.window = window;
-    if (!ok(vkCreateAndroidSurfaceKHR(r.instance, &sci, nullptr, &r.surface))) return false;
+    VkResult surfaceResult = vkCreateAndroidSurfaceKHR(r.instance, &sci, nullptr, &r.surface);
+    if (!ok(surfaceResult)) { setStatus("ОШИБКА: vkCreateAndroidSurfaceKHR " + std::to_string(surfaceResult)); return false; }
+    setStatus("Android surface создан; поиск GPU и graphics/present queue...");
 
     uint32_t n = 0; vkEnumeratePhysicalDevices(r.instance, &n, nullptr);
     if (!n) return false;
@@ -319,7 +337,10 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
         }
         if (r.physical) break;
     }
-    if (!r.physical) return false;
+    if (!r.physical) { setStatus("ОШИБКА: не найден GPU с graphics + present queue"); return false; }
+    VkPhysicalDeviceProperties selectedProps{};
+    vkGetPhysicalDeviceProperties(r.physical, &selectedProps);
+    setStatus(std::string("GPU выбран: ") + selectedProps.deviceName + "; создание VkDevice...");
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     qci.queueFamilyIndex = r.queueFamily; qci.queueCount = 1; qci.pQueuePriorities = &priority;
@@ -334,7 +355,9 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = deviceExt;
-    if (!ok(vkCreateDevice(r.physical, &dci, nullptr, &r.device))) return false;
+    VkResult deviceResult = vkCreateDevice(r.physical, &dci, nullptr, &r.device);
+    if (!ok(deviceResult)) { setStatus("ОШИБКА: vkCreateDevice " + std::to_string(deviceResult)); return false; }
+    setStatus("VkDevice создан; инициализация swapchain и графики...");
     vkGetDeviceQueue(r.device, r.queueFamily, 0, &r.queue);
     return createSwapchain(r);
 }
@@ -371,13 +394,13 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     Renderer& renderer = g_renderer;
     if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
     VkResult waitResult = vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL);
-    if (!ok(waitResult)) { __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "vkWaitForFences failed: %d", waitResult); return JNI_FALSE; }
+    if (!ok(waitResult)) { setStatus("ОШИБКА кадра: vkWaitForFences " + std::to_string(waitResult)); return JNI_FALSE; }
     uint32_t index = 0;
     VkResult acquire = vkAcquireNextImageKHR(renderer.device, renderer.swapchain, 100000000ULL, renderer.acquired, VK_NULL_HANDLE, &index);
     if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
         return recreateSwapchain(renderer) ? JNI_FALSE : JNI_FALSE;
     }
-    if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) { __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "vkAcquireNextImageKHR failed: %d", acquire); return JNI_FALSE; }
+    if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) { setStatus("ОШИБКА кадра: vkAcquireNextImageKHR " + std::to_string(acquire)); return JNI_FALSE; }
     vkResetFences(renderer.device, 1, &renderer.fence);
     VkCommandBuffer cmd = renderer.commands[index];
     vkResetCommandBuffer(cmd, 0);
@@ -409,8 +432,15 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         recreateSwapchain(renderer);
         return JNI_FALSE;
     }
-    if (result != VK_SUCCESS) __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "vkQueuePresentKHR failed: %d", result);
-    return result == VK_SUCCESS ? JNI_TRUE : JNI_FALSE;
+    if (result != VK_SUCCESS) { setStatus("ОШИБКА кадра: vkQueuePresentKHR " + std::to_string(result)); return JNI_FALSE; }
+    setStatus("КАДР УСПЕШНО ПЕРЕДАН В ANDROID PRESENT QUEUE");
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(g_statusMutex);
+    return env->NewStringUTF(g_status.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL
