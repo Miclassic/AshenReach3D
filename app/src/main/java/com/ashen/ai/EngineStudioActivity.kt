@@ -11,6 +11,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.View
+import android.view.MotionEvent
+import kotlin.math.atan2
+import kotlin.math.sqrt
 
 /**
  * ASHEN ENGINE Studio — visual language aligned with the main Ashen chat.
@@ -22,6 +25,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var renderThread: Thread? = null
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
+    private var cameraYaw = 0.55f
+    private var cameraPitch = -0.35f
+    private var cameraZoom = 1.0f
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var lastPinchDistance = 0f
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int) =
@@ -123,6 +132,41 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setZOrderOnTop(true)
             holder.setFormat(PixelFormat.OPAQUE)
             holder.addCallback(this@EngineStudioActivity)
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        lastTouchX = event.x; lastTouchY = event.y; true
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        if (event.pointerCount >= 2) {
+                            val dx = event.getX(0) - event.getX(1)
+                            val dy = event.getY(0) - event.getY(1)
+                            lastPinchDistance = sqrt(dx * dx + dy * dy)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (event.pointerCount >= 2) {
+                            val dx = event.getX(0) - event.getX(1)
+                            val dy = event.getY(0) - event.getY(1)
+                            val distance = sqrt(dx * dx + dy * dy)
+                            if (lastPinchDistance > 0f && distance > 0f)
+                                cameraZoom = (cameraZoom * distance / lastPinchDistance).coerceIn(0.65f, 1.8f)
+                            lastPinchDistance = distance
+                        } else {
+                            cameraYaw += (event.x - lastTouchX) * 0.008f
+                            cameraPitch = (cameraPitch + (event.y - lastTouchY) * 0.008f).coerceIn(-1.35f, 1.35f)
+                            lastTouchX = event.x; lastTouchY = event.y
+                        }
+                        try { NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom) } catch (_: Throwable) {}
+                        true
+                    }
+                    MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        lastPinchDistance = 0f; true
+                    }
+                    else -> true
+                }
+            }
         }
         viewportFrame.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
         viewportCard.addView(viewportFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
@@ -142,7 +186,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         toolsPanel.addView(label("Сцена готова к редактированию", 14f, 0xfff0f0f0.toInt()).apply {
             setPadding(0, dp(5), 0, dp(2))
         })
-        toolsPanel.addView(label("Следующий этап: mesh, depth buffer, камера и инструменты сцены.", 11f, 0xffaaaaaa.toInt()))
+        toolsPanel.addView(label("Перспективный 3D mesh · вращение одним пальцем · zoom двумя пальцами.", 11f, 0xffaaaaaa.toInt()))
         root.addView(toolsPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         root.addView(label("ASHEN может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
