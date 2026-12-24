@@ -17,6 +17,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -543,6 +544,14 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (result != VK_SUCCESS) { setStatus("ОШИБКА кадра: vkQueuePresentKHR " + std::to_string(result)); return JNI_FALSE; }
     setStatus("vkQueuePresentKHR: VK_SUCCESS · кадр поставлен в очередь отображения");
     return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat yaw, jfloat pitch, jfloat zoom) {
+    std::lock_guard<std::mutex> lock(g_cameraMutex);
+    g_yaw = yaw;
+    g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
+    g_zoom = std::clamp(static_cast<float>(zoom), 0.65f, 1.8f);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
