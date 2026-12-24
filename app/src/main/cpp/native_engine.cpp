@@ -154,7 +154,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         }
         float rx=cx*cy-czFace*sy, rz=cx*sy+czFace*cy;
         float ry=cyFace*cp-rz*sp, rz2=cyFace*sp+rz*cp;
-        faceOrder.emplace_back(4.2f-rz2*zoom,face);
+        faceOrder.emplace_back(4.2f/zoom-rz2,face);
       }
       std::sort(faceOrder.begin(),faceOrder.end(),[](const auto& a,const auto& b){return a.first>b.first;});
       for(const auto& faceEntry:faceOrder) for(int k:order) {
@@ -162,7 +162,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         float x,y,z;
         transformObjectPoint(faces[face][k],object.transform,x,y,z);
         float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
-        float cz=4.2f-rz2*zoom; Vertex v{};
+        float cz=4.2f/zoom-rz2; Vertex v{};
         constexpr float nearPlane = 1.0f;
         constexpr float farPlane = 10.0f;
         const float depth = farPlane / (farPlane - nearPlane)
@@ -600,7 +600,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat ya
     std::lock_guard<std::mutex> lock(g_cameraMutex);
     g_yaw = yaw;
     g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
-    g_zoom = std::clamp(static_cast<float>(zoom), 0.65f, 1.8f);
+    g_zoom = std::clamp(static_cast<float>(zoom), 0.75f, 1.25f);
 }
 
 
@@ -612,7 +612,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
     const float viewOriginZ=4.2f/zoom;
     float viewportAspect;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
-    const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=ndcY/1.55f,viewDirZ=-1.0f/zoom;
+    const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=ndcY/1.55f,viewDirZ=-1.0f;
     auto inverseCamera=[&](float vx,float vy,float vz,float& wx,float& wy,float& wz) {
         const float rz=-vy*sp+vz*cp;
         wx=vx*cy+rz*sy; wy=vy*cp+vz*sp; wz=-vx*sy+rz*cy;

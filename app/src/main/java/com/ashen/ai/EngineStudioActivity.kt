@@ -244,7 +244,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val distance=sqrt(dx*dx+dy*dy).coerceAtLeast(1f)
                             if(lastPinchDistance>0f){
                                 if(cameraControlMode || !touchStartedOnObject){
-                                    cameraZoom=(cameraZoom*distance/lastPinchDistance).coerceIn(0.45f,2.5f)
+                                    cameraZoom=(cameraZoom*distance/lastPinchDistance).coerceIn(0.75f,1.25f)
                                     try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
                                 }else if(activeObjectId!=null){
                                     val angle=atan2(dy,dx)
@@ -278,7 +278,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                     }else if(touchStartedOnObject&&activeObjectId!=null){
                                         // Move in the camera-facing screen plane: horizontal and vertical
                                         // finger motion both affect world position, including world Y.
-                                        val worldPerPixel=3.2f/surfaceView.height.coerceAtLeast(1)
+                                        val worldPerPixel=(5.4f/cameraZoom)/surfaceView.height.coerceAtLeast(1)
                                         val screenRight=dx*worldPerPixel
                                         val screenUp=-dy*worldPerPixel
                                         val cy=kotlin.math.cos(cameraYaw);val sy=kotlin.math.sin(cameraYaw)
@@ -678,7 +678,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             if (root.optInt("version", 0) != 1) return
             cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
             cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
-            cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.65f, 1.8f)
+            cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.75f, 1.25f)
             val storedObjects = root.optJSONArray("objects") ?: JSONArray()
             if (root.has("objects")) {
                 sceneObjects.clear()
