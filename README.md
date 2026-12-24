@@ -37,5 +37,6 @@ API: запросы идут напрямую на https://api.groq.com/openai/v
 - [Master technical specification](docs/ASHEN_ENGINE_MASTER_SPEC.md)
 - [Implementation roadmap](docs/ASHEN_ENGINE_ROADMAP.md)
 - [ASHI Image-to-3D pipeline](docs/ASHI_IMAGE_TO_3D.md)
+- [Original ASHEN ENGINE vision and development plan](docs/ASHEN_ENGINE_PLAN.md)
 
 Первый вертикальный прототип должен доказать собственный C++/Vulkan runtime на Android, редактируемую 3D-сцену, затем image-to-3D и cinematic timeline. Существующая реализация ASHI сохраняется как исходный актив и будет интегрироваться поэтапно.
