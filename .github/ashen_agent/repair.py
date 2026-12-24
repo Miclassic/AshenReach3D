@@ -28,50 +28,58 @@ def tracked_sources():
     return selected
 
 def context_files(paths, task):
-    # Send compact, line-numbered source windows to stay within Groq's TPM limit.
+    # Select a few semantically precise source windows, not every generic JSON match.
     terms = set(re.findall(r"[a-zA-Z_][a-zA-Z0-9_]{2,}", task.lower()))
-    terms.update({"scene_actions", "add_object", "transform_object", "select_object",
-                  "set_camera", "rename_object", "delete_object", "json"})
+    anchors = {
+        "scene_actions", "ashen_scene_actions", "applyagentactions",
+        "findagenttarget", "add_object", "transform_object",
+        "select_object", "rename_object", "delete_object", "set_camera"
+    }
     ranked = []
     for p in paths:
         try:
             lines = pathlib.Path(p).read_text(errors="replace").splitlines()
         except OSError:
             continue
-        name = p.lower().replace("/", " ").replace(".", " ").replace("_", " ")
-        haystack = name + " " + " ".join(lines[: min(len(lines), 250)])
-        score = sum(4 for term in terms if term in name)
-        score += sum(1 for term in terms if term in haystack.lower())
+        lowpath = p.lower()
+        score = sum(8 for anchor in anchors if anchor in lowpath)
         if p.endswith(".kt"): score += 2
         elif p.endswith((".cpp", ".h")): score += 1
+        # Strongly prefer files containing exact command-handler anchors.
+        for line in lines:
+            low = line.lower()
+            if any(anchor in low for anchor in anchors):
+                score += 12
+                break
         ranked.append((score, p, lines))
     ranked.sort(key=lambda item: (-item[0], item[1]))
-    files, total = {}, 0
-    index = []
+    files, total, index = {}, 0, []
     for score, p, lines in ranked:
         index.append({"path": p, "lines": len(lines), "relevance": score})
-        if len(files) >= MAX_FILES or total >= MAX_TOTAL:
+        if len(files) >= 4 or total >= MAX_TOTAL:
             continue
-        # Include compact windows around task terms; preserve original line numbers.
-        hits = []
-        for i, line in enumerate(lines):
-            low = line.lower()
-            if any(term in low for term in terms):
-                hits.append(i)
+        # Exact handler anchors first; generic task words are only a fallback.
+        hits = [i for i, line in enumerate(lines)
+                if any(anchor in line.lower() for anchor in anchors)]
+        if not hits:
+            hits = [i for i, line in enumerate(lines)
+                    if any(term in line.lower() for term in terms
+                           if term not in {"json", "implementation", "improve", "inspect"})]
         if not hits:
             continue
         spans = []
         for hit in hits:
-            a, b = max(0, hit - 18), min(len(lines), hit + 42)
-            if spans and a <= spans[-1][1] + 3:
+            a, b = max(0, hit - 22), min(len(lines), hit + 48)
+            if spans and a <= spans[-1][1] + 4:
                 spans[-1] = (spans[-1][0], max(spans[-1][1], b))
             else:
                 spans.append((a, b))
+        # Limit each file to its three most relevant windows.
         chunks = []
-        for a, b in spans:
-            chunk = "\n".join(f"{n+1}: {lines[n]}" for n in range(a, b))
-            chunks.append(f"--- lines {a+1}-{b} ---\n{chunk}")
-        excerpt = "\n\n".join(chunks)
+        for start, end in spans[:3]:
+            chunk = "\\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
+            chunks.append(f"--- lines {start+1}-{end} ---\\n{chunk}")
+        excerpt = "\\n\\n".join(chunks)
         remaining = MAX_TOTAL - total
         if len(excerpt) > remaining:
             excerpt = excerpt[:remaining]
