@@ -111,9 +111,9 @@ struct ObjectTransform {
 struct SceneObject { int id; ObjectTransform transform; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
-    {101, {-1.20f,0.0f,0.0f,0.0f,0.25f,0.0f,0.48f}},
+    {101, {-1.65f,0.0f,0.0f,0.0f,0.25f,0.0f,0.48f}},
     {102, {0.0f,0.0f,0.0f,0.0f,0.0f,0.0f,0.56f}},
-    {103, {1.20f,0.0f,0.0f,0.0f,5.78f,0.0f,0.48f}}
+    {103, {1.65f,0.0f,0.0f,0.0f,5.78f,0.0f,0.48f}}
 };
 int g_selectedObjectId = 102;
 int g_contactObjectId = -1;

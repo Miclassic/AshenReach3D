@@ -47,9 +47,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var x: Float, var y: Float, var z: Float, var rotationX: Float, var rotationY: Float, var rotationZ: Float, var scale: Float
     )
     private val sceneObjects = mutableListOf(
-        StudioObject(101, "Куб 1", -1.20f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
+        StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
         StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
-        StudioObject(103, "Куб 3", 1.20f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
+        StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
     )
     private var nextObjectId = 104
     private var objectPicker: LinearLayout? = null
@@ -675,9 +675,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         beginEdit()
         val id = nextObjectId++
         val index = sceneObjects.size
-        val x = (((index % 5) - 2) * 0.38f).coerceIn(-5f, 5f)
+        // Keep adjacent cubes apart: a 0.42 scale cube is 0.84 units wide.
+        // The previous 0.38-unit grid spacing caused every new object to overlap.
+        val gridSpacing = 1.05f
+        val x = (((index % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
         val y = 0f
-        val z = ((((index / 5) % 5) - 2) * 0.38f).coerceIn(-5f, 5f)
+        val z = ((((index / 5) % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
         val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, 0.42f) } catch (_: Throwable) { false }
         if (!created) {
             endEdit()
