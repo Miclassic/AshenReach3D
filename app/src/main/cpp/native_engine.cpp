@@ -102,30 +102,26 @@ struct Vertex { float position[3]; float color[3]; };
 float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
 std::mutex g_cameraMutex;
 struct ObjectTransform {
-    float x = 0.0f;
-    float y = 0.0f;
-    float rotationY = 0.0f;
-    float scale = 1.0f;
+    float x=0.0f,y=0.0f,z=0.0f;
+    float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
+    float scale=1.0f;
 };
 struct SceneObject { int id; ObjectTransform transform; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
-    {101, {-1.20f, 0.0f, 0.25f, 0.48f}},
-    {102, { 0.00f, 0.0f, 0.00f, 0.56f}},
-    {103, { 1.20f, 0.0f, 5.78f, 0.48f}}
+    {101, {-1.20f,0.0f,0.0f,0.0f,0.25f,0.0f,0.48f}},
+    {102, {0.0f,0.0f,0.0f,0.0f,0.0f,0.0f,0.56f}},
+    {103, {1.20f,0.0f,0.0f,0.0f,5.78f,0.0f,0.48f}}
 };
 int g_selectedObjectId = 102;
 
 void transformObjectPoint(const float point[3], const ObjectTransform& transform,
                           float& x, float& y, float& z) {
-    const float scaledX = point[0] * transform.scale;
-    const float scaledY = point[1] * transform.scale;
-    const float scaledZ = point[2] * transform.scale;
-    const float c = std::cos(transform.rotationY);
-    const float s = std::sin(transform.rotationY);
-    x = scaledX * c - scaledZ * s + transform.x;
-    y = scaledY + transform.y;
-    z = scaledX * s + scaledZ * c;
+    float px=point[0]*transform.scale,py=point[1]*transform.scale,pz=point[2]*transform.scale;
+    const float cx=std::cos(transform.rotationX),sx=std::sin(transform.rotationX),cy=std::cos(transform.rotationY),sy=std::sin(transform.rotationY),cz=std::cos(transform.rotationZ),sz=std::sin(transform.rotationZ);
+    const float y1=py*cx-pz*sx,z1=py*sx+pz*cx;
+    const float x2=px*cy+z1*sy,z2=-px*sy+z1*cy;
+    x=x2*cz-y1*sz+transform.x;y=x2*sz+y1*cz+transform.y;z=z2+transform.z;
 }
 std::vector<Vertex> cubeVertices() {
     const float faces[6][4][3] = {
@@ -139,7 +135,8 @@ std::vector<Vertex> cubeVertices() {
     float yaw, pitch, zoom;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
     std::vector<SceneObject> objects;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    int selectedId;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; }
     std::vector<Vertex> out;
     out.reserve(objects.size()*36+3);
     const float cy=std::cos(yaw), sy=std::sin(yaw), cp=std::cos(pitch), sp=std::sin(pitch);
@@ -170,7 +167,8 @@ std::vector<Vertex> cubeVertices() {
             - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
         v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=depth;
         const size_t tintIndex=std::min(objectIndex,static_cast<size_t>(2));
-        for(int c=0;c<3;++c) v.color[c]=faceColors[face][c]*objectTints[tintIndex][c];
+        if(object.id==selectedId){const float tint[3]={1.35f,1.05f,0.28f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
+        else for(int channel=0;channel<3;++channel)v.color[channel]=faceColors[face][channel]*objectTints[tintIndex][channel]*0.62f;
         out.push_back(v);
       }
     }
@@ -620,11 +618,16 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
     { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
     float closest=1.0e30f; int pickedId=-1;
     for(const auto& object:objects) {
-        const float c=std::cos(object.transform.rotationY),s=std::sin(object.transform.rotationY);
-        const float inv=1.0f/object.transform.scale;
-        const float px=ox-object.transform.x,py=oy-object.transform.y,pz=oz;
-        const float lo[3]={(px*c+pz*s)*inv,py*inv,(-px*s+pz*c)*inv};
-        const float ld[3]={(dx*c+dz*s)*inv,dy*inv,(-dx*s+dz*c)*inv};
+        const auto& t=object.transform;
+        const float cx=std::cos(t.rotationX),sx=std::sin(t.rotationX),cy=std::cos(t.rotationY),sy=std::sin(t.rotationY),cz=std::cos(t.rotationZ),sz=std::sin(t.rotationZ);
+        const float inv=1.0f/t.scale;
+        auto inverseObject=[&](float wx,float wy,float wz,bool point,float out[3]){
+            float px=point?wx-t.x:wx,py=point?wy-t.y:wy,pz=point?wz-t.z:wz;
+            const float x1=px*cz+py*sz,y1=-px*sz+py*cz;
+            const float x2=x1*cy-pz*sy,z2=x1*sy+pz*cy;
+            out[0]=x2*inv;out[1]=(y1*cx+z2*sx)*inv;out[2]=(-y1*sx+z2*cx)*inv;
+        };
+        float lo[3],ld[3];inverseObject(ox,oy,oz,true,lo);inverseObject(dx,dy,dz,false,ld);
         float nearT=0.0f,farT=1.0e30f; bool hit=true;
         for(int axis=0;axis<3;++axis) {
             if(std::abs(ld[axis])<1.0e-7f) { if(lo[axis]<-1.0f||lo[axis]>1.0f) hit=false; continue; }
@@ -648,18 +651,17 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jin
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(
-    JNIEnv*, jobject, jint objectId, jfloat x, jfloat y, jfloat rotationY, jfloat scale) {
+Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,jint objectId,jfloat x,jfloat y,jfloat z,jfloat rotationX,jfloat rotationY,jfloat rotationZ,jfloat scale){
     std::lock_guard<std::mutex> lock(g_sceneMutex);
-    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
-        [objectId](const SceneObject& object) { return object.id == objectId; });
-    if (found == g_sceneObjects.end()) return;
-    found->transform.x = std::clamp(static_cast<float>(x), -1.25f, 1.25f);
-    found->transform.y = std::clamp(static_cast<float>(y), -1.25f, 1.25f);
-    found->transform.rotationY = std::clamp(static_cast<float>(rotationY), 0.0f, 6.2831853f);
-    found->transform.scale = std::clamp(static_cast<float>(scale), 0.25f, 1.75f);
+    const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
+    if(found==g_sceneObjects.end())return;
+    found->transform.x=std::clamp(static_cast<float>(x),-1.5f,1.5f);
+    found->transform.y=std::clamp(static_cast<float>(y),-1.5f,1.5f);
+    found->transform.z=std::clamp(static_cast<float>(z),-1.5f,1.5f);
+    auto wrap=[](float a){constexpr float tau=6.28318530718f;a=std::fmod(a,tau);return a<0?a+tau:a;};
+    found->transform.rotationX=wrap(rotationX);found->transform.rotationY=wrap(rotationY);found->transform.rotationZ=wrap(rotationZ);
+    found->transform.scale=std::clamp(static_cast<float>(scale),0.25f,1.75f);
 }
-
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(g_statusMutex);

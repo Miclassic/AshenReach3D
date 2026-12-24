@@ -32,12 +32,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var cameraZoom = 1.0f
     private data class StudioObject(
         val id: Int, val name: String,
-        var x: Float, var y: Float, var rotationY: Float, var scale: Float
+        var x: Float, var y: Float, var z: Float, var rotationX: Float, var rotationY: Float, var rotationZ: Float, var scale: Float
     )
     private val sceneObjects = mutableListOf(
-        StudioObject(101, "Куб 1", -1.20f, 0.0f, 0.25f, 0.48f),
-        StudioObject(102, "Куб 2", 0.00f, 0.0f, 0.00f, 0.56f),
-        StudioObject(103, "Куб 3", 1.20f, 0.0f, 5.78f, 0.48f)
+        StudioObject(101, "Куб 1", -1.20f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
+        StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
+        StudioObject(103, "Куб 3", 1.20f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
     )
     private var activeObjectId = 102
     private val transformSliders = mutableListOf<SeekBar>()
@@ -45,6 +45,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var lastPinchDistance = 0f
+    private var lastPinchAngle = 0f
+    private var lastPinchCenterX = 0f
+    private var lastPinchCenterY = 0f
     private var tapDownX = 0f
     private var tapDownY = 0f
     private var touchDragged = false
@@ -160,90 +163,69 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        activePointerId = event.getPointerId(0)
-                        lastTouchX = event.getX(0)
-                        lastTouchY = event.getY(0)
-                        tapDownX = lastTouchX
-                        tapDownY = lastTouchY
-                        touchDragged = false
-                        multiTouchGesture = false
-                        lastPinchDistance = 0f
-                        true
+                        activePointerId=event.getPointerId(0); lastTouchX=event.getX(0); lastTouchY=event.getY(0)
+                        tapDownX=lastTouchX; tapDownY=lastTouchY; touchDragged=false; multiTouchGesture=false
+                        lastPinchDistance=0f; true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
-                        multiTouchGesture = true
-                        if (event.pointerCount >= 2) {
-                            val dx = event.getX(0) - event.getX(1)
-                            val dy = event.getY(0) - event.getY(1)
-                            lastPinchDistance = sqrt(dx * dx + dy * dy)
+                        multiTouchGesture=true
+                        if(event.pointerCount>=2){
+                            val dx=event.getX(1)-event.getX(0); val dy=event.getY(1)-event.getY(0)
+                            lastPinchDistance=sqrt(dx*dx+dy*dy).coerceAtLeast(1f)
+                            lastPinchAngle=atan2(dy,dx)
+                            lastPinchCenterX=(event.getX(0)+event.getX(1))*0.5f
+                            lastPinchCenterY=(event.getY(0)+event.getY(1))*0.5f
                         }
-                        activePointerId = MotionEvent.INVALID_POINTER_ID
-                        true
+                        activePointerId=MotionEvent.INVALID_POINTER_ID; true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (event.pointerCount >= 2) {
-                            val dx = event.getX(0) - event.getX(1)
-                            val dy = event.getY(0) - event.getY(1)
-                            val distance = sqrt(dx * dx + dy * dy)
-                            if (lastPinchDistance > 0f && distance > 0f)
-                                cameraZoom = (cameraZoom * distance / lastPinchDistance).coerceIn(0.65f, 1.8f)
-                            lastPinchDistance = distance
-                            activePointerId = MotionEvent.INVALID_POINTER_ID
-                        } else if (event.pointerCount == 1) {
-                            val index = if (activePointerId != MotionEvent.INVALID_POINTER_ID)
-                                event.findPointerIndex(activePointerId) else -1
-                            if (index >= 0) {
-                                val x = event.getX(index)
-                                val y = event.getY(index)
-                                if (kotlin.math.hypot((x - tapDownX).toDouble(), (y - tapDownY).toDouble()) > dp(8)) {
-                                    touchDragged = true
-                                    cameraYaw += (x - lastTouchX) * 0.008f
-                                    cameraPitch = (cameraPitch + (y - lastTouchY) * 0.008f).coerceIn(-1.35f, 1.35f)
+                        if(event.pointerCount>=2){
+                            val dx=event.getX(1)-event.getX(0); val dy=event.getY(1)-event.getY(0)
+                            val distance=sqrt(dx*dx+dy*dy).coerceAtLeast(1f)
+                            val angle=atan2(dy,dx)
+                            var twist=angle-lastPinchAngle
+                            while(twist>Math.PI)twist-=(2.0*Math.PI).toFloat()
+                            while(twist< -Math.PI)twist+=(2.0*Math.PI).toFloat()
+                            val cx=(event.getX(0)+event.getX(1))*0.5f
+                            val cy=(event.getY(0)+event.getY(1))*0.5f
+                            val obj=selectedSceneObject()
+                            obj.rotationY+=(cx-lastPinchCenterX)*0.012f
+                            obj.rotationX+=(cy-lastPinchCenterY)*0.012f
+                            obj.rotationZ+=twist
+                            obj.scale=(obj.scale*distance/lastPinchDistance).coerceIn(0.25f,1.75f)
+                            lastPinchDistance=distance; lastPinchAngle=angle
+                            lastPinchCenterX=cx; lastPinchCenterY=cy
+                            touchDragged=true; pushObjectTransform()
+                        } else if(event.pointerCount==1){
+                            val index=if(activePointerId!=MotionEvent.INVALID_POINTER_ID)event.findPointerIndex(activePointerId) else -1
+                            if(index>=0){
+                                val x=event.getX(index); val y=event.getY(index)
+                                if(kotlin.math.hypot((x-tapDownX).toDouble(),(y-tapDownY).toDouble())>dp(8)){
+                                    touchDragged=true; cameraYaw+=(x-lastTouchX)*0.008f
+                                    cameraPitch=(cameraPitch+(y-lastTouchY)*0.008f).coerceIn(-1.35f,1.35f)
                                 }
-                                lastTouchX = x
-                                lastTouchY = y
-                            } else {
-                                activePointerId = event.getPointerId(0)
-                                lastTouchX = event.getX(0)
-                                lastTouchY = event.getY(0)
-                            }
+                                lastTouchX=x;lastTouchY=y
+                            }else{activePointerId=event.getPointerId(0);lastTouchX=event.getX(0);lastTouchY=event.getY(0)}
+                            try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
                         }
-                        try { NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom) } catch (_: Throwable) {}
                         true
                     }
                     MotionEvent.ACTION_POINTER_UP -> {
-                        val remainingIndex = if (event.actionIndex == 0) 1 else 0
-                        if (remainingIndex < event.pointerCount) {
-                            activePointerId = event.getPointerId(remainingIndex)
-                            lastTouchX = event.getX(remainingIndex)
-                            lastTouchY = event.getY(remainingIndex)
-                        } else {
-                            activePointerId = MotionEvent.INVALID_POINTER_ID
-                        }
-                        lastPinchDistance = 0f
-                        true
+                        val remain=if(event.actionIndex==0)1 else 0
+                        if(remain<event.pointerCount){activePointerId=event.getPointerId(remain);lastTouchX=event.getX(remain);lastTouchY=event.getY(remain)}
+                        else activePointerId=MotionEvent.INVALID_POINTER_ID
+                        lastPinchDistance=0f;true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!touchDragged && !multiTouchGesture) {
-                            val ndcX = event.getX() / surfaceView.width.coerceAtLeast(1) * 2f - 1f
-                            val ndcY = event.getY() / surfaceView.height.coerceAtLeast(1) * 2f - 1f
-                            val pickedId = try { NativeEngineBridge.nativePickObject(ndcX, ndcY) }
-                                catch (_: Throwable) { -1 }
-                            if (pickedId >= 0) selectSceneObject(pickedId)
+                        if(!touchDragged&&!multiTouchGesture){
+                            val nx=event.getX()/surfaceView.width.coerceAtLeast(1)*2f-1f
+                            val ny=event.getY()/surfaceView.height.coerceAtLeast(1)*2f-1f
+                            val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
+                            if(id>=0)selectSceneObject(id)
                         }
-                        activePointerId = MotionEvent.INVALID_POINTER_ID
-                        lastPinchDistance = 0f
-                        touchDragged = false
-                        multiTouchGesture = false
-                        true
+                        activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;true
                     }
-                    MotionEvent.ACTION_CANCEL -> {
-                        activePointerId = MotionEvent.INVALID_POINTER_ID
-                        lastPinchDistance = 0f
-                        touchDragged = false
-                        multiTouchGesture = false
-                        true
-                    }
+                    MotionEvent.ACTION_CANCEL -> {activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;true}
                     else -> true
                 }
             }
@@ -266,7 +248,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         toolsPanel.addView(label("Сцена готова к редактированию", 14f, 0xfff0f0f0.toInt()).apply {
             setPadding(0, dp(5), 0, dp(2))
         })
-        toolsPanel.addView(label("Касание куба — выбор · перетаскивание — orbit · pinch — zoom · столкновения кубов.", 11f, 0xffaaaaaa.toInt()))
+        toolsPanel.addView(label("Касание — выделить · 1 палец — orbit камеры · 2 пальца — вращать объект по X/Y/Z и менять размер.", 11f, 0xffaaaaaa.toInt()))
         toolsPanel.addView(label("ОБЪЕКТ · ТРАНСФОРМАЦИЯ", 10f, 0xff80cbc4.toInt()).apply {
             letterSpacing = 0.08f
             setPadding(0, dp(9), 0, dp(2))
@@ -451,27 +433,42 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun resolveSceneCollisions(moving: StudioObject) {
-        repeat(6) {
-            var changed = false
-            for (other in sceneObjects) {
-                if (other.id == moving.id) continue
-                val movingHalfX = moving.scale * (kotlin.math.abs(kotlin.math.cos(moving.rotationY)) +
-                    kotlin.math.abs(kotlin.math.sin(moving.rotationY)))
-                val otherHalfX = other.scale * (kotlin.math.abs(kotlin.math.cos(other.rotationY)) +
-                    kotlin.math.abs(kotlin.math.sin(other.rotationY)))
-                val overlapX = movingHalfX + otherHalfX - kotlin.math.abs(moving.x - other.x)
-                val overlapY = moving.scale + other.scale - kotlin.math.abs(moving.y - other.y)
-                if (overlapX > 0f && overlapY > 0f) {
-                    val signX = if (moving.x > other.x || (moving.x == other.x && moving.id > other.id)) 1f else -1f
-                    val signY = if (moving.y > other.y || (moving.y == other.y && moving.id > other.id)) 1f else -1f
-                    if (overlapX < overlapY) moving.x += signX * (overlapX + 0.002f)
-                    else moving.y += signY * (overlapY + 0.002f)
-                    moving.x = moving.x.coerceIn(-1.5f, 1.5f)
-                    moving.y = moving.y.coerceIn(-1.25f, 1.25f)
-                    changed = true
+        fun axes(o:StudioObject):Array<FloatArray>{
+            val cx=kotlin.math.cos(o.rotationX);val sx=kotlin.math.sin(o.rotationX)
+            val cy=kotlin.math.cos(o.rotationY);val sy=kotlin.math.sin(o.rotationY)
+            val cz=kotlin.math.cos(o.rotationZ);val sz=kotlin.math.sin(o.rotationZ)
+            val m=arrayOf(floatArrayOf(cz*cy,cz*sy*sx-sz*cx,cz*sy*cx+sz*sx),
+                floatArrayOf(sz*cy,sz*sy*sx+cz*cx,sz*sy*cx-cz*sx),floatArrayOf(-sy,cy*sx,cy*cx))
+            return Array(3){col->FloatArray(3){row->m[row][col]}}
+        }
+        fun dot(a:FloatArray,b:FloatArray)=a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+        fun cross(a:FloatArray,b:FloatArray)=floatArrayOf(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
+        repeat(12){
+            var corrected=false
+            for(other in sceneObjects){
+                if(other.id==moving.id)continue
+                val a=axes(moving);val b=axes(other)
+                val delta=floatArrayOf(moving.x-other.x,moving.y-other.y,moving.z-other.z)
+                val tests=mutableListOf<FloatArray>();tests.addAll(a);tests.addAll(b)
+                for(i in 0..2)for(j in 0..2)tests.add(cross(a[i],b[j]))
+                var min=Float.POSITIVE_INFINITY;var best:FloatArray?=null;var separated=false
+                for(raw in tests){
+                    val len=sqrt(dot(raw,raw));if(len<1e-5f)continue
+                    val n=floatArrayOf(raw[0]/len,raw[1]/len,raw[2]/len)
+                    val ra=moving.scale*(kotlin.math.abs(dot(n,a[0]))+kotlin.math.abs(dot(n,a[1]))+kotlin.math.abs(dot(n,a[2])))
+                    val rb=other.scale*(kotlin.math.abs(dot(n,b[0]))+kotlin.math.abs(dot(n,b[1]))+kotlin.math.abs(dot(n,b[2])))
+                    val signed=dot(delta,n);val overlap=ra+rb-kotlin.math.abs(signed)
+                    if(overlap<=0f){separated=true;break}
+                    if(overlap<min){min=overlap;val sign=if(signed>=0f)1f else -1f;best=floatArrayOf(n[0]*sign,n[1]*sign,n[2]*sign)}
+                }
+                if(!separated&&best!=null){
+                    val n=best!!;val d=min+0.003f
+                    moving.x=(moving.x+n[0]*d).coerceIn(-1.5f,1.5f)
+                    moving.y=(moving.y+n[1]*d).coerceIn(-1.5f,1.5f)
+                    moving.z=(moving.z+n[2]*d).coerceIn(-1.5f,1.5f);corrected=true
                 }
             }
-            if (!changed) return
+            if(!corrected)return
         }
     }
 
@@ -480,7 +477,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         resolveSceneCollisions(selected)
         try {
             NativeEngineBridge.nativeSetObjectTransform(
-                selected.id, selected.x, selected.y, selected.rotationY, selected.scale
+                selected.id, selected.x, selected.y, selected.z, selected.rotationX, selected.rotationY, selected.rotationZ, selected.scale
             )
         } catch (_: Throwable) {}
         if (transformSliders.size == 4) {
