@@ -107,7 +107,7 @@ std::vector<Vertex> cubeVertices() {
       {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}}, {{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
       {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}}, {{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}
     };
-    const float colors[6][3]={{.25f,.72f,1},{.12f,.42f,.78f},{.3f,.85f,.95f},{.12f,.55f,.88f},{.48f,.82f,1},{.08f,.32f,.65f}};
+    const float colors[6][3]={{.38f,.82f,1.0f},{.24f,.62f,1.0f},{.48f,.92f,1.0f},{.22f,.72f,1.0f},{.62f,.90f,1.0f},{.16f,.48f,.88f}};
     const int order[6]={0,1,2,2,3,0};
     std::vector<Vertex> out; out.reserve(36);
     float yaw, pitch, zoom;
@@ -132,9 +132,9 @@ std::vector<Vertex> cubeVertices() {
       out.push_back(v);
     }
     // Keep the original cyan triangle as a visible Vulkan smoke-test marker.
-    out.push_back({{0.70f,0.62f,0.05f},{0.28f,0.82f,1.0f}});
-    out.push_back({{0.96f,0.62f,0.05f},{0.28f,0.82f,1.0f}});
-    out.push_back({{0.83f,0.92f,0.05f},{0.28f,0.82f,1.0f}});
+    out.push_back({{0.70f,0.62f,0.05f},{0.35f,0.92f,1.0f}});
+    out.push_back({{0.96f,0.62f,0.05f},{0.35f,0.92f,1.0f}});
+    out.push_back({{0.83f,0.92f,0.05f},{0.35f,0.92f,1.0f}});
     return out;
 }
 
@@ -204,7 +204,7 @@ bool createTriangleResources(Renderer& r) {
     VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 1;
+    vertexInput.vertexAttributeDescriptionCount = 2;
     vertexInput.pVertexAttributeDescriptions = attributes;
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
