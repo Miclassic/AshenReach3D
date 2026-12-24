@@ -10,6 +10,7 @@ import android.view.SurfaceView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.SeekBar
 import android.view.View
 import android.view.MotionEvent
 import kotlin.math.atan2
@@ -29,6 +30,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var cameraYaw = 0.55f
     private var cameraPitch = -0.35f
     private var cameraZoom = 1.0f
+    private var objectX = 0.0f
+    private var objectY = 0.0f
+    private var objectRotationY = 0.0f
+    private var objectScale = 1.0f
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var lastPinchDistance = 0f
@@ -226,6 +231,64 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setPadding(0, dp(5), 0, dp(2))
         })
         toolsPanel.addView(label("Перспективный 3D mesh · вращение одним пальцем · zoom двумя пальцами.", 11f, 0xffaaaaaa.toInt()))
+        toolsPanel.addView(label("ОБЪЕКТ · ТРАНСФОРМАЦИЯ", 10f, 0xff80cbc4.toInt()).apply {
+            letterSpacing = 0.08f
+            setPadding(0, dp(9), 0, dp(2))
+        })
+
+        fun addTransformSlider(
+            title: String,
+            maxValue: Int,
+            initialValue: Int,
+            display: (Int) -> String,
+            changed: (Int) -> Unit
+        ) {
+            val row = LinearLayout(this@EngineStudioActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(label(title, 11f, 0xffcccccc.toInt()), LinearLayout.LayoutParams(0, dp(22), 1f))
+            val current = label(display(initialValue), 10f, 0xff80cbc4.toInt()).apply {
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(current)
+            toolsPanel.addView(row)
+            val slider = SeekBar(this@EngineStudioActivity).apply {
+                max = maxValue
+                progress = initialValue
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        current.text = display(progress)
+                        changed(progress)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            toolsPanel.addView(slider, LinearLayout.LayoutParams(-1, dp(25)))
+        }
+
+        addTransformSlider("Положение X", 200, 100, { value ->
+            "%+.2f".format(java.util.Locale.US, (value - 100) / 100f)
+        }) { value ->
+            objectX = (value - 100) / 100f
+            pushObjectTransform()
+        }
+        addTransformSlider("Положение Y", 200, 100, { value ->
+            "%+.2f".format(java.util.Locale.US, (value - 100) / 100f)
+        }) { value ->
+            objectY = (value - 100) / 100f
+            pushObjectTransform()
+        }
+        addTransformSlider("Вращение Y", 360, 0, { value -> "$value°" }) { value ->
+            objectRotationY = Math.toRadians(value.toDouble()).toFloat()
+            pushObjectTransform()
+        }
+        addTransformSlider("Масштаб", 150, 100, { value ->
+            "%.2f×".format(java.util.Locale.US, value / 100f)
+        }) { value ->
+            objectScale = value / 100f
+            pushObjectTransform()
+        }
         root.addView(toolsPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         root.addView(label("ASHEN может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
@@ -312,6 +375,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             try { NativeEngineBridge.nativeDestroySurface() } catch (_: Throwable) {}
         }, "AshenVulkanRender").apply { start() }
+    }
+
+    private fun pushObjectTransform() {
+        try {
+            NativeEngineBridge.nativeSetObjectTransform(
+                objectX, objectY, objectRotationY, objectScale
+            )
+        } catch (_: Throwable) {}
     }
 
     private fun stopRenderer() {

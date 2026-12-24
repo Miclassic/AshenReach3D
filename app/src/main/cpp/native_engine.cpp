@@ -101,6 +101,26 @@ void destroySwapchain(Renderer& r) {
 struct Vertex { float position[3]; float color[3]; };
 float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
 std::mutex g_cameraMutex;
+struct ObjectTransform {
+    float x = 0.0f;
+    float y = 0.0f;
+    float rotationY = 0.0f;
+    float scale = 1.0f;
+};
+ObjectTransform g_objectTransform;
+std::mutex g_objectTransformMutex;
+
+void transformObjectPoint(const float point[3], const ObjectTransform& transform,
+                          float& x, float& y, float& z) {
+    const float scaledX = point[0] * transform.scale;
+    const float scaledY = point[1] * transform.scale;
+    const float scaledZ = point[2] * transform.scale;
+    const float c = std::cos(transform.rotationY);
+    const float s = std::sin(transform.rotationY);
+    x = scaledX * c - scaledZ * s + transform.x;
+    y = scaledY + transform.y;
+    z = scaledX * s + scaledZ * c;
+}
 std::vector<Vertex> cubeVertices() {
     const float faces[6][4][3] = {
       {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}}, {{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
@@ -112,11 +132,17 @@ std::vector<Vertex> cubeVertices() {
     std::vector<Vertex> out; out.reserve(36);
     float yaw, pitch, zoom;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
+    ObjectTransform objectTransform;
+    { std::lock_guard<std::mutex> lock(g_objectTransformMutex); objectTransform=g_objectTransform; }
     const float cy=std::cos(yaw), sy=std::sin(yaw), cp=std::cos(pitch), sp=std::sin(pitch);
     std::vector<std::pair<float,int>> faceOrder;
     for(int face=0;face<6;++face) {
       float cx=0, cyFace=0, czFace=0;
-      for(int k=0;k<4;++k){cx+=faces[face][k][0]*0.25f;cyFace+=faces[face][k][1]*0.25f;czFace+=faces[face][k][2]*0.25f;}
+      for(int k=0;k<4;++k) {
+        float tx,ty,tz;
+        transformObjectPoint(faces[face][k],objectTransform,tx,ty,tz);
+        cx+=tx*0.25f; cyFace+=ty*0.25f; czFace+=tz*0.25f;
+      }
       float rx=cx*cy-czFace*sy, rz=cx*sy+czFace*cy;
       float ry=cyFace*cp-rz*sp, rz2=cyFace*sp+rz*cp;
       faceOrder.emplace_back(4.2f-rz2*zoom,face);
@@ -124,7 +150,8 @@ std::vector<Vertex> cubeVertices() {
     std::sort(faceOrder.begin(),faceOrder.end(),[](const auto& a,const auto& b){return a.first>b.first;});
     for(const auto& faceEntry:faceOrder) for(int k:order) {
       const int face=faceEntry.second;
-      float x=faces[face][k][0], y=faces[face][k][1], z=faces[face][k][2];
+      float x,y,z;
+      transformObjectPoint(faces[face][k],objectTransform,x,y,z);
       float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
       float cz=4.2f-rz2*zoom; Vertex v{};
       // Use perspective-correct Vulkan depth (0..1), not linear view-space Z.
@@ -563,6 +590,16 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat ya
     g_yaw = yaw;
     g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
     g_zoom = std::clamp(static_cast<float>(zoom), 0.65f, 1.8f);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(
+    JNIEnv*, jobject, jfloat x, jfloat y, jfloat rotationY, jfloat scale) {
+    std::lock_guard<std::mutex> lock(g_objectTransformMutex);
+    g_objectTransform.x = std::clamp(static_cast<float>(x), -1.25f, 1.25f);
+    g_objectTransform.y = std::clamp(static_cast<float>(y), -1.25f, 1.25f);
+    g_objectTransform.rotationY = std::clamp(static_cast<float>(rotationY), 0.0f, 6.2831853f);
+    g_objectTransform.scale = std::clamp(static_cast<float>(scale), 0.35f, 1.75f);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
