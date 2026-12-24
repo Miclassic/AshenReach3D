@@ -181,6 +181,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun initializeNativeEngine() {
+        try {
+            val runtime = JSONObject(NativeEngineBridge.runtimeInfo())
+            val vulkanAvailable = runtime.optBoolean("vulkan", false)
+            val deviceCount = runtime.optInt("deviceCount", 0)
+            status.text = if (vulkanAvailable) {
+                "ASHEN ENGINE · Vulkan · ${deviceCount} GPU"
+            } else {
+                "ASHEN ENGINE · Vulkan unavailable"
+            }
+        } catch (error: UnsatisfiedLinkError) {
+            status.text = "ASHEN ENGINE · native library unavailable"
+        } catch (error: Exception) {
+            status.text = "ASHEN ENGINE · runtime check failed"
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
