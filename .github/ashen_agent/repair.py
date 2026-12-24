@@ -92,7 +92,7 @@ def ask(messages):
     # Avoid Groq's constrained JSON mode: gpt-oss can fail its JSON decoder
     # on long unified diffs even when the model can produce the requested patch.
     payload = json.dumps({"model": MODEL, "temperature": 0.1,
-        "messages": messages}).encode()
+        "max_completion_tokens": 8192, "messages": messages}).encode()
     req = urllib.request.Request(API, data=payload, headers={
         "Authorization":"Bearer "+os.environ["GROQ_API_KEY"],
         "Content-Type":"application/json",
@@ -112,18 +112,23 @@ def ask(messages):
     except urllib.error.URLError as e:
         raise RuntimeError(f"Could not reach Groq API: {e.reason}") from e
     content=data["choices"][0]["message"]["content"].strip()
-    # Decode the first complete JSON object and tolerate trailing model chatter.
-    # raw_decode correctly handles braces inside quoted strings in the unified diff.
-    first = content.find("{")
-    if first < 0:
-        raise RuntimeError("Groq returned no JSON object: "+content[:1200])
-    try:
-        result, end = json.JSONDecoder().raw_decode(content[first:])
-    except ValueError as e:
-        raise RuntimeError("Groq returned invalid JSON: "+str(e)+"; output="+content[:1200]) from e
-    if not isinstance(result, dict):
-        raise RuntimeError("Groq response JSON must be an object")
-    return result
+    # The model returns a raw unified diff, avoiding fragile JSON escaping of
+    # multiline patches and allowing us to reject truncated/non-diff output.
+    content = re.sub(r"^\`\`\`(?:diff|patch)?\\s*|\\s*\`\`\`$", "", content,
+                     flags=re.IGNORECASE).strip()
+    start = content.find("diff --git ")
+    if start < 0:
+        start = content.find("--- a/")
+    if start < 0:
+        raise RuntimeError("Groq returned no unified diff: "+content[:1200])
+    patch = content[start:].strip()
+    if "*** Begin Patch" in patch or "*** Update File:" in patch:
+        raise RuntimeError("Groq returned apply_patch format instead of unified diff")
+    if not re.search(r"^\\+\\+\\+ b/.+", patch, flags=re.MULTILINE):
+        raise RuntimeError("Groq returned an incomplete unified diff (missing +++ b/ header): "+patch[:1200])
+    if not re.search(r"^@@ ", patch, flags=re.MULTILINE):
+        raise RuntimeError("Groq unified diff has no hunk header: "+patch[:1200])
+    return {"summary": "Generated a unified diff repair", "patch": patch}
 
 def main():
     task=os.environ["ASHEN_TASK"].strip()
@@ -135,7 +140,7 @@ def main():
     print("ASHEN_CONTEXT_FILES=" + json.dumps(
         [{"path": p, "chars": len(v)} for p, v in files.items()]))
     system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer.
-Return one valid JSON object only, with exactly these keys: "summary" (string) and "patch" (string containing a unified diff). Do not use Markdown fences or add text outside the JSON object.
+Return only a standard unified diff. Do not return JSON, Markdown fences, prose, or apply_patch wrappers. Start each file with "diff --git a/PATH b/PATH", followed by "--- a/PATH", "+++ b/PATH", and standard "@@ ..." hunks. Include complete hunk context and all required diff headers. Never truncate the diff. If insufficient context, return an empty response.
 Use only provided excerpts. They include original line numbers, not complete files. Return a minimal standard unified diff in the patch field; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
 You may edit only app/src/main/java/, app/src/main/cpp/, app/src/main/shaders/, and root app/build.gradle.kts, build.gradle.kts, settings.gradle.kts, gradle.properties.
 Never edit workflows, secrets, signing, permissions, dependencies unless essential and explained. No downloads, obfuscated code, telemetry, credential access, destructive commands, or network exfiltration.
