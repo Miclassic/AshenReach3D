@@ -48,6 +48,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var touchStartedOnObject = false
     private val transformSliders = mutableListOf<SeekBar>()
     private val objectButtons = mutableMapOf<Int, TextView>()
+    private val undoHistory = mutableListOf<String>()
+    private val redoHistory = mutableListOf<String>()
+    private var editStartState: String? = null
+    private val historyButtons = mutableListOf<TextView>()
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var lastPinchDistance = 0f
@@ -116,6 +120,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         })
         brand.addView(label("ENGINE STUDIO", 10f, 0xff999999.toInt()).apply { letterSpacing = 0.08f })
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        fun addHistoryButton(symbol: String, description: String, undo: Boolean) {
+            val control = label(symbol, 20f, 0xffeeeeee.toInt()).apply {
+                gravity = Gravity.CENTER
+                background = rounded(0xff303030.toInt(), 12)
+                contentDescription = description
+                setOnClickListener { if (undo) undoEdit() else redoEdit() }
+            }
+            historyButtons.add(control)
+            header.addView(control, LinearLayout.LayoutParams(dp(38), dp(44)).apply { marginEnd = dp(4) })
+        }
+        addHistoryButton("↶", "Отменить действие", true)
+        addHistoryButton("↷", "Повторить действие", false)
         val save = label("✓", 19f, 0xff80cbc4.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff303030.toInt(), 14)
@@ -200,6 +216,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        beginEdit()
                         activePointerId=event.getPointerId(0); lastTouchX=event.getX(0); lastTouchY=event.getY(0)
                         tapDownX=lastTouchX; tapDownY=lastTouchY; touchDragged=false; multiTouchGesture=false
                         lastPinchDistance=0f
@@ -286,9 +303,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
                             if(id>=0)selectSceneObject(id)
                         }
+                        endEdit()
                         activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
                     }
-                    MotionEvent.ACTION_CANCEL -> {activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true}
+                    MotionEvent.ACTION_CANCEL -> {endEdit();activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true}
                     else -> true
                 }
             }
@@ -357,8 +375,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         current.text = display(progress)
                         changed(progress)
                     }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) { beginEdit() }
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) { endEdit() }
                 })
             }
             transformSliders.add(slider)
@@ -389,6 +407,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         activeObjectId?.let { selectSceneObject(it) }
         root.addView(toolsPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        updateHistoryControls()
 
         root.addView(label("ASHEN может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
             gravity = Gravity.CENTER
@@ -539,6 +558,107 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         } catch (_: Throwable) {
             // The native library may not be ready until the Activity is initialized.
         }
+    }
+
+    private fun captureEditState(): String {
+        val root = JSONObject()
+            .put("cameraYaw", cameraYaw.toDouble())
+            .put("cameraPitch", cameraPitch.toDouble())
+            .put("cameraZoom", cameraZoom.toDouble())
+            .put("selectedObjectId", activeObjectId ?: -1)
+        val objects = JSONArray()
+        sceneObjects.forEach { obj ->
+            objects.put(JSONObject()
+                .put("id", obj.id).put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
+                .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
+                .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble()))
+        }
+        return root.put("objects", objects).toString()
+    }
+
+    private fun beginEdit() {
+        if (editStartState == null) editStartState = captureEditState()
+    }
+
+    private fun endEdit() {
+        val before = editStartState ?: return
+        editStartState = null
+        val after = captureEditState()
+        if (before == after) return
+        undoHistory.add(before)
+        if (undoHistory.size > 100) undoHistory.removeAt(0)
+        redoHistory.clear()
+        updateHistoryControls()
+        saveScene()
+    }
+
+    private fun updateHistoryControls() {
+        if (historyButtons.size == 2) {
+            historyButtons[0].isEnabled = undoHistory.isNotEmpty()
+            historyButtons[1].isEnabled = redoHistory.isNotEmpty()
+            historyButtons[0].alpha = if (undoHistory.isNotEmpty()) 1f else 0.35f
+            historyButtons[1].alpha = if (redoHistory.isNotEmpty()) 1f else 0.35f
+        }
+    }
+
+    private fun applyEditState(raw: String) {
+        try {
+            val root = JSONObject(raw)
+            cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
+            cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat()
+            cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat()
+            val objects = root.optJSONArray("objects") ?: JSONArray()
+            for (index in 0 until objects.length()) {
+                val item = objects.optJSONObject(index) ?: continue
+                val target = sceneObjects.firstOrNull { it.id == item.optInt("id", -1) } ?: continue
+                target.x = item.optDouble("x", target.x.toDouble()).toFloat()
+                target.y = item.optDouble("y", target.y.toDouble()).toFloat()
+                target.z = item.optDouble("z", target.z.toDouble()).toFloat()
+                target.rotationX = item.optDouble("rotationX", target.rotationX.toDouble()).toFloat()
+                target.rotationY = item.optDouble("rotationY", target.rotationY.toDouble()).toFloat()
+                target.rotationZ = item.optDouble("rotationZ", target.rotationZ.toDouble()).toFloat()
+                target.scale = item.optDouble("scale", target.scale.toDouble()).toFloat()
+            }
+            activeObjectId = root.optInt("selectedObjectId", -1).takeIf { id -> sceneObjects.any { it.id == id } }
+            syncSceneToNative()
+            objectButtons.forEach { (id, button) ->
+                button.background = rounded(if (id == activeObjectId) 0xff356b70.toInt() else 0xff414141.toInt(), 10)
+            }
+            transformSliders.forEach { it.isEnabled = activeObjectId != null }
+            activeObjectId?.let { id ->
+                val selected = sceneObjects.first { it.id == id }
+                if (transformSliders.size == 4) {
+                    transformSliders[0].progress = ((selected.x + 1.5f) * 100f).toInt().coerceIn(0, 300)
+                    transformSliders[1].progress = ((selected.y + 1f) * 100f).toInt().coerceIn(0, 200)
+                    transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
+                    transformSliders[3].progress = (selected.scale * 100f).toInt().coerceIn(25, 175)
+                }
+                try { NativeEngineBridge.nativeSetContactObject(contactObjectId(selected)) } catch (_: Throwable) {}
+            } ?: run {
+                try { NativeEngineBridge.nativeSetActiveObject(-1); NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
+            }
+            saveScene()
+        } catch (_: Throwable) {
+            // Keep the current scene intact if a history entry is malformed.
+        }
+    }
+
+    private fun undoEdit() {
+        if (undoHistory.isEmpty()) return
+        val current = captureEditState()
+        val previous = undoHistory.removeAt(undoHistory.lastIndex)
+        redoHistory.add(current)
+        applyEditState(previous)
+        updateHistoryControls()
+    }
+
+    private fun redoEdit() {
+        if (redoHistory.isEmpty()) return
+        val current = captureEditState()
+        val next = redoHistory.removeAt(redoHistory.lastIndex)
+        undoHistory.add(current)
+        applyEditState(next)
+        updateHistoryControls()
     }
 
     private fun selectedSceneObject() = sceneObjects.first { it.id == activeObjectId }
