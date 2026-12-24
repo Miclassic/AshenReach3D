@@ -135,7 +135,7 @@ def ask(messages):
     lines = patch.splitlines()
     out = []
     i = 0
-    hunk_re = re.compile(r"^@@ -(\\d+)(?:,\\d+)? \\+(\\d+)(?:,\\d+)? @@(.*)$")
+    hunk_re = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$")
     while i < len(lines):
         m = hunk_re.match(lines[i])
         if not m:
@@ -155,7 +155,7 @@ def ask(messages):
                 old_n += 1
             elif x.startswith("+"):
                 new_n += 1
-            elif not x.startswith("\\\\"):
+            elif not x.startswith("\\\"):
                 raise RuntimeError("Malformed diff hunk body: " + x[:160])
             body.append(x)
             i += 1
@@ -163,7 +163,7 @@ def ask(messages):
             raise RuntimeError("Empty unified diff hunk")
         out.append(f"@@ -{old_start},{old_n} +{new_start},{new_n} @@{suffix}")
         out.extend(body)
-    patch = "\\n".join(out) + "\\n"
+    patch = "\n".join(out) + "\n"
     return {"summary": "Generated and normalized unified diff", "patch": patch}
 
 def main():
