@@ -509,7 +509,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val delta=floatArrayOf(moving.x-other.x,moving.y-other.y,moving.z-other.z)
             val tests=mutableListOf<FloatArray>();tests.addAll(a);tests.addAll(b)
             for(i in 0..2)for(j in 0..2)tests.add(cross(a[i],b[j]))
-            var minOverlap=Float.POSITIVE_INFINITY;var maxSeparated=Float.NEGATIVE_INFINITY
+            var minOverlap=Float.POSITIVE_INFINITY
+            var hasSeparatedAxis=false
+            var largestAxisGap=0f
             for(raw in tests){
                 val len=sqrt(dot(raw,raw));if(len<1e-5f)continue
                 val n=floatArrayOf(raw[0]/len,raw[1]/len,raw[2]/len)
@@ -517,10 +519,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val rb=other.scale*(kotlin.math.abs(dot(n,b[0]))+kotlin.math.abs(dot(n,b[1]))+kotlin.math.abs(dot(n,b[2])))
                 val overlap=ra+rb-kotlin.math.abs(dot(delta,n))
                 minOverlap=minOf(minOverlap,overlap)
-                if(overlap<0f)maxSeparated=maxOf(maxSeparated,overlap)
+                if(overlap<0f){
+                    hasSeparatedAxis=true
+                    largestAxisGap=maxOf(largestAxisGap,-overlap)
+                }
             }
-            val gap=if(maxSeparated!=Float.NEGATIVE_INFINITY) -maxSeparated else -minOverlap
-            if(gap<=0.025f&&gap<bestGap){bestGap=gap;bestId=other.id}
+            // A diagonal gap must be small on every separating axis, not just one.
+            val isNearContact=if(hasSeparatedAxis) largestAxisGap<=0.012f else minOverlap<=0.012f
+            val gap=if(hasSeparatedAxis) largestAxisGap else -minOverlap
+            if(isNearContact&&gap<bestGap){bestGap=gap;bestId=other.id}
         }
         return bestId
     }
