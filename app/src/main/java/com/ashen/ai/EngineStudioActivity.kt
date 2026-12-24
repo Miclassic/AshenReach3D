@@ -222,9 +222,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         activePointerId=event.getPointerId(0); lastTouchX=event.getX(0); lastTouchY=event.getY(0)
                         tapDownX=lastTouchX; tapDownY=lastTouchY; touchDragged=false; multiTouchGesture=false
                         lastPinchDistance=0f
-                        val picked=if(!cameraControlMode) try { NativeEngineBridge.nativePickObject(lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f) } catch (_:Throwable) { -1 } else -1
+                        val picked=try { NativeEngineBridge.nativePickObject(lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f) } catch (_:Throwable) { -1 }
                         touchStartedOnObject=picked>=0
-                        if(picked>=0) selectSceneObject(picked) else if(!cameraControlMode) clearObjectSelection()
+                        if(picked>=0) selectSceneObject(picked) else clearObjectSelection()
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
@@ -822,7 +822,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val selected = sceneObjects.first { it.id == id }
                 if (transformSliders.size == 4) {
                     transformSliders[0].progress = ((selected.x + 5f) * 100f).toInt().coerceIn(0, 1000)
-                    transformSliders[1].progress = ((selected.y + 1f) * 100f).toInt().coerceIn(0, 200)
+                    transformSliders[1].progress = ((selected.y + 5f) * 100f).toInt().coerceIn(0, 1000)
                     transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
                     transformSliders[3].progress = (selected.scale * 100f - 10f).toInt().coerceIn(0, 390)
                 }
