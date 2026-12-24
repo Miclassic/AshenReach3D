@@ -439,7 +439,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
             visibility = View.GONE
-            addView(toolsPanel, android.widget.ScrollView.LayoutParams(-1, -2))
+            addView(toolsPanel, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         val toolsToggle = label("⌃", 18f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
