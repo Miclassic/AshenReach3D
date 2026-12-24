@@ -101,6 +101,7 @@ void destroySwapchain(Renderer& r) {
 struct Vertex { float position[3]; float color[3]; };
 float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
 std::mutex g_cameraMutex;
+float g_viewportAspect = 1.0f;
 struct ObjectTransform {
     float x=0.0f,y=0.0f,z=0.0f;
     float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
@@ -124,7 +125,7 @@ void transformObjectPoint(const float point[3], const ObjectTransform& transform
     const float x2=px*cy+z1*sy,z2=-px*sy+z1*cy;
     x=x2*cz-y1*sz+transform.x;y=x2*sz+y1*cz+transform.y;z=z2+transform.z;
 }
-std::vector<Vertex> cubeVertices() {
+std::vector<Vertex> cubeVertices(float viewportAspect) {
     const float faces[6][4][3] = {
       {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}}, {{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
       {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}}, {{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
@@ -166,7 +167,7 @@ std::vector<Vertex> cubeVertices() {
         constexpr float farPlane = 10.0f;
         const float depth = farPlane / (farPlane - nearPlane)
             - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
-        v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=depth;
+        v.position[0]=rx*1.55f/(cz*viewportAspect); v.position[1]=ry*1.55f/cz; v.position[2]=depth;
         const size_t tintIndex=objectIndex % 3;
         if(object.id==selectedId){const float tint[3]={1.35f,1.05f,0.28f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
         else if(object.id==contactId){const float tint[3]={0.42f,1.45f,0.48f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
@@ -181,7 +182,9 @@ std::vector<Vertex> cubeVertices() {
     return out;
 }
 bool createTriangleResources(Renderer& r) {
-    const auto vertices = cubeVertices();
+    const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; }
+    const auto vertices = cubeVertices(viewportAspect);
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bufferInfo.size = sizeof(Vertex) * (256u * 36u + 3u);
     bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
@@ -610,7 +613,9 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     const float viewOriginZ=4.2f/zoom;
-    const float viewDirX=ndcX/1.55f,viewDirY=ndcY/1.55f,viewDirZ=-1.0f/zoom;
+    float viewportAspect;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=ndcY/1.55f,viewDirZ=-1.0f/zoom;
     auto inverseCamera=[&](float vx,float vy,float vz,float& wx,float& wy,float& wz) {
         const float rz=-vy*sp+vz*cp;
         wx=vx*cy+rz*sy; wy=vy*cp+vz*sp; wz=-vx*sy+rz*cy;
