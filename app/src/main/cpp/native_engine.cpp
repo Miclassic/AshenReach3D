@@ -116,12 +116,18 @@ bool createTriangleResources(Renderer& r) {
     vertexInfo.codeSize = sizeof(ashen::shaders::kVertex);
     vertexInfo.pCode = ashen::shaders::kVertex;
     VkShaderModule vertexShader = VK_NULL_HANDLE;
-    if (!ok(vkCreateShaderModule(r.device, &vertexInfo, nullptr, &vertexShader))) return false;
+    VkResult vertexModuleResult = vkCreateShaderModule(r.device, &vertexInfo, nullptr, &vertexShader);
+    if (!ok(vertexModuleResult)) {
+        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Vertex shader module creation failed: %d", vertexModuleResult);
+        return false;
+    }
     VkShaderModuleCreateInfo fragmentInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     fragmentInfo.codeSize = sizeof(ashen::shaders::kFragment);
     fragmentInfo.pCode = ashen::shaders::kFragment;
     VkShaderModule fragmentShader = VK_NULL_HANDLE;
-    if (!ok(vkCreateShaderModule(r.device, &fragmentInfo, nullptr, &fragmentShader))) {
+    VkResult fragmentModuleResult = vkCreateShaderModule(r.device, &fragmentInfo, nullptr, &fragmentShader);
+    if (!ok(fragmentModuleResult)) {
+        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Fragment shader module creation failed: %d", fragmentModuleResult);
         vkDestroyShaderModule(r.device, vertexShader, nullptr);
         return false;
     }
@@ -175,8 +181,13 @@ bool createTriangleResources(Renderer& r) {
     pipelineInfo.layout = r.pipelineLayout;
     pipelineInfo.renderPass = r.renderPass;
     pipelineInfo.subpass = 0;
-    const bool pipelineOk = layoutOk &&
-        ok(vkCreateGraphicsPipelines(r.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &r.pipeline));
+    VkResult pipelineResult = layoutOk
+        ? vkCreateGraphicsPipelines(r.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &r.pipeline)
+        : VK_ERROR_INITIALIZATION_FAILED;
+    const bool pipelineOk = layoutOk && ok(pipelineResult);
+    if (!pipelineOk) {
+        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Graphics pipeline creation failed: %d", pipelineResult);
+    }
     vkDestroyShaderModule(r.device, vertexShader, nullptr);
     vkDestroyShaderModule(r.device, fragmentShader, nullptr);
     return pipelineOk;
@@ -261,7 +272,10 @@ bool createSwapchain(Renderer& r) {
         if (!ok(vkCreateFramebuffer(r.device, &fi, nullptr, &fb))) return false;
         r.framebuffers.push_back(fb);
     }
-    if (!createTriangleResources(r)) return false;
+    if (!createTriangleResources(r)) {
+        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Triangle resources or graphics pipeline creation failed");
+        return false;
+    }
 
     VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pi.queueFamilyIndex = r.queueFamily; pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
