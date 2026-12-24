@@ -100,6 +100,7 @@ void destroySwapchain(Renderer& r) {
 
 struct Vertex { float position[3]; float color[3]; };
 float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
+float g_cameraX=0.0f,g_cameraY=0.0f,g_cameraZ=0.0f;
 std::mutex g_cameraMutex;
 float g_viewportAspect = 1.0f;
 struct ObjectTransform {
@@ -134,8 +135,8 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
     // White cube faces with deliberately darker planes for clear 3D shading.
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
     const int order[6]={0,1,2,2,3,0};
-    float yaw, pitch, zoom;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
+    float yaw, pitch, zoom, cameraX, cameraY, cameraZ;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
     std::vector<SceneObject> objects;
     int selectedId;
     { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; }
@@ -150,6 +151,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         for(int k=0;k<4;++k) {
           float tx,ty,tz;
           transformObjectPoint(faces[face][k],object.transform,tx,ty,tz);
+          tx-=cameraX;ty-=cameraY;tz-=cameraZ;
           cx+=tx*0.25f; cyFace+=ty*0.25f; czFace+=tz*0.25f;
         }
         float rx=cx*cy-czFace*sy, rz=cx*sy+czFace*cy;
@@ -161,10 +163,11 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         const int face=faceEntry.second;
         float x,y,z;
         transformObjectPoint(faces[face][k],object.transform,x,y,z);
+        x-=cameraX;y-=cameraY;z-=cameraZ;
         float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
         float cz=4.2f/zoom-rz2; Vertex v{};
-        constexpr float nearPlane = 1.0f;
-        constexpr float farPlane = 10.0f;
+        constexpr float nearPlane = 0.12f;
+        constexpr float farPlane = 500.0f;
         const float depth = farPlane / (farPlane - nearPlane)
             - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
         v.position[0]=rx*1.55f/(cz*viewportAspect); v.position[1]=ry*1.55f/cz; v.position[2]=depth;
@@ -182,7 +185,7 @@ bool createTriangleResources(Renderer& r) {
     { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; }
     const auto vertices = cubeVertices(viewportAspect);
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bufferInfo.size = sizeof(Vertex) * (256u * 36u + 3u);
+    bufferInfo.size = sizeof(Vertex) * (256u * 36u);
     bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &r.vertexBuffer))) return false;
@@ -603,11 +606,19 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat ya
     g_zoom = std::clamp(static_cast<float>(zoom), 0.75f, 1.25f);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, jfloat x, jfloat y, jfloat z) {
+    std::lock_guard<std::mutex> lock(g_cameraMutex);
+    g_cameraX=std::clamp(static_cast<float>(x),-100.0f,100.0f);
+    g_cameraY=std::clamp(static_cast<float>(y),-100.0f,100.0f);
+    g_cameraZ=std::clamp(static_cast<float>(z),-100.0f,100.0f);
+}
+
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat ndcX, jfloat ndcY) {
-    float yaw,pitch,zoom;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
+    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     const float viewOriginZ=4.2f/zoom;
     float viewportAspect;
@@ -619,6 +630,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
     };
     float ox,oy,oz,dx,dy,dz;
     inverseCamera(0.0f,0.0f,viewOriginZ,ox,oy,oz);
+    ox+=cameraX;oy+=cameraY;oz+=cameraZ;
     inverseCamera(viewDirX,viewDirY,viewDirZ,dx,dy,dz);
     std::vector<SceneObject> objects;
     { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }

@@ -3,6 +3,8 @@ package com.ashen.ai
 import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.SurfaceHolder
@@ -32,6 +34,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var cameraYaw = 0.55f
     private var cameraPitch = -0.35f
     private var cameraZoom = 1.0f
+    @Volatile private var cameraX = 0f
+    @Volatile private var cameraY = 0f
+    @Volatile private var cameraZ = 0f
+    @Volatile private var joystickX = 0f
+    @Volatile private var joystickY = 0f
+    @Volatile private var cameraLift = 0f
+    private var cameraJoystick: CameraJoystick? = null
+    private var lastCameraMotionNanos = 0L
     private data class StudioObject(
         val id: Int, var name: String,
         var x: Float, var y: Float, var z: Float, var rotationX: Float, var rotationY: Float, var rotationZ: Float, var scale: Float
@@ -65,6 +75,48 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var touchDragged = false
     private var multiTouchGesture = false
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
+
+    private inner class CameraJoystick(context: android.content.Context) : View(context) {
+        private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x553f4854 }
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x99aab5c2.toInt(); style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat()
+        }
+        private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xccdce3eb.toInt() }
+        private var axisX = 0f
+        private var axisY = 0f
+        init { isClickable = true }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f; val cy = height / 2f
+            val radius = minOf(width, height) * 0.43f
+            canvas.drawCircle(cx, cy, radius, basePaint)
+            canvas.drawCircle(cx, cy, radius, ringPaint)
+            canvas.drawLine(cx-radius*0.65f, cy, cx+radius*0.65f, cy, ringPaint)
+            canvas.drawLine(cx, cy-radius*0.65f, cx, cy+radius*0.65f, ringPaint)
+            val knobRadius = radius * 0.34f
+            canvas.drawCircle(cx + axisX*radius*0.62f, cy - axisY*radius*0.62f, knobRadius, knobPaint)
+        }
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val cx=width/2f; val cy=height/2f
+            val radius=minOf(width,height)*0.43f
+            when(event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    var dx=(event.x-cx)/radius; var dy=-(event.y-cy)/radius
+                    val length=kotlin.math.sqrt(dx*dx+dy*dy)
+                    if(length>1f){dx/=length;dy/=length}
+                    axisX=dx;axisY=dy
+                    joystickX=dx;joystickY=dy
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate();return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    axisX=0f;axisY=0f;joystickX=0f;joystickY=0f
+                    invalidate();return true
+                }
+            }
+            return true
+        }
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int) =
@@ -190,6 +242,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             background=rounded(0xff3d454f.toInt(),10)
             setOnClickListener {
                 cameraControlMode=!cameraControlMode
+                cameraJoystick?.visibility=if(cameraControlMode) View.VISIBLE else View.GONE
                 text=if(cameraControlMode) "◉" else "◎"
                 contentDescription=if(cameraControlMode) "Режим камеры включён" else "Включить управление камерой"
                 background=rounded(if(cameraControlMode) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
@@ -212,7 +265,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         surfaceView = SurfaceView(this).apply {
             // Explicitly place the native Vulkan surface above the app window.
             // This isolates SurfaceView composition from the window's dark background.
-            setZOrderOnTop(true)
+            setZOrderOnTop(false)
             holder.setFormat(PixelFormat.OPAQUE)
             holder.addCallback(this@EngineStudioActivity)
             setOnTouchListener { _, event ->
@@ -317,6 +370,45 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         viewportFrame.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        cameraJoystick = CameraJoystick(this).apply {
+            visibility = View.GONE
+            contentDescription = "Джойстик полёта камеры: влево, вправо, вперёд и назад"
+            background = rounded(0x22101820, 50)
+        }
+        viewportFrame.addView(cameraJoystick, FrameLayout.LayoutParams(dp(104), dp(104), Gravity.BOTTOM or Gravity.START).apply {
+            marginStart = dp(12); bottomMargin = dp(12)
+        })
+        val liftControls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        fun liftButton(symbol: String, value: Float) = TextView(this).apply {
+            text=symbol; textSize=19f; gravity=Gravity.CENTER
+            setTextColor(0xfff0f0f0.toInt()); background=rounded(0x99505a66.toInt(),12)
+            setOnTouchListener { _, e ->
+                cameraLift = when(e.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> value
+                    else -> 0f
+                }
+                true
+            }
+        }
+        val liftUp=liftButton("＋",1f)
+        val liftDown=liftButton("－",-1f)
+        liftControls.addView(liftUp,LinearLayout.LayoutParams(dp(42),dp(42)).apply{bottomMargin=dp(6)})
+        liftControls.addView(liftDown,LinearLayout.LayoutParams(dp(42),dp(42)))
+        viewportFrame.addView(liftControls,FrameLayout.LayoutParams(dp(48),dp(100),Gravity.BOTTOM or Gravity.END).apply{
+            marginEnd=dp(12);bottomMargin=dp(14)
+        })
+        cameraModeButton.setOnClickListener {
+            cameraControlMode=!cameraControlMode
+            cameraJoystick?.visibility=if(cameraControlMode) View.VISIBLE else View.GONE
+            liftControls.visibility=if(cameraControlMode) View.VISIBLE else View.GONE
+            cameraModeButton.text=if(cameraControlMode) "◉" else "◎"
+            cameraModeButton.contentDescription=if(cameraControlMode) "Режим свободной камеры включён" else "Включить свободную камеру"
+            cameraModeButton.background=rounded(if(cameraControlMode) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
+        }
 
         viewportCard.addView(viewportFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = dp(6)
@@ -506,6 +598,21 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 var lastStatusUpdate = 0L
                 while (running && surfaceReady && surface.isValid) {
                     val frameStart = System.nanoTime()
+                    val motionNow = frameStart
+                    val previousMotion = lastCameraMotionNanos
+                    lastCameraMotionNanos = motionNow
+                    if (cameraControlMode && previousMotion != 0L) {
+                        val dt=((motionNow-previousMotion)/1_000_000_000f).coerceIn(0f,0.05f)
+                        val speed=2.8f
+                        val forward=joystickY*speed*dt
+                        val strafe=joystickX*speed*dt
+                        val cy=kotlin.math.cos(cameraYaw);val sy=kotlin.math.sin(cameraYaw)
+                        val cp=kotlin.math.cos(cameraPitch);val sp=kotlin.math.sin(cameraPitch)
+                        cameraX += strafe*cy + forward*sy*cp
+                        cameraY += cameraLift*speed*dt - forward*sp
+                        cameraZ += strafe*sy - forward*cy*cp
+                        try { NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ) } catch (_:Throwable) {}
+                    }
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (_: Throwable) { false }
                     val renderNanos = System.nanoTime() - frameStart
                     val nowMillis = System.currentTimeMillis()
@@ -679,6 +786,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
             cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
             cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.75f, 1.25f)
+            cameraX=root.optDouble("cameraX",0.0).toFloat().coerceIn(-100f,100f)
+            cameraY=root.optDouble("cameraY",0.0).toFloat().coerceIn(-100f,100f)
+            cameraZ=root.optDouble("cameraZ",0.0).toFloat().coerceIn(-100f,100f)
             val storedObjects = root.optJSONArray("objects") ?: JSONArray()
             if (root.has("objects")) {
                 sceneObjects.clear()
@@ -712,6 +822,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("cameraYaw", cameraYaw.toDouble())
                 .put("cameraPitch", cameraPitch.toDouble())
                 .put("cameraZoom", cameraZoom.toDouble())
+                .put("cameraX", cameraX.toDouble()).put("cameraY", cameraY.toDouble()).put("cameraZ", cameraZ.toDouble())
                 .put("selectedObjectId", activeObjectId ?: -1)
             val objects = JSONArray()
             sceneObjects.forEach { obj ->
@@ -739,6 +850,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 )
             }
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
+            NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
             NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
         } catch (_: Throwable) {
             // The native library may not be ready until the Activity is initialized.
@@ -750,6 +862,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .put("cameraYaw", cameraYaw.toDouble())
             .put("cameraPitch", cameraPitch.toDouble())
             .put("cameraZoom", cameraZoom.toDouble())
+            .put("cameraX",cameraX.toDouble()).put("cameraY",cameraY.toDouble()).put("cameraZ",cameraZ.toDouble())
             .put("selectedObjectId", activeObjectId ?: -1)
         val objects = JSONArray()
         sceneObjects.forEach { obj ->

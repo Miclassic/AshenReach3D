@@ -12,6 +12,7 @@ object NativeEngineBridge {
     external fun nativeCreateSurface(surface: Surface): Boolean
     external fun nativeRenderFrame(): Boolean
     external fun nativeSetCamera(yaw: Float, pitch: Float, zoom: Float)
+    external fun nativeSetCameraPosition(x: Float, y: Float, z: Float)
     external fun nativeSetActiveObject(objectId: Int)
     external fun nativeSetContactObject(objectId: Int)
     external fun nativePickObject(ndcX: Float, ndcY: Float): Int
