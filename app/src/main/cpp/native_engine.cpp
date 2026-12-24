@@ -127,7 +127,13 @@ std::vector<Vertex> cubeVertices() {
       float x=faces[face][k][0], y=faces[face][k][1], z=faces[face][k][2];
       float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
       float cz=4.2f-rz2*zoom; Vertex v{};
-      v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=(cz-2.0f)/4.5f;
+      // Use perspective-correct Vulkan depth (0..1), not linear view-space Z.
+      // Linear Z interpolation can mis-order overlapping front/back faces at steep angles.
+      constexpr float nearPlane = 1.0f;
+      constexpr float farPlane = 10.0f;
+      const float depth = farPlane / (farPlane - nearPlane)
+          - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
+      v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=depth;
       for(int c=0;c<3;++c)v.color[c]=colors[face][c];
       out.push_back(v);
     }
