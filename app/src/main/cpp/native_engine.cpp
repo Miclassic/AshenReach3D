@@ -132,60 +132,74 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
       {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}}, {{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
       {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}}, {{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}
     };
-    // White cube faces with deliberately darker planes for clear 3D shading.
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
-    const int order[6]={0,1,2,2,3,0};
-    float yaw, pitch, zoom, cameraX, cameraY, cameraZ;
+    struct CameraVertex { float x,y,depth; };
+    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
     std::vector<SceneObject> objects;
     int selectedId;
     { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; }
     std::vector<Vertex> out;
-    out.reserve(objects.size()*36);
-    const float cy=std::cos(yaw), sy=std::sin(yaw), cp=std::cos(pitch), sp=std::sin(pitch);
-    for (size_t objectIndex=0; objectIndex<objects.size(); ++objectIndex) {
-      const auto& object=objects[objectIndex];
-      std::vector<std::pair<float,int>> faceOrder;
-      for(int face=0;face<6;++face) {
-        float cx=0, cyFace=0, czFace=0;
+    out.reserve(objects.size()*72);
+    const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
+    constexpr float nearPlane=0.12f,farPlane=500.0f;
+    auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool keepGreater) {
+        std::vector<CameraVertex> result;
+        if(input.empty()) return result;
+        CameraVertex previous=input.back();
+        bool previousInside=keepGreater ? previous.depth>=plane : previous.depth<=plane;
+        for(const auto& current:input) {
+            const bool currentInside=keepGreater ? current.depth>=plane : current.depth<=plane;
+            if(currentInside!=previousInside) {
+                const float denominator=current.depth-previous.depth;
+                if(std::fabs(denominator)>1.0e-7f) {
+                    const float t=(plane-previous.depth)/denominator;
+                    result.push_back({previous.x+(current.x-previous.x)*t,
+                                      previous.y+(current.y-previous.y)*t,plane});
+                }
+            }
+            if(currentInside) result.push_back(current);
+            previous=current;previousInside=currentInside;
+        }
+        return result;
+    };
+    for(const auto& object:objects) for(int face=0;face<6;++face) {
+        std::vector<CameraVertex> polygon;
+        polygon.reserve(6);
         for(int k=0;k<4;++k) {
-          float tx,ty,tz;
-          transformObjectPoint(faces[face][k],object.transform,tx,ty,tz);
-          tx-=cameraX;ty-=cameraY;tz-=cameraZ;
-          cx+=tx*0.25f; cyFace+=ty*0.25f; czFace+=tz*0.25f;
+            float x,y,z;
+            transformObjectPoint(faces[face][k],object.transform,x,y,z);
+            x-=cameraX;y-=cameraY;z-=cameraZ;
+            const float rx=x*cy-z*sy,rz=x*sy+z*cy;
+            const float ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
+            polygon.push_back({rx,ry,4.2f/zoom-rz2});
         }
-        float rx=cx*cy-czFace*sy, rz=cx*sy+czFace*cy;
-        float ry=cyFace*cp-rz*sp, rz2=cyFace*sp+rz*cp;
-        faceOrder.emplace_back(4.2f/zoom-rz2,face);
-      }
-      std::sort(faceOrder.begin(),faceOrder.end(),[](const auto& a,const auto& b){return a.first>b.first;});
-      for(const auto& faceEntry:faceOrder) for(int k:order) {
-        const int face=faceEntry.second;
-        float x,y,z;
-        transformObjectPoint(faces[face][k],object.transform,x,y,z);
-        x-=cameraX;y-=cameraY;z-=cameraZ;
-        float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
-        float cz=4.2f/zoom-rz2; Vertex v{};
-        constexpr float nearPlane = 0.12f;
-        constexpr float farPlane = 500.0f;
-        const float depth = farPlane / (farPlane - nearPlane)
-            - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
-        v.position[0]=rx*1.55f/(cz*viewportAspect); v.position[1]=ry*1.55f/cz; v.position[2]=depth;
-        for(int channel=0;channel<3;++channel) {
-            const float selectedBoost = object.id==selectedId ? 1.0f : 0.90f;
-            v.color[channel]=faceColors[face][channel]*selectedBoost;
+        polygon=clipPlane(polygon,nearPlane,true);
+        polygon=clipPlane(polygon,farPlane,false);
+        if(polygon.size()<3) continue;
+        const float selectedBoost=object.id==selectedId ? 1.0f : 0.90f;
+        for(size_t tri=1;tri+1<polygon.size();++tri) {
+            const CameraVertex triangle[3]={polygon[0],polygon[tri],polygon[tri+1]};
+            for(const auto& point:triangle) {
+                Vertex v{};
+                v.position[0]=point.x*1.55f/(point.depth*viewportAspect);
+                v.position[1]=point.y*1.55f/point.depth;
+                v.position[2]=farPlane/(farPlane-nearPlane)
+                    -(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
+                for(int channel=0;channel<3;++channel)
+                    v.color[channel]=faceColors[face][channel]*selectedBoost;
+                out.push_back(v);
+            }
         }
-        out.push_back(v);
-      }
     }
-        return out;
+    return out;
 }
 bool createTriangleResources(Renderer& r) {
     const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
     { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; }
     const auto vertices = cubeVertices(viewportAspect);
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bufferInfo.size = sizeof(Vertex) * (256u * 36u);
+    bufferInfo.size = sizeof(Vertex) * (256u * 72u);
     bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &r.vertexBuffer))) return false;
@@ -561,7 +575,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
     const auto updatedVertices = cubeVertices(viewportAspect);
     void* mappedVertices = nullptr;
-    if (updatedVertices.size() > 256u * 36u + 3u) return JNI_FALSE;
+    if (updatedVertices.size() > 256u * 72u) return JNI_FALSE;
     if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
     std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
     vkUnmapMemory(renderer.device, renderer.vertexMemory);
