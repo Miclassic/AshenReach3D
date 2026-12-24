@@ -133,13 +133,12 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
     };
     // White cube faces with deliberately darker planes for clear 3D shading.
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
-    const float objectTints[3][3]={{1.0f,1.0f,1.0f},{1.0f,1.0f,1.0f},{1.0f,1.0f,1.0f}};
     const int order[6]={0,1,2,2,3,0};
     float yaw, pitch, zoom;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
     std::vector<SceneObject> objects;
-    int selectedId, contactId;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; contactId=g_contactObjectId; }
+    int selectedId;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; }
     std::vector<Vertex> out;
     out.reserve(objects.size()*36);
     const float cy=std::cos(yaw), sy=std::sin(yaw), cp=std::cos(pitch), sp=std::sin(pitch);
