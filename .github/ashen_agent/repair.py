@@ -112,14 +112,13 @@ def ask(messages):
     except urllib.error.URLError as e:
         raise RuntimeError(f"Could not reach Groq API: {e.reason}") from e
     content=data["choices"][0]["message"]["content"].strip()
-    # Accept a plain JSON object or a fenced JSON object, but nothing else.
-    if content.startswith("```"):
-        content=re.sub(r"^```(?:json)?\\s*|\\s*```$", "", content, flags=re.I)
-    first, last = content.find("{"), content.rfind("}")
-    if first < 0 or last <= first:
+    # Decode the first complete JSON object and tolerate trailing model chatter.
+    # raw_decode correctly handles braces inside quoted strings in the unified diff.
+    first = content.find("{")
+    if first < 0:
         raise RuntimeError("Groq returned no JSON object: "+content[:1200])
     try:
-        result=json.loads(content[first:last+1])
+        result, end = json.JSONDecoder().raw_decode(content[first:])
     except ValueError as e:
         raise RuntimeError("Groq returned invalid JSON: "+str(e)+"; output="+content[:1200]) from e
     if not isinstance(result, dict):
