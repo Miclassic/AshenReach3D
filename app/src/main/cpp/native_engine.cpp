@@ -86,16 +86,33 @@ void destroySwapchain(Renderer& r) {
 }
 
 
-struct Vertex { float position[3]; };
+struct Vertex { float position[3]; float color[3]; };
+float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
+std::vector<Vertex> cubeVertices() {
+    const float faces[6][4][3] = {
+      {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}}, {{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
+      {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}}, {{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
+      {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}}, {{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}
+    };
+    const float colors[6][3]={{.25f,.72f,1},{.12f,.42f,.78f},{.3f,.85f,.95f},{.12f,.55f,.88f},{.48f,.82f,1},{.08f,.32f,.65f}};
+    const int order[6]={0,1,2,2,3,0};
+    std::vector<Vertex> out; out.reserve(36);
+    const float cy=std::cos(g_yaw), sy=std::sin(g_yaw), cp=std::cos(g_pitch), sp=std::sin(g_pitch);
+    for(int face=0;face<6;++face) for(int k:order) {
+      float x=faces[face][k][0], y=faces[face][k][1], z=faces[face][k][2];
+      float rx=x*cy-z*sy, rz=x*sy+z*cy, ry=y*cp-rz*sp, rz2=y*sp+rz*cp;
+      float cz=4.2f-rz2*g_zoom; Vertex v{};
+      v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=(cz-2.0f)/4.5f;
+      for(int c=0;c<3;++c)v.color[c]=colors[face][c];
+      out.push_back(v);
+    }
+    return out;
+}
 
 bool createTriangleResources(Renderer& r) {
-    const Vertex vertices[] = {
-        {{-0.68f, -0.58f, 0.0f}},
-        {{ 0.68f, -0.58f, 0.0f}},
-        {{ 0.00f,  0.68f, 0.0f}}
-    };
+    const auto vertices = cubeVertices();
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bufferInfo.size = sizeof(vertices);
+    bufferInfo.size = sizeof(Vertex) * vertices.size();
     bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &r.vertexBuffer))) return false;
@@ -119,8 +136,8 @@ bool createTriangleResources(Renderer& r) {
     if (!ok(vkAllocateMemory(r.device, &allocation, nullptr, &r.vertexMemory))) return false;
     if (!ok(vkBindBufferMemory(r.device, r.vertexBuffer, r.vertexMemory, 0))) return false;
     void* mapped = nullptr;
-    if (!ok(vkMapMemory(r.device, r.vertexMemory, 0, sizeof(vertices), 0, &mapped))) return false;
-    std::copy(std::begin(vertices), std::end(vertices), static_cast<Vertex*>(mapped));
+    if (!ok(vkMapMemory(r.device, r.vertexMemory, 0, sizeof(Vertex) * vertices.size(), 0, &mapped))) return false;
+    std::copy(vertices.begin(), vertices.end(), static_cast<Vertex*>(mapped));
     vkUnmapMemory(r.device, r.vertexMemory);
 
     VkShaderModuleCreateInfo vertexInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -154,7 +171,7 @@ bool createTriangleResources(Renderer& r) {
     stages[1].pName = "main";
 
     VkVertexInputBindingDescription binding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription attribute{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0};
+    VkVertexInputAttributeDescription attributes[2] = {{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32G32B32_SFLOAT,static_cast<uint32_t>(offsetof(Vertex,color))}};
     VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
@@ -426,6 +443,11 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
     if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
     // High-contrast diagnostic clear, independent of the triangle shaders.
+    const auto updatedVertices = cubeVertices();
+    void* mappedVertices = nullptr;
+    if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
+    std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
+    vkUnmapMemory(renderer.device, renderer.vertexMemory);
     VkClearValue clear{}; clear.color = {{0.08f, 0.30f, 0.62f, 1.0f}};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
@@ -434,7 +456,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
     const VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdDraw(cmd, 36, 1, 0, 0);
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
