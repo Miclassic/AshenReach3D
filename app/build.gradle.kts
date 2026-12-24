@@ -7,6 +7,13 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 }
 
+val hasStableSigning = listOf(
+    System.getenv("ASHEN_KEYSTORE_PATH"),
+    System.getenv("ASHEN_KEYSTORE_PASSWORD"),
+    System.getenv("ASHEN_KEY_ALIAS"),
+    System.getenv("ASHEN_KEY_PASSWORD")
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.ashen.ai"
     compileSdk = 35
@@ -35,17 +42,23 @@ android {
     }
 
     signingConfigs {
-        create("stable") {
-            storeFile = file(System.getenv("ASHEN_KEYSTORE_PATH") ?: "missing-keystore.jks")
-            storePassword = System.getenv("ASHEN_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("ASHEN_KEY_ALIAS")
-            keyPassword = System.getenv("ASHEN_KEY_PASSWORD")
+        if (hasStableSigning) {
+            create("stable") {
+                storeFile = file(System.getenv("ASHEN_KEYSTORE_PATH")!!)
+                storePassword = System.getenv("ASHEN_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ASHEN_KEY_ALIAS")
+                keyPassword = System.getenv("ASHEN_KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("stable")
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
+            // Without signing secrets (for example, on forked PRs), use
+            // Android Gradle Plugin's default debug signing configuration.
         }
     }
 
