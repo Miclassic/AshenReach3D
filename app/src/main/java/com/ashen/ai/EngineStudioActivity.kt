@@ -597,7 +597,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
             cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.65f, 1.8f)
             val storedObjects = root.optJSONArray("objects") ?: JSONArray()
-            if (storedObjects.length() > 0) {
+            if (root.has("objects")) {
                 sceneObjects.clear()
                 for (index in 0 until storedObjects.length()) {
                     val item = storedObjects.optJSONObject(index) ?: continue
