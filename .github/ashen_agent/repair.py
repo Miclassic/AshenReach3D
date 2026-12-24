@@ -126,7 +126,7 @@ def ask(messages):
         raise RuntimeError("Groq returned apply_patch format instead of unified diff")
     if not re.search(r"^\+\+\+ b/.+", patch, flags=re.MULTILINE):
         raise RuntimeError("Groq returned an incomplete unified diff (missing +++ b/ header): "+patch[:1200])
-    hunks = re.findall(r"^@@ -([0-9]+)(?:,([0-9]+))? \\+([0-9]+)(?:,([0-9]+))? @@", patch, flags=re.MULTILINE)
+    hunks = re.findall(r"^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@", patch, flags=re.MULTILINE)
     if not hunks:
         raise RuntimeError("Groq unified diff has no valid numeric hunk header (expected @@ -old,count +new,count @@): "+patch[:1200])
     if len(re.findall(r"^@@", patch, flags=re.MULTILINE)) != len(hunks):
@@ -144,7 +144,7 @@ def main():
         [{"path": p, "chars": len(v)} for p, v in files.items()]))
     system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer.
 Return only a valid Git unified diff. Do not return JSON, Markdown fences, prose, or apply_patch wrappers. For every file, emit "diff --git a/PATH b/PATH", then "--- a/PATH" and "+++ b/PATH". EVERY hunk header MUST have numeric ranges in exact Git format, such as "@@ -612,7 +612,9 @@"; a bare "@@" or "@@ ..." is invalid. Calculate old line numbers from the supplied numbered excerpts and calculate old/new line counts exactly from the hunk body. Hunk body lines must begin with one space (context), "+" (addition), or "-" (deletion). Do not escape Kotlin quotes with backslashes unless the source itself contains a backslash. Include enough unchanged context for git apply to locate the change. Never truncate the diff. If insufficient context to produce exact ranges, return an empty response.
-Use only provided excerpts. They include original line numbers, not complete files. Return a minimal standard unified diff in the patch field; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
+Use only provided excerpts. They include original line numbers, not complete files. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
 You may edit only app/src/main/java/, app/src/main/cpp/, app/src/main/shaders/, and root app/build.gradle.kts, build.gradle.kts, settings.gradle.kts, gradle.properties.
 Never edit workflows, secrets, signing, permissions, dependencies unless essential and explained. No downloads, obfuscated code, telemetry, credential access, destructive commands, or network exfiltration.
 Do not include secrets. Max 8 changed files. If insufficient context, return an empty patch and explain.
