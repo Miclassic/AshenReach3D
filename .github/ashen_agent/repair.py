@@ -155,7 +155,7 @@ def ask(messages):
                 old_n += 1
             elif x.startswith("+"):
                 new_n += 1
-            elif not x.startswith("\\\"):
+            elif not x.startswith(chr(92)):
                 raise RuntimeError("Malformed diff hunk body: " + x[:160])
             body.append(x)
             i += 1
