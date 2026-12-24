@@ -48,6 +48,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var tapDownX = 0f
     private var tapDownY = 0f
     private var touchDragged = false
+    private var multiTouchGesture = false
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -165,10 +166,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         tapDownX = lastTouchX
                         tapDownY = lastTouchY
                         touchDragged = false
+                        multiTouchGesture = false
                         lastPinchDistance = 0f
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
+                        multiTouchGesture = true
                         if (event.pointerCount >= 2) {
                             val dx = event.getX(0) - event.getX(1)
                             val dy = event.getY(0) - event.getY(1)
@@ -221,7 +224,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!touchDragged && lastPinchDistance == 0f) {
+                        if (!touchDragged && !multiTouchGesture) {
                             val ndcX = event.getX() / surfaceView.width.coerceAtLeast(1) * 2f - 1f
                             val ndcY = event.getY() / surfaceView.height.coerceAtLeast(1) * 2f - 1f
                             val pickedId = try { NativeEngineBridge.nativePickObject(ndcX, ndcY) }
@@ -231,12 +234,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         activePointerId = MotionEvent.INVALID_POINTER_ID
                         lastPinchDistance = 0f
                         touchDragged = false
+                        multiTouchGesture = false
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         activePointerId = MotionEvent.INVALID_POINTER_ID
                         lastPinchDistance = 0f
                         touchDragged = false
+                        multiTouchGesture = false
                         true
                     }
                     else -> true
@@ -437,7 +442,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             )
         }
         if (transformSliders.size == 4) {
-            transformSliders[0].progress = ((selected.x + 1.0f) * 100f).toInt().coerceIn(0, 200)
+            transformSliders[0].progress = ((selected.x + 1.5f) * 100f).toInt().coerceIn(0, 300)
             transformSliders[1].progress = ((selected.y + 1.0f) * 100f).toInt().coerceIn(0, 200)
             transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
             transformSliders[3].progress = (selected.scale * 100f).toInt().coerceIn(25, 175)
