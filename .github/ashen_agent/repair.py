@@ -114,7 +114,7 @@ def ask(messages):
     content=data["choices"][0]["message"]["content"].strip()
     # The model returns a raw unified diff, avoiding fragile JSON escaping of
     # multiline patches and allowing us to reject truncated/non-diff output.
-    content = re.sub(r"^\`\`\`(?:diff|patch)?\\s*|\\s*\`\`\`$", "", content,
+    content = re.sub(r"^```(?:diff|patch)?\s*|\s*```$", "", content,
                      flags=re.IGNORECASE).strip()
     start = content.find("diff --git ")
     if start < 0:
@@ -124,7 +124,7 @@ def ask(messages):
     patch = content[start:].strip()
     if "*** Begin Patch" in patch or "*** Update File:" in patch:
         raise RuntimeError("Groq returned apply_patch format instead of unified diff")
-    if not re.search(r"^\\+\\+\\+ b/.+", patch, flags=re.MULTILINE):
+    if not re.search(r"^\+\+\+ b/.+", patch, flags=re.MULTILINE):
         raise RuntimeError("Groq returned an incomplete unified diff (missing +++ b/ header): "+patch[:1200])
     if not re.search(r"^@@ ", patch, flags=re.MULTILINE):
         raise RuntimeError("Groq unified diff has no hunk header: "+patch[:1200])
