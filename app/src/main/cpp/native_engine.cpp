@@ -39,7 +39,7 @@ struct Renderer {
     VkCommandPool commandPool = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> commands;
     VkSemaphore acquired = VK_NULL_HANDLE;
-    VkSemaphore rendered = VK_NULL_HANDLE;
+    std::vector<VkSemaphore> rendered;
     VkFence fence = VK_NULL_HANDLE;
 };
 
@@ -50,7 +50,10 @@ std::string g_status = "Ожидание Vulkan";
 void setStatus(const std::string& value) {
     std::lock_guard<std::mutex> lock(g_statusMutex);
     g_status = value;
-    __android_log_print(ANDROID_LOG_INFO, "AshenVulkan", "%s", value.c_str());
+    if (g_status != value) {
+        g_status = value;
+        __android_log_print(ANDROID_LOG_INFO, "AshenVulkan", "%s", value.c_str());
+    }
 }
 
 void destroySwapchain(Renderer& r) {
@@ -76,9 +79,10 @@ void destroySwapchain(Renderer& r) {
     if (r.swapchain) vkDestroySwapchainKHR(r.device, r.swapchain, nullptr);
     r.swapchain = VK_NULL_HANDLE;
     if (r.acquired) vkDestroySemaphore(r.device, r.acquired, nullptr);
-    if (r.rendered) vkDestroySemaphore(r.device, r.rendered, nullptr);
+    for (auto semaphore : r.rendered) if (semaphore) vkDestroySemaphore(r.device, semaphore, nullptr);
+    r.rendered.clear();
     if (r.fence) vkDestroyFence(r.device, r.fence, nullptr);
-    r.acquired = r.rendered = VK_NULL_HANDLE;
+    r.acquired = VK_NULL_HANDLE;
     r.fence = VK_NULL_HANDLE;
 }
 
@@ -297,8 +301,13 @@ bool createSwapchain(Renderer& r) {
     ai.commandPool = r.commandPool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = count;
     if (!ok(vkAllocateCommandBuffers(r.device, &ai, r.commands.data()))) return false;
     VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    if (!ok(vkCreateSemaphore(r.device, &si, nullptr, &r.acquired)) ||
-        !ok(vkCreateSemaphore(r.device, &si, nullptr, &r.rendered))) return false;
+    if (!ok(vkCreateSemaphore(r.device, &si, nullptr, &r.acquired))) return false;
+    // Keep a presentation semaphore per swapchain image to avoid reusing one
+    // while the presentation engine may still be waiting on it.
+    r.rendered.resize(count, VK_NULL_HANDLE);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!ok(vkCreateSemaphore(r.device, &si, nullptr, &r.rendered[i]))) return false;
+    }
     VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     if (!ok(vkCreateFence(r.device, &fence, nullptr, &r.fence))) return false;
     setStatus("Vulkan готов: swapchain, pipeline, command buffers и синхронизация созданы");
@@ -433,10 +442,11 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.waitSemaphoreCount = 1; submit.pWaitSemaphores = &renderer.acquired;
     submit.pWaitDstStageMask = &stage; submit.commandBufferCount = 1; submit.pCommandBuffers = &cmd;
-    submit.signalSemaphoreCount = 1; submit.pSignalSemaphores = &renderer.rendered;
+    const VkSemaphore renderFinished = renderer.rendered[index];
+    submit.signalSemaphoreCount = 1; submit.pSignalSemaphores = &renderFinished;
     if (!ok(vkQueueSubmit(renderer.queue, 1, &submit, renderer.fence))) return VK_FALSE;
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-    present.waitSemaphoreCount = 1; present.pWaitSemaphores = &renderer.rendered;
+    present.waitSemaphoreCount = 1; present.pWaitSemaphores = &renderFinished;
     present.swapchainCount = 1; present.pSwapchains = &renderer.swapchain; present.pImageIndices = &index;
     const VkResult result = vkQueuePresentKHR(renderer.queue, &present);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || acquire == VK_SUBOPTIMAL_KHR) {
@@ -444,7 +454,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         return JNI_FALSE;
     }
     if (result != VK_SUCCESS) { setStatus("ОШИБКА кадра: vkQueuePresentKHR " + std::to_string(result)); return JNI_FALSE; }
-    setStatus("КАДР УСПЕШНО ПЕРЕДАН В ANDROID PRESENT QUEUE");
+    setStatus("vkQueuePresentKHR: VK_SUCCESS · кадр поставлен в очередь отображения");
     return JNI_TRUE;
 }
 
