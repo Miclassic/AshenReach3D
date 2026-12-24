@@ -49,7 +49,6 @@ std::mutex g_statusMutex;
 std::string g_status = "Ожидание Vulkan";
 void setStatus(const std::string& value) {
     std::lock_guard<std::mutex> lock(g_statusMutex);
-    g_status = value;
     if (g_status != value) {
         g_status = value;
         __android_log_print(ANDROID_LOG_INFO, "AshenVulkan", "%s", value.c_str());
