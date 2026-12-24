@@ -131,8 +131,9 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
       {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}}, {{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
       {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}}, {{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}
     };
-    const float faceColors[6][3]={{.38f,.82f,1.0f},{.24f,.62f,1.0f},{.48f,.92f,1.0f},{.22f,.72f,1.0f},{.62f,.90f,1.0f},{.16f,.48f,.88f}};
-    const float objectTints[3][3]={{0.78f,0.94f,1.0f},{1.0f,1.0f,1.0f},{0.82f,0.88f,1.0f}};
+    // White cube faces with deliberately darker planes for clear 3D shading.
+    const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
+    const float objectTints[3][3]={{1.0f,1.0f,1.0f},{1.0f,1.0f,1.0f},{1.0f,1.0f,1.0f}};
     const int order[6]={0,1,2,2,3,0};
     float yaw, pitch, zoom;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
@@ -140,7 +141,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
     int selectedId, contactId;
     { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; contactId=g_contactObjectId; }
     std::vector<Vertex> out;
-    out.reserve(objects.size()*36+3);
+    out.reserve(objects.size()*36);
     const float cy=std::cos(yaw), sy=std::sin(yaw), cp=std::cos(pitch), sp=std::sin(pitch);
     for (size_t objectIndex=0; objectIndex<objects.size(); ++objectIndex) {
       const auto& object=objects[objectIndex];
@@ -168,18 +169,14 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         const float depth = farPlane / (farPlane - nearPlane)
             - (farPlane * nearPlane) / ((farPlane - nearPlane) * cz);
         v.position[0]=rx*1.55f/(cz*viewportAspect); v.position[1]=ry*1.55f/cz; v.position[2]=depth;
-        const size_t tintIndex=objectIndex % 3;
-        if(object.id==selectedId){const float tint[3]={1.35f,1.05f,0.28f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
-        else if(object.id==contactId){const float tint[3]={0.42f,1.45f,0.48f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
-        else for(int channel=0;channel<3;++channel)v.color[channel]=faceColors[face][channel]*objectTints[tintIndex][channel]*0.62f;
+        for(int channel=0;channel<3;++channel) {
+            const float selectedBoost = object.id==selectedId ? 1.0f : 0.90f;
+            v.color[channel]=faceColors[face][channel]*selectedBoost;
+        }
         out.push_back(v);
       }
     }
-    // Keep the original cyan triangle as a visible Vulkan smoke-test marker.
-    out.push_back({{0.70f,0.62f,0.05f},{0.35f,0.92f,1.0f}});
-    out.push_back({{0.96f,0.62f,0.05f},{0.35f,0.92f,1.0f}});
-    out.push_back({{0.83f,0.92f,0.05f},{0.35f,0.92f,1.0f}});
-    return out;
+        return out;
 }
 bool createTriangleResources(Renderer& r) {
     const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
@@ -566,7 +563,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
     std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
     vkUnmapMemory(renderer.device, renderer.vertexMemory);
-    VkClearValue clears[2]{}; clears[0].color = {{0.08f, 0.30f, 0.62f, 1.0f}};
+    VkClearValue clears[2]{}; clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
@@ -575,9 +572,8 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
     const VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
-    const uint32_t cubeVertexCount = static_cast<uint32_t>(updatedVertices.size() - 3);
+    const uint32_t cubeVertexCount = static_cast<uint32_t>(updatedVertices.size());
     vkCmdDraw(cmd, cubeVertexCount, 1, 0, 0);
-    vkCmdDraw(cmd, 3, 1, cubeVertexCount, 0);
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;

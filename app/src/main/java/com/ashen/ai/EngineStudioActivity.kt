@@ -276,14 +276,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                         cameraPitch=(cameraPitch+dy*0.008f).coerceIn(-1.35f,1.35f)
                                         try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
                                     }else if(touchStartedOnObject&&activeObjectId!=null){
-                                        // Drag across the camera-facing ground plane.
+                                        // Move in the camera-facing screen plane: horizontal and vertical
+                                        // finger motion both affect world position, including world Y.
                                         val worldPerPixel=3.2f/surfaceView.height.coerceAtLeast(1)
-                                        val right=dx*worldPerPixel
-                                        val forward=dy*worldPerPixel
+                                        val screenRight=dx*worldPerPixel
+                                        val screenUp=-dy*worldPerPixel
                                         val cy=kotlin.math.cos(cameraYaw);val sy=kotlin.math.sin(cameraYaw)
+                                        val cp=kotlin.math.cos(cameraPitch);val sp=kotlin.math.sin(cameraPitch)
                                         val obj=selectedSceneObject()
-                                        obj.x+=(right*cy+forward*sy)
-                                        obj.z+=(-right*sy+forward*cy)
+                                        obj.x += screenRight*cy + screenUp*sp*sy
+                                        obj.y += screenUp*cp
+                                        obj.z += -screenRight*sy + screenUp*sp*cy
                                         pushObjectTransform()
                                     }
                                 }
@@ -325,14 +328,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             background = rounded(0xff303030.toInt(), 18)
             setPadding(dp(13), dp(12), dp(13), dp(12))
         }
-        toolsPanel.addView(label("ASHEN ENGINE", 10f, 0xffaaaaaa.toInt()).apply {
-            letterSpacing = 0.12f
-            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+        toolsPanel.addView(label("Перетаскивай объект по экрану · двумя пальцами — вращение и масштаб", 10f, 0xffaaaaaa.toInt()).apply {
+            setPadding(0, 0, 0, dp(3))
         })
-        toolsPanel.addView(label("Сцена готова к редактированию", 14f, 0xfff0f0f0.toInt()).apply {
-            setPadding(0, dp(5), 0, dp(2))
-        })
-        toolsPanel.addView(label("Касание — выбрать · 1 палец — двигать объект · 2 пальца — вращать/масштабировать · кнопка камеры — orbit · × — снять выделение.", 11f, 0xffaaaaaa.toInt()))
         toolsPanel.addView(label("ОБЪЕКТ · ТРАНСФОРМАЦИЯ", 10f, 0xff80cbc4.toInt()).apply {
             letterSpacing = 0.08f
             setPadding(0, dp(9), 0, dp(2))
@@ -364,7 +362,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { addCube() }
         }
-        toolsPanel.addView(addCubeButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+        toolsPanel.addView(addCubeButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
         val deleteObjectButton = label("− Удалить выбранный", 12f, 0xffffb4a9.toInt()).apply {
             gravity = Gravity.CENTER
@@ -372,7 +370,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { confirmDeleteSelectedObject() }
         }
-        toolsPanel.addView(deleteObjectButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+        toolsPanel.addView(deleteObjectButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
         val renameObjectButton = label("✎ Переименовать выбранный", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
@@ -380,7 +378,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { renameSelectedObject() }
         }
-        toolsPanel.addView(renameObjectButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+        toolsPanel.addView(renameObjectButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
         fun addTransformSlider(
             title: String, maxValue: Int, initialValue: Int,
@@ -465,7 +463,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         root.addView(toolsBar, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
         root.addView(toolsDrawer, LinearLayout.LayoutParams(-1,
-            minOf(dp(300), (resources.displayMetrics.heightPixels * 0.36f).toInt())
+            minOf(dp(190), (resources.displayMetrics.heightPixels * 0.25f).toInt())
         ).apply { topMargin = dp(6) })
         updateHistoryControls()
 
