@@ -114,6 +114,7 @@ std::vector<SceneObject> g_sceneObjects = {
     {103, {1.20f,0.0f,0.0f,0.0f,5.78f,0.0f,0.48f}}
 };
 int g_selectedObjectId = 102;
+int g_contactObjectId = -1;
 
 void transformObjectPoint(const float point[3], const ObjectTransform& transform,
                           float& x, float& y, float& z) {
@@ -135,8 +136,8 @@ std::vector<Vertex> cubeVertices() {
     float yaw, pitch, zoom;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; }
     std::vector<SceneObject> objects;
-    int selectedId;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; }
+    int selectedId, contactId;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; contactId=g_contactObjectId; }
     std::vector<Vertex> out;
     out.reserve(objects.size()*36+3);
     const float cy=std::cos(yaw), sy=std::sin(yaw), cp=std::cos(pitch), sp=std::sin(pitch);
@@ -168,6 +169,7 @@ std::vector<Vertex> cubeVertices() {
         v.position[0]=rx*1.55f/cz; v.position[1]=ry*1.55f/cz; v.position[2]=depth;
         const size_t tintIndex=std::min(objectIndex,static_cast<size_t>(2));
         if(object.id==selectedId){const float tint[3]={1.35f,1.05f,0.28f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
+        else if(object.id==contactId){const float tint[3]={0.42f,1.45f,0.48f};for(int channel=0;channel<3;++channel)v.color[channel]=std::min(1.0f,faceColors[face][channel]*tint[channel]);}
         else for(int channel=0;channel<3;++channel)v.color[channel]=faceColors[face][channel]*objectTints[tintIndex][channel]*0.62f;
         out.push_back(v);
       }
@@ -647,7 +649,14 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jin
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
         [objectId](const SceneObject& object) { return object.id == objectId; });
-    if (found != g_sceneObjects.end()) g_selectedObjectId = objectId;
+    if (objectId == -1 || found != g_sceneObjects.end()) g_selectedObjectId = objectId;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetContactObject(JNIEnv*, jobject, jint objectId) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
+    g_contactObjectId=(found!=g_sceneObjects.end())?objectId:-1;
 }
 
 extern "C" JNIEXPORT void JNICALL
