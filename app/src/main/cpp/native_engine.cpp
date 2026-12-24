@@ -6,6 +6,7 @@
 #define VK_USE_PLATFORM_ANDROID_KHR 1
 #endif
 #include <vulkan/vulkan.h>
+#include "shaders_spv.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -26,6 +27,10 @@ struct Renderer {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{};
     VkRenderPass renderPass = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkBuffer vertexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
     std::vector<VkImageView> views;
     std::vector<VkFramebuffer> framebuffers;
     VkCommandPool commandPool = VK_NULL_HANDLE;
@@ -45,6 +50,14 @@ void destroySwapchain(Renderer& r) {
     r.framebuffers.clear();
     for (auto view : r.views) vkDestroyImageView(r.device, view, nullptr);
     r.views.clear();
+    if (r.pipeline) vkDestroyPipeline(r.device, r.pipeline, nullptr);
+    r.pipeline = VK_NULL_HANDLE;
+    if (r.pipelineLayout) vkDestroyPipelineLayout(r.device, r.pipelineLayout, nullptr);
+    r.pipelineLayout = VK_NULL_HANDLE;
+    if (r.vertexBuffer) vkDestroyBuffer(r.device, r.vertexBuffer, nullptr);
+    r.vertexBuffer = VK_NULL_HANDLE;
+    if (r.vertexMemory) vkFreeMemory(r.device, r.vertexMemory, nullptr);
+    r.vertexMemory = VK_NULL_HANDLE;
     if (r.renderPass) vkDestroyRenderPass(r.device, r.renderPass, nullptr);
     r.renderPass = VK_NULL_HANDLE;
     if (r.commandPool) vkDestroyCommandPool(r.device, r.commandPool, nullptr);
@@ -57,6 +70,114 @@ void destroySwapchain(Renderer& r) {
     if (r.fence) vkDestroyFence(r.device, r.fence, nullptr);
     r.acquired = r.rendered = VK_NULL_HANDLE;
     r.fence = VK_NULL_HANDLE;
+}
+
+
+struct Vertex { float position[3]; };
+
+bool createTriangleResources(Renderer& r) {
+    const Vertex vertices[] = {
+        {{-0.68f, -0.58f, 0.0f}},
+        {{ 0.68f, -0.58f, 0.0f}},
+        {{ 0.00f,  0.68f, 0.0f}}
+    };
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = sizeof(vertices);
+    bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &r.vertexBuffer))) return false;
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(r.device, r.vertexBuffer, &requirements);
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(r.physical, &memoryProperties);
+    uint32_t memoryType = UINT32_MAX;
+    for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; ++i) {
+        const auto flags = memoryProperties.memoryTypes[i].propertyFlags;
+        if ((requirements.memoryTypeBits & (1u << i)) &&
+            (flags & (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+            memoryType = i; break;
+        }
+    }
+    if (memoryType == UINT32_MAX) return false;
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = memoryType;
+    if (!ok(vkAllocateMemory(r.device, &allocation, nullptr, &r.vertexMemory))) return false;
+    if (!ok(vkBindBufferMemory(r.device, r.vertexBuffer, r.vertexMemory, 0))) return false;
+    void* mapped = nullptr;
+    if (!ok(vkMapMemory(r.device, r.vertexMemory, 0, sizeof(vertices), 0, &mapped))) return false;
+    std::copy(std::begin(vertices), std::end(vertices), static_cast<Vertex*>(mapped));
+    vkUnmapMemory(r.device, r.vertexMemory);
+
+    VkShaderModuleCreateInfo vertexInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    vertexInfo.codeSize = sizeof(ashen::shaders::kVertex);
+    vertexInfo.pCode = ashen::shaders::kVertex;
+    VkShaderModule vertexShader = VK_NULL_HANDLE;
+    if (!ok(vkCreateShaderModule(r.device, &vertexInfo, nullptr, &vertexShader))) return false;
+    VkShaderModuleCreateInfo fragmentInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    fragmentInfo.codeSize = sizeof(ashen::shaders::kFragment);
+    fragmentInfo.pCode = ashen::shaders::kFragment;
+    VkShaderModule fragmentShader = VK_NULL_HANDLE;
+    if (!ok(vkCreateShaderModule(r.device, &fragmentInfo, nullptr, &fragmentShader))) {
+        vkDestroyShaderModule(r.device, vertexShader, nullptr);
+        return false;
+    }
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertexShader;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragmentShader;
+    stages[1].pName = "main";
+
+    VkVertexInputBindingDescription binding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription attribute{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0};
+    VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 1;
+    vertexInput.pVertexAttributeDescriptions = &attribute;
+    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkViewport viewport{0.0f, 0.0f, static_cast<float>(r.extent.width), static_cast<float>(r.extent.height), 0.0f, 1.0f};
+    VkRect2D scissor{{0, 0}, r.extent};
+    VkPipelineViewportStateCreateInfo viewportState{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    viewportState.viewportCount = 1; viewportState.pViewports = &viewport;
+    viewportState.scissorCount = 1; viewportState.pScissors = &scissor;
+    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendAttachmentState blendAttachment{};
+    blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    blend.attachmentCount = 1; blend.pAttachments = &blendAttachment;
+    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    const bool layoutOk = ok(vkCreatePipelineLayout(r.device, &layoutInfo, nullptr, &r.pipelineLayout));
+    VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    pipelineInfo.stageCount = 2; pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &assembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &raster;
+    pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pColorBlendState = &blend;
+    pipelineInfo.layout = r.pipelineLayout;
+    pipelineInfo.renderPass = r.renderPass;
+    pipelineInfo.subpass = 0;
+    const bool pipelineOk = layoutOk &&
+        ok(vkCreateGraphicsPipelines(r.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &r.pipeline));
+    vkDestroyShaderModule(r.device, vertexShader, nullptr);
+    vkDestroyShaderModule(r.device, fragmentShader, nullptr);
+    return pipelineOk;
 }
 
 bool createSwapchain(Renderer& r) {
@@ -138,6 +259,8 @@ bool createSwapchain(Renderer& r) {
         if (!ok(vkCreateFramebuffer(r.device, &fi, nullptr, &fb))) return false;
         r.framebuffers.push_back(fb);
     }
+    if (!createTriangleResources(r)) return false;
+
     VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pi.queueFamilyIndex = r.queueFamily; pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     if (!ok(vkCreateCommandPool(r.device, &pi, nullptr, &r.commandPool))) return false;
@@ -248,6 +371,10 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
     pass.renderArea.extent = renderer.extent; pass.clearValueCount = 1; pass.pClearValues = &clear;
     vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
+    const VkDeviceSize vertexOffset = 0;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
