@@ -44,7 +44,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var lastCameraMotionNanos = 0L
     private data class StudioObject(
         val id: Int, var name: String,
-        var x: Float, var y: Float, var z: Float, var rotationX: Float, var rotationY: Float, var rotationZ: Float, var scale: Float
+        var x: Float, var y: Float, var z: Float, var rotationX: Float, var rotationY: Float, var rotationZ: Float, var scale: Float,
+        var meshType: Int = 0
     )
     private val sceneObjects = mutableListOf(
         StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
@@ -449,13 +450,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             })
         }
         toolsPanel.addView(objectPicker)
-        val addCubeButton = label("+ Добавить куб", 12f, 0xffeeeeee.toInt()).apply {
+        val addPrimitiveButton = label("+ Добавить примитив", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff356b70.toInt(), 10)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            setOnClickListener { addCube() }
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@EngineStudioActivity)
+                    .setTitle("Создать примитив")
+                    .setItems(arrayOf("Куб", "Сфера", "Цилиндр", "Плоскость")) { _, which -> addPrimitive(which) }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            }
         }
-        toolsPanel.addView(addCubeButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+        toolsPanel.addView(addPrimitiveButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
         val deleteObjectButton = label("− Удалить выбранный", 12f, 0xffffb4a9.toInt()).apply {
             gravity = Gravity.CENTER
@@ -667,7 +674,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }, "AshenVulkanRender").apply { start() }
     }
 
-    private fun addCube() {
+    private fun primitiveName(meshType: Int): String = when(meshType) {
+        1 -> "Сфера"
+        2 -> "Цилиндр"
+        3 -> "Плоскость"
+        else -> "Куб"
+    }
+
+    private fun addPrimitive(meshType: Int) {
         if (sceneObjects.size >= 256) {
             android.widget.Toast.makeText(this, "Достигнут лимит: 256 объектов", android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -675,19 +689,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         beginEdit()
         val id = nextObjectId++
         val index = sceneObjects.size
-        // Keep adjacent cubes apart: a 0.42 scale cube is 0.84 units wide.
-        // The previous 0.38-unit grid spacing caused every new object to overlap.
         val gridSpacing = 1.05f
         val x = (((index % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
         val y = 0f
         val z = ((((index / 5) % 5) - 2) * gridSpacing).coerceIn(-5f, 5f)
-        val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, 0.42f) } catch (_: Throwable) { false }
+        val scale = 0.42f
+        val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, meshType) } catch (_: Throwable) { false }
         if (!created) {
             endEdit()
             android.widget.Toast.makeText(this, "Не удалось создать объект", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        sceneObjects.add(StudioObject(id, "Куб " + (id - 100), x, y, z, 0f, 0f, 0f, 0.42f))
+        val count = sceneObjects.count { it.meshType == meshType } + 1
+        sceneObjects.add(StudioObject(id, "${primitiveName(meshType)} $count", x, y, z, 0f, 0f, 0f, scale, meshType))
         selectSceneObject(id)
         refreshObjectPicker()
         endEdit()
@@ -814,7 +828,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         item.optDouble("rotationX", 0.0).toFloat(),
                         item.optDouble("rotationY", 0.0).toFloat(),
                         item.optDouble("rotationZ", 0.0).toFloat(),
-                        item.optDouble("scale", 0.5).toFloat().coerceIn(0.10f, 4.0f)
+                        item.optDouble("scale", 0.5).toFloat().coerceIn(0.10f, 4.0f),
+                        item.optInt("meshType", 0).coerceIn(0, 3)
                     ))
                 }
             }
@@ -840,7 +855,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("id", obj.id).put("name", obj.name)
                     .put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                     .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
-                    .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble()))
+                     .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
+                    .put("meshType", obj.meshType))
             }
             root.put("objects", objects)
             getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
@@ -854,7 +870,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             NativeEngineBridge.nativeClearScene()
             sceneObjects.forEach { obj ->
-                NativeEngineBridge.nativeAddObject(obj.id, obj.x, obj.y, obj.z, obj.scale)
+                NativeEngineBridge.nativeAddObject(obj.id, obj.x, obj.y, obj.z, obj.scale, obj.meshType)
                 NativeEngineBridge.nativeSetObjectTransform(
                     obj.id, obj.x, obj.y, obj.z, obj.rotationX, obj.rotationY, obj.rotationZ, obj.scale
                 )
@@ -929,7 +945,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     item.optDouble("rotationX", 0.0).toFloat(),
                     item.optDouble("rotationY", 0.0).toFloat(),
                     item.optDouble("rotationZ", 0.0).toFloat(),
-                    item.optDouble("scale", 0.5).toFloat()
+                    item.optDouble("scale", 0.5).toFloat(),
+                    item.optInt("meshType", 0).coerceIn(0, 3)
                 ))
             }
             sceneObjects.clear()

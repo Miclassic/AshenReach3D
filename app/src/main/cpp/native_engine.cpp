@@ -10,6 +10,7 @@
 #include "shaders_spv.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -108,7 +109,7 @@ struct ObjectTransform {
     float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
     float scale=1.0f;
 };
-struct SceneObject { int id; ObjectTransform transform; };
+struct SceneObject { int id; ObjectTransform transform; int meshType=0; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
     {101, {-1.65f,0.0f,0.0f,0.0f,0.25f,0.0f,0.48f}},
@@ -126,84 +127,82 @@ void transformObjectPoint(const float point[3], const ObjectTransform& transform
     const float x2=px*cy+z1*sy,z2=-px*sy+z1*cy;
     x=x2*cz-y1*sz+transform.x;y=x2*sz+y1*cz+transform.y;z=z2+transform.z;
 }
+using MeshTriangle = std::array<std::array<float, 3>, 3>;
+std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
+    std::vector<MeshTriangle> triangles;
+    auto add=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c){triangles.push_back({a,b,c});};
+    if(meshType==1) {
+        constexpr int rings=12,segments=20; constexpr float pi=3.14159265358979323846f;
+        for(int r=0;r<rings;++r) for(int s=0;s<segments;++s) {
+            const float p0=-pi*0.5f+pi*static_cast<float>(r)/rings,p1=-pi*0.5f+pi*static_cast<float>(r+1)/rings;
+            const float t0=2*pi*static_cast<float>(s)/segments,t1=2*pi*static_cast<float>(s+1)/segments;
+            auto point=[](float p,float t){return std::array<float,3>{std::cos(p)*std::cos(t),std::sin(p),std::cos(p)*std::sin(t)};};
+            auto a=point(p0,t0),b=point(p0,t1),c=point(p1,t1),d=point(p1,t0);
+            if(r>0)add(a,b,d); if(r<rings-1)add(b,c,d);
+        }
+    } else if(meshType==2) {
+        constexpr int segments=24; constexpr float tau=6.28318530717958647692f;
+        for(int i=0;i<segments;++i) {
+            const float a=tau*static_cast<float>(i)/segments,b=tau*static_cast<float>(i+1)/segments;
+            std::array<float,3> ba{std::cos(a),-1,std::sin(a)},bb{std::cos(b),-1,std::sin(b)};
+            std::array<float,3> ta{std::cos(a),1,std::sin(a)},tb{std::cos(b),1,std::sin(b)};
+            add(ba,bb,tb);add(ba,tb,ta);add({0,-1,0},bb,ba);add({0,1,0},ta,tb);
+        }
+    } else if(meshType==3) {
+        add({-1,0,-1},{1,0,1},{1,0,-1});add({-1,0,-1},{-1,0,1},{1,0,1});
+    } else {
+        const float f[6][4][3]={
+          {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}},{{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
+          {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}},{{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
+          {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}},{{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}};
+        for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}
+    }
+    return triangles;
+}
 std::vector<Vertex> cubeVertices(float viewportAspect) {
-    const float faces[6][4][3] = {
-      {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}}, {{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
-      {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}}, {{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
-      {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}}, {{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}
-    };
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
     const float contactColors[6][3]={{0.22f,0.95f,0.34f},{0.08f,0.42f,0.15f},{0.16f,0.78f,0.27f},{0.06f,0.34f,0.12f},{0.19f,0.88f,0.31f},{0.05f,0.27f,0.10f}};
-    struct CameraVertex { float x,y,depth; };
+    struct CameraVertex{float x,y,depth;};
     float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
-    std::vector<SceneObject> objects;
-    int selectedId,contactId;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; selectedId=g_selectedObjectId; contactId=g_contactObjectId; }
-    std::vector<Vertex> out;
-    out.reserve(objects.size()*72);
+    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
+    std::vector<SceneObject> objects;int selectedId,contactId;
+    {std::lock_guard<std::mutex> lock(g_sceneMutex);objects=g_sceneObjects;selectedId=g_selectedObjectId;contactId=g_contactObjectId;}
+    std::vector<Vertex> out;out.reserve(objects.size()*144);
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     constexpr float nearPlane=0.12f,farPlane=500.0f;
-    auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool keepGreater) {
-        std::vector<CameraVertex> result;
-        if(input.empty()) return result;
-        CameraVertex previous=input.back();
-        bool previousInside=keepGreater ? previous.depth>=plane : previous.depth<=plane;
-        for(const auto& current:input) {
-            const bool currentInside=keepGreater ? current.depth>=plane : current.depth<=plane;
-            if(currentInside!=previousInside) {
-                const float denominator=current.depth-previous.depth;
-                if(std::fabs(denominator)>1.0e-7f) {
-                    const float t=(plane-previous.depth)/denominator;
-                    result.push_back({previous.x+(current.x-previous.x)*t,
-                                      previous.y+(current.y-previous.y)*t,plane});
-                }
-            }
-            if(currentInside) result.push_back(current);
-            previous=current;previousInside=currentInside;
-        }
-        return result;
+    auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool greater){
+        std::vector<CameraVertex> result;if(input.empty())return result;
+        CameraVertex previous=input.back();bool prev=greater?previous.depth>=plane:previous.depth<=plane;
+        for(const auto& current:input){bool inside=greater?current.depth>=plane:current.depth<=plane;
+            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane});}}
+            if(inside)result.push_back(current);previous=current;prev=inside;
+        }return result;
     };
-    for(const auto& object:objects) for(int face=0;face<6;++face) {
-        std::vector<CameraVertex> polygon;
-        polygon.reserve(6);
-        for(int k=0;k<4;++k) {
-            float x,y,z;
-            transformObjectPoint(faces[face][k],object.transform,x,y,z);
-            x-=cameraX;y-=cameraY;z-=cameraZ;
-            const float rx=x*cy-z*sy,rz=x*sy+z*cy;
-            const float ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
-            polygon.push_back({rx,ry,4.2f/zoom-rz2});
-        }
-        polygon=clipPlane(polygon,nearPlane,true);
-        polygon=clipPlane(polygon,farPlane,false);
-        if(polygon.size()<3) continue;
-        const bool inContact=object.id==contactId;
-        const float selectedBoost=object.id==selectedId ? 1.04f : 0.90f;
-        for(size_t tri=1;tri+1<polygon.size();++tri) {
-            const CameraVertex triangle[3]={polygon[0],polygon[tri],polygon[tri+1]};
-            for(const auto& point:triangle) {
-                Vertex v{};
-                v.position[0]=point.x*1.55f/(point.depth*viewportAspect);
-                v.position[1]=point.y*1.55f/point.depth;
-                v.position[2]=farPlane/(farPlane-nearPlane)
-                    -(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
-                for(int channel=0;channel<3;++channel) {
-                    const float base=inContact ? contactColors[face][channel] : faceColors[face][channel];
-                    v.color[channel]=base*(inContact ? 1.0f : selectedBoost);
-                }
-                out.push_back(v);
+    for(const auto& object:objects){
+        const auto mesh=buildPrimitiveMesh(object.meshType);
+        for(size_t ti=0;ti<mesh.size();++ti){
+            std::vector<CameraVertex> polygon;polygon.reserve(5);
+            for(const auto& vertex:mesh[ti]){
+                float x,y,z;transformObjectPoint(vertex.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
+                const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
+                polygon.push_back({rx,ry,4.2f/zoom-rz2});
+            }
+            polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
+            const int face=static_cast<int>(ti%6);const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
+            for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
+                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
+                    v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
+                    for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:faceColors[face][ch];v.color[ch]=base*(contact?1.0f:boost);}out.push_back(v);}
             }
         }
-    }
-    return out;
+    }return out;
 }
 bool createTriangleResources(Renderer& r) {
     const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
     { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; }
     const auto vertices = cubeVertices(viewportAspect);
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bufferInfo.size = sizeof(Vertex) * (256u * 72u);
+    bufferInfo.size = sizeof(Vertex) * (256u * 2048u);
     bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &r.vertexBuffer))) return false;
@@ -703,7 +702,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint objectId,
-        jfloat x, jfloat y, jfloat z, jfloat scale) {
+        jfloat x, jfloat y, jfloat z, jfloat scale, jint meshType) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     if (objectId < 0 || g_sceneObjects.size() >= 256) return JNI_FALSE;
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
@@ -714,7 +713,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
     transform.y = std::clamp(static_cast<float>(y), -5.0f, 5.0f);
     transform.z = std::clamp(static_cast<float>(z), -5.0f, 5.0f);
     transform.scale = std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
-    g_sceneObjects.push_back({objectId, transform});
+    g_sceneObjects.push_back({objectId, transform, std::clamp(static_cast<int>(meshType), 0, 3)});
     g_selectedObjectId = objectId;
     return JNI_TRUE;
 }
