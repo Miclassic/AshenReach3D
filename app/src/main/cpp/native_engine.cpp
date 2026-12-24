@@ -688,6 +688,17 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint objectId) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found == g_sceneObjects.end()) return;
+    g_sceneObjects.erase(found);
+    if (g_selectedObjectId == objectId) g_selectedObjectId = -1;
+    if (g_contactObjectId == objectId) g_contactObjectId = -1;
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,jint objectId,jfloat x,jfloat y,jfloat z,jfloat rotationX,jfloat rotationY,jfloat rotationZ,jfloat scale){
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});

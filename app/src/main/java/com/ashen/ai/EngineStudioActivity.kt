@@ -366,6 +366,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(addCubeButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
 
+        val deleteObjectButton = label("− Удалить выбранный", 12f, 0xffffb4a9.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff493331.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener { confirmDeleteSelectedObject() }
+        }
+        toolsPanel.addView(deleteObjectButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+
         fun addTransformSlider(
             title: String, maxValue: Int, initialValue: Int,
             display: (Int) -> String, changed: (Int) -> Unit
@@ -526,6 +534,42 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         selectSceneObject(id)
         refreshObjectPicker()
         endEdit()
+    }
+
+    private fun confirmDeleteSelectedObject() {
+        val selectedId = activeObjectId ?: run {
+            android.widget.Toast.makeText(this, "Сначала выбери объект", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selected = sceneObjects.firstOrNull { it.id == selectedId } ?: return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Удалить объект?")
+            .setMessage("Объект «${selected.name}» будет удалён из сцены. Действие можно отменить.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Удалить") { _, _ -> deleteSelectedObject(selectedId) }
+            .show()
+    }
+
+    private fun deleteSelectedObject(objectId: Int) {
+        val index = sceneObjects.indexOfFirst { it.id == objectId }
+        if (index < 0) return
+        beginEdit()
+        sceneObjects.removeAt(index)
+        try { NativeEngineBridge.nativeRemoveObject(objectId) } catch (_: Throwable) {}
+        activeObjectId = sceneObjects.getOrNull(index.coerceAtMost(sceneObjects.lastIndex))?.id
+        try {
+            NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
+            NativeEngineBridge.nativeSetContactObject(-1)
+        } catch (_: Throwable) {}
+        refreshObjectPicker()
+        if (activeObjectId != null) {
+            selectSceneObject(activeObjectId!!)
+        } else {
+            transformSliders.forEach { it.isEnabled = false }
+            objectButtons.values.forEach { it.background = rounded(0xff414141.toInt(), 10) }
+        }
+        endEdit()
+        android.widget.Toast.makeText(this, "Объект удалён", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshObjectPicker() {

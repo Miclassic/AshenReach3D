@@ -17,7 +17,7 @@ object NativeEngineBridge {
     external fun nativePickObject(ndcX: Float, ndcY: Float): Int
     external fun nativeSetObjectTransform(objectId: Int, x: Float, y: Float, z: Float, rotationX: Float, rotationY: Float, rotationZ: Float, scale: Float)
     external fun nativeClearScene()
-    external fun nativeAddObject(objectId: Int, x: Float, y: Float, z: Float, scale: Float): Boolean
+    external fun nativeAddObject(objectId: Int, x: Float, y: Float, z: Float, scale: Float): Boolean\n    external fun nativeRemoveObject(objectId: Int)
     external fun nativeGetStatus(): String
     external fun nativeDestroySurface()
 
