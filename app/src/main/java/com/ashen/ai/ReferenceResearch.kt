@@ -1,10 +1,10 @@
 package com.ashen.ai
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.URL
-import android.graphics.Bitmap
-import android.graphics.BitmapFactoryEncoder
+import java.net.URLEncoder
 import java.net.URL
 
 /** Wikimedia Commons reference lookup. Metadata only; no visual-analysis claim. */
