@@ -546,7 +546,7 @@ class MainActivity : Activity() {
                 val referenceBitmap = if (imageForRequest == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnail(references.first()) else null
                 val imageForModel = imageForRequest ?: referenceBitmap
                 val userMessage = JSONObject().put("role", "user")
-                val memoryContext = AgentMemory(this@MainActivity).recall(prompt)
+                val agentMemory = AgentMemory(this@MainActivity)\n                val memoryContext = try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
                 val userContent = prompt + (if (memoryContext.isNotBlank()) "\n\n" + memoryContext else "") + (if (webContext.isNotBlank()) "\n\n" + webContext else "") + (if (referenceContext.isNotBlank()) "\n\n" + referenceContext else "") + (if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else "")
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
@@ -571,7 +571,7 @@ class MainActivity : Activity() {
                 val responseText = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
-                AgentMemory(this@MainActivity).ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext)
+                try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
                 val reply = parsed.optString("reply", "Готово.")
                 val details = parsed.optString("details", "")
                 val important = parsed.optString("important", "")
