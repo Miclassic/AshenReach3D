@@ -31,14 +31,14 @@ def tracked_sources():
 def context_files(paths, task):
     # Reject explicit source-file references that do not exist instead of silently
     # asking the model to repair an unrelated Kotlin file.
-    explicit = re.findall(r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\\.(?:cpp|cc|cxx|h|hpp|kt)\\b", task, flags=re.IGNORECASE)
+    explicit = re.findall(r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:cpp|cc|cxx|h|hpp|kt)\b", task, flags=re.IGNORECASE)
     missing = [name for name in explicit if name not in paths and name.split("/")[-1] not in {pathlib.Path(p).name for p in paths}]
     if missing:
         native = [p for p in paths if p.endswith((".cpp", ".cc", ".cxx", ".h", ".hpp"))]
         raise RuntimeError("Requested source file is not present in this checkout: " + ", ".join(missing) + ". Tracked native sources: " + (", ".join(native) if native else "none"))
     # Select source windows using task vocabulary and native-engine ownership anchors.
     terms = set(re.findall(r"[a-zA-Z_][a-zA-Z0-9_]{2,}", task.lower()))
-    native_task = bool(re.search(r"\\b(c\\+\\+|cpp|native|vulkan|memory|pointer|resource|renderer|material|destructor|raii|leak)\\b", task, re.IGNORECASE))
+    native_task = bool(re.search(r"\b(c\+\+|cpp|native|vulkan|memory|pointer|resource|renderer|material|destructor|raii|leak)\b", task, re.IGNORECASE))
     native_anchors = {"vkdestroy", "vkfree", "vkcreate", "vkallocate", "vkbind", "destroyrenderer", "destroyswapchain", "depthmemory", "depthimages", "depthviews", "renderer", "anativewindow"}
     anchors = {
         "scene_actions", "ashen_scene_actions", "applyagentactions",
