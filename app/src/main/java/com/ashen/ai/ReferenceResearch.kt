@@ -2,7 +2,9 @@ package com.ashen.ai
 
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.URLEncoder
+import java.net.URL
+import android.graphics.Bitmap
+import android.graphics.BitmapFactoryEncoder
 import java.net.URL
 
 /** Wikimedia Commons reference lookup. Metadata only; no visual-analysis claim. */
@@ -38,8 +40,9 @@ object ReferenceResearch {
         } finally { connection.disconnect() }
     }
 
-    fun asPromptContext(query: String): String {
-        val refs = try { search(query) } catch (_: Exception) { emptyList() }
+    fun asPromptContext(query: String): String = formatReferences(try { search(query) } catch (_: Exception) { emptyList() })
+
+    fun formatReferences(refs: List<Reference>): String {
         if (refs.isEmpty()) return "Поиск Wikimedia Commons не вернул проверяемых референсов. Не выдумывай источники."
         return buildString {
             appendLine("РЕФЕРЕНСЫ WIKIMEDIA COMMONS (получены метаданные, изображения визуально не анализировались):")
@@ -50,6 +53,17 @@ object ReferenceResearch {
             }
             appendLine("Не утверждай, что визуально изучил изображения. Указывай ссылки и лицензионные метаданные.")
         }
+    }
+
+    fun downloadThumbnail(reference: Reference): Bitmap? {
+        val connection = (URL(reference.imageUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000; readTimeout = 15000
+            setRequestProperty("User-Agent", "AshenReach3D/1.0 (reference research)")
+        }
+        return try {
+            if (connection.responseCode !in 200..299) null
+            else connection.inputStream.use { BitmapFactory.decodeStream(it) }
+        } finally { connection.disconnect() }
     }
 
     private fun String.stripHtml(): String = replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " ").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
