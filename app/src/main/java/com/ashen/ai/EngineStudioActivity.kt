@@ -46,7 +46,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private data class StudioObject(
         val id: Int, var name: String,
         var x: Float, var y: Float, var z: Float, var rotationX: Float, var rotationY: Float, var rotationZ: Float, var scale: Float,
-        var meshType: Int = 0
+        var meshType: Int = 0,
+        var meshData: MeshData? = null
     )
     private val sceneObjects = mutableListOf(
         StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
@@ -618,6 +619,29 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         intent.getStringExtra("ashen_scene_actions")?.let { applyAgentActions(it) }
     }
 
+    private fun parseMeshData(item: JSONObject): MeshData? {
+        val raw = item.optJSONObject("meshData") ?: return null
+        val positionsJson = raw.optJSONArray("positions") ?: return null
+        val indicesJson = raw.optJSONArray("indices") ?: return null
+        if (positionsJson.length() > 65536 * 3 || indicesJson.length() > 32768) return null
+        val positions = (0 until positionsJson.length()).map { positionsJson.optDouble(it, Double.NaN).toFloat() }
+        val indices = (0 until indicesJson.length()).map { indicesJson.optInt(it, -1) }
+        val mesh = MeshData(
+            id = raw.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+            name = raw.optString("name", "Custom mesh"),
+            positions = positions,
+            indices = indices
+        )
+        return mesh.takeIf { it.validate().isEmpty() }
+    }
+
+    private fun uploadMesh(obj: StudioObject): Boolean {
+        val mesh = obj.meshData ?: return true
+        return try {
+            NativeEngineBridge.nativeSetObjectMesh(obj.id, mesh.positions.toFloatArray(), mesh.indices.toIntArray())
+        } catch (_: Throwable) { false }
+    }
+
     private fun applyAgentActions(raw: String) {
         try {
             val actions = JSONArray(raw)
@@ -642,6 +666,21 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             activeObjectId = created.id
                             applied++
                         }
+                    }
+                    "set_mesh" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        val positionsJson = action.optJSONArray("positions") ?: continue
+                        val indicesJson = action.optJSONArray("indices") ?: continue
+                        if (positionsJson.length() > 65536 * 3 || indicesJson.length() > 32768) continue
+                        val mesh = MeshData(
+                            name = action.optString("name", "Custom mesh").take(80),
+                            positions = (0 until positionsJson.length()).map { positionsJson.optDouble(it, Double.NaN).toFloat() },
+                            indices = (0 until indicesJson.length()).map { indicesJson.optInt(it, -1) }
+                        )
+                        if (mesh.validate().isNotEmpty()) continue
+                        val previous = target.meshData
+                        target.meshData = mesh
+                        if (uploadMesh(target)) applied++ else target.meshData = previous
                     }
                     "transform_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
@@ -962,7 +1001,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         item.optDouble("rotationY", 0.0).toFloat(),
                         item.optDouble("rotationZ", 0.0).toFloat(),
                         item.optDouble("scale", 0.5).toFloat().coerceIn(0.10f, 4.0f),
-                        item.optInt("meshType", 0).coerceIn(0, 3)
+                        item.optInt("meshType", 0).coerceIn(0, 3),
+                        parseMeshData(item)
                     ))
                 }
             }
@@ -996,7 +1036,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                     .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
                      .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
-                    .put("meshType", obj.meshType))
+                    .put("meshType", obj.meshType).apply { obj.meshData?.let { mesh ->
+                        put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
+                            .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)))
+                    } })
             }
             root.put("objects", objects)
             getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
@@ -1014,6 +1057,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 NativeEngineBridge.nativeSetObjectTransform(
                     obj.id, obj.x, obj.y, obj.z, obj.rotationX, obj.rotationY, obj.rotationZ, obj.scale
                 )
+                if (obj.meshData != null && !uploadMesh(obj)) {
+                    throw IllegalStateException("Не удалось передать сетку объекта ${obj.name} в native renderer")
+                }
             }
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
@@ -1036,7 +1082,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("id", obj.id).put("name", obj.name).put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                 .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
                 .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
-                .put("meshType", obj.meshType))
+                .put("meshType", obj.meshType).apply { obj.meshData?.let { mesh ->
+                        put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
+                            .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)))
+                    } })
         }
         return root.put("objects", objects).toString()
     }
@@ -1087,7 +1136,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     item.optDouble("rotationY", 0.0).toFloat(),
                     item.optDouble("rotationZ", 0.0).toFloat(),
                     item.optDouble("scale", 0.5).toFloat(),
-                    item.optInt("meshType", 0).coerceIn(0, 3)
+                    item.optInt("meshType", 0).coerceIn(0, 3),
+                    parseMeshData(item)
                 ))
             }
             sceneObjects.clear()

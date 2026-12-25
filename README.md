@@ -88,3 +88,11 @@
 - Android APK собирается через GitHub Actions workflow **Build Ashen AI APK**.
 - Для AI-функций требуется Groq API key, который вводится в настройках приложения и хранится в зашифрованных Android preferences.
 - Не добавляйте API-ключи, GitHub tokens или другие секреты в исходный код, README, issue или логи.
+
+
+## Custom mesh upload milestone
+
+The editor can now accept indexed triangle geometry for an existing scene object through the Asha `set_mesh` scene action. The Kotlin editor validates and persists vertex positions and triangle indices, then uploads them through JNI into the native scene. The current Vulkan viewport consumes those triangles alongside the existing primitive meshes and applies the object's normal transform and selection tint.
+
+Current bounds: up to 65,536 vertices and 32,768 indices per uploaded object. The first upload path intentionally carries positions and indices only. Normals, UVs, submesh material slots, PBR materials, exact triangle picking, and GPU-side mesh buffers are not connected yet; the current renderer expands triangles into its CPU-generated vertex-color buffer each frame. This is a functional geometry path, not yet the final high-performance mesh pipeline.
+

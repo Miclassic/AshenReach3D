@@ -109,7 +109,8 @@ struct ObjectTransform {
     float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
     float scale=1.0f;
 };
-struct SceneObject { int id; ObjectTransform transform; int meshType=0; };
+using MeshTriangle = std::array<std::array<float, 3>, 3>;
+struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
     {1, {0.0f,-0.58f,0.0f,0.0f,0.0f,0.0f,20.0f}, 3},
@@ -129,7 +130,6 @@ void transformObjectPoint(const float point[3], const ObjectTransform& transform
     const float x2=px*cy+z1*sy,z2=-px*sy+z1*cy;
     x=x2*cz-y1*sz+transform.x;y=x2*sz+y1*cz+transform.y;z=z2+transform.z;
 }
-using MeshTriangle = std::array<std::array<float, 3>, 3>;
 std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
     std::vector<MeshTriangle> triangles;
     auto add=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c){triangles.push_back({a,b,c});};
@@ -181,7 +181,8 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         }return result;
     };
     for(const auto& object:objects){
-        const auto mesh=buildPrimitiveMesh(object.meshType);
+        const auto primitiveMesh = object.customMesh.empty() ? buildPrimitiveMesh(object.meshType) : std::vector<MeshTriangle>{};
+        const auto& mesh = object.customMesh.empty() ? primitiveMesh : object.customMesh;
         for(size_t ti=0;ti<mesh.size();++ti){
             std::vector<CameraVertex> polygon;polygon.reserve(5);
             for(const auto& vertex:mesh[ti]){
@@ -582,7 +583,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
     const auto updatedVertices = cubeVertices(viewportAspect);
     void* mappedVertices = nullptr;
-    if (updatedVertices.size() > 256u * 72u) return JNI_FALSE;
+    if (updatedVertices.size() > 256u * 2048u) return JNI_FALSE;
     if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
     std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
     vkUnmapMemory(renderer.device, renderer.vertexMemory);
@@ -719,6 +720,42 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
     transform.scale = std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
     g_sceneObjects.push_back({objectId, transform, std::clamp(static_cast<int>(meshType), 0, 3)});
     g_selectedObjectId = objectId;
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, jint objectId,
+        jfloatArray positionArray, jintArray indexArray) {
+    if (positionArray == nullptr || indexArray == nullptr) return JNI_FALSE;
+    const jsize positionCount = env->GetArrayLength(positionArray);
+    const jsize indexCount = env->GetArrayLength(indexArray);
+    if (positionCount < 9 || positionCount % 3 != 0 ||
+        positionCount > 65536 * 3 || indexCount < 3 || indexCount % 3 != 0 ||
+        indexCount > 32768) return JNI_FALSE;
+    std::vector<jfloat> positions(static_cast<size_t>(positionCount));
+    std::vector<jint> indices(static_cast<size_t>(indexCount));
+    env->GetFloatArrayRegion(positionArray, 0, positionCount, positions.data());
+    env->GetIntArrayRegion(indexArray, 0, indexCount, indices.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return JNI_FALSE; }
+    for (const float value : positions) if (!std::isfinite(value)) return JNI_FALSE;
+    std::vector<MeshTriangle> triangles;
+    triangles.reserve(static_cast<size_t>(indexCount / 3));
+    for (jsize i = 0; i < indexCount; i += 3) {
+        MeshTriangle triangle{};
+        for (int corner = 0; corner < 3; ++corner) {
+            const jint vertexIndex = indices[static_cast<size_t>(i + corner)];
+            if (vertexIndex < 0 || vertexIndex >= positionCount / 3) return JNI_FALSE;
+            for (int axis = 0; axis < 3; ++axis)
+                triangle[static_cast<size_t>(corner)][static_cast<size_t>(axis)] =
+                    positions[static_cast<size_t>(vertexIndex) * 3u + static_cast<size_t>(axis)];
+        }
+        triangles.push_back(triangle);
+    }
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found == g_sceneObjects.end()) return JNI_FALSE;
+    found->customMesh = std::move(triangles);
     return JNI_TRUE;
 }
 
