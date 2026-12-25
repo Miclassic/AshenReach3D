@@ -19,7 +19,12 @@ class ProceduralKeyboardTest {
             assertTrue(part.name + ": " + part.mesh.validate(), part.mesh.validate().isEmpty())
             assertTrue(part.mesh.positions.all { it.isFinite() })
             assertTrue(part.mesh.normals.all { it.isFinite() })
-            assertTrue(part.mesh.normals.any { kotlin.math.abs(it) > 1e-5f })
+            assertTrue(part.mesh.normals.indices.step(3).all { i ->
+                val nx = part.mesh.normals[i]
+                val ny = part.mesh.normals[i + 1]
+                val nz = part.mesh.normals[i + 2]
+                nx * nx + ny * ny + nz * nz > 1e-8f
+            })
             assertTrue(part.mesh.indices.all { it in 0 until part.mesh.vertexCount })
             assertTrue(listOf(part.x, part.y, part.z).all { it.isFinite() && it in -5f..5f })
             val quality = MeshQualityAnalyzer.inspect(part.mesh)
