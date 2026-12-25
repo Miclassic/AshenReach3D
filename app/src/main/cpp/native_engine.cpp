@@ -109,7 +109,8 @@ struct ObjectTransform {
     float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
     float scale=1.0f;
 };
-using MeshTriangle = std::array<std::array<float, 3>, 3>;
+struct MeshCorner { std::array<float, 3> position{}; std::array<float, 3> normal{}; };
+using MeshTriangle = std::array<MeshCorner, 3>;
 struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
@@ -122,6 +123,17 @@ std::vector<SceneObject> g_sceneObjects = {
 int g_selectedObjectId = 102;
 int g_contactObjectId = -1;
 
+void transformObjectDirection(const float direction[3], const ObjectTransform& transform,
+                              float& x, float& y, float& z) {
+    const float cx=std::cos(transform.rotationX),sx=std::sin(transform.rotationX);
+    const float cy=std::cos(transform.rotationY),sy=std::sin(transform.rotationY);
+    const float cz=std::cos(transform.rotationZ),sz=std::sin(transform.rotationZ);
+    const float y1=direction[1]*cx-direction[2]*sx,z1=direction[1]*sx+direction[2]*cx;
+    const float x2=direction[0]*cy+z1*sy,z2=-direction[0]*sy+z1*cy;
+    x=x2*cz-y1*sz; y=x2*sz+y1*cz; z=z2;
+    const float length=std::sqrt(x*x+y*y+z*z);
+    if(length>1e-8f){x/=length;y/=length;z/=length;}
+}
 void transformObjectPoint(const float point[3], const ObjectTransform& transform,
                           float& x, float& y, float& z) {
     float px=point[0]*transform.scale,py=point[1]*transform.scale,pz=point[2]*transform.scale;
@@ -132,7 +144,14 @@ void transformObjectPoint(const float point[3], const ObjectTransform& transform
 }
 std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
     std::vector<MeshTriangle> triangles;
-    auto add=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c){triangles.push_back({a,b,c});};
+    auto add=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c){
+        const std::array<float,3> ab{b[0]-a[0],b[1]-a[1],b[2]-a[2]};
+        const std::array<float,3> ac{c[0]-a[0],c[1]-a[1],c[2]-a[2]};
+        std::array<float,3> n{ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]};
+        const float length=std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
+        if(length>1e-8f) for(float& component:n) component/=length;
+        triangles.push_back({MeshCorner{a,n},MeshCorner{b,n},MeshCorner{c,n}});
+    };
     if(meshType==1) {
         constexpr int rings=12,segments=20; constexpr float pi=3.14159265358979323846f;
         for(int r=0;r<rings;++r) for(int s=0;s<segments;++s) {
@@ -185,11 +204,19 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         const auto& mesh = object.customMesh.empty() ? primitiveMesh : object.customMesh;
         for(size_t ti=0;ti<mesh.size();++ti){
             std::vector<CameraVertex> polygon;polygon.reserve(5);
+            float normalX=0.0f,normalY=0.0f,normalZ=0.0f;
             for(const auto& vertex:mesh[ti]){
-                float x,y,z;transformObjectPoint(vertex.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
+                float x,y,z;transformObjectPoint(vertex.position.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
                 const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
                 polygon.push_back({rx,ry,4.2f/zoom-rz2});
+                float nx,ny,nz;transformObjectDirection(vertex.normal.data(),object.transform,nx,ny,nz);
+                const float cnx=nx*cy-nz*sy,cnz=nx*sy+nz*cy,cny=ny*cp-cnz*sp,cnz2=ny*sp+cnz*cp;
+                normalX+=cnx;normalY+=cny;normalZ+=cnz2;
             }
+            const float normalLength=std::sqrt(normalX*normalX+normalY*normalY+normalZ*normalZ);
+            if(normalLength>1e-8f){normalX/=normalLength;normalY/=normalLength;normalZ/=normalLength;}
+            const float diffuse=std::max(0.0f,normalX*0.35f+normalY*0.82f+normalZ*0.45f);
+            const float customLighting=0.22f+0.78f*diffuse;
             polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
             const int face=static_cast<int>(ti%6);const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
             const float groundColor[3]={0.20f,0.48f,0.25f};
@@ -197,7 +224,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
             for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
                 for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
-                    for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost);}out.push_back(v);}
+                    for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost)*(object.customMesh.empty()?1.0f:customLighting);}out.push_back(v);}
             }
         }
     }return out;
@@ -725,29 +752,51 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, jint objectId,
-        jfloatArray positionArray, jintArray indexArray) {
+        jfloatArray positionArray, jintArray indexArray, jfloatArray normalArray) {
     if (positionArray == nullptr || indexArray == nullptr) return JNI_FALSE;
     const jsize positionCount = env->GetArrayLength(positionArray);
     const jsize indexCount = env->GetArrayLength(indexArray);
+    const jsize normalCount = normalArray == nullptr ? 0 : env->GetArrayLength(normalArray);
+    if (normalCount != 0 && normalCount != positionCount) return JNI_FALSE;
     if (positionCount < 9 || positionCount % 3 != 0 ||
         positionCount > 65536 * 3 || indexCount < 3 || indexCount % 3 != 0 ||
         indexCount > 32768) return JNI_FALSE;
     std::vector<jfloat> positions(static_cast<size_t>(positionCount));
     std::vector<jint> indices(static_cast<size_t>(indexCount));
+    std::vector<jfloat> normals(static_cast<size_t>(normalCount));
     env->GetFloatArrayRegion(positionArray, 0, positionCount, positions.data());
     env->GetIntArrayRegion(indexArray, 0, indexCount, indices.data());
+    if (normalCount > 0) env->GetFloatArrayRegion(normalArray, 0, normalCount, normals.data());
     if (env->ExceptionCheck()) { env->ExceptionClear(); return JNI_FALSE; }
     for (const float value : positions) if (!std::isfinite(value)) return JNI_FALSE;
+    for (const float value : normals) if (!std::isfinite(value)) return JNI_FALSE;
     std::vector<MeshTriangle> triangles;
     triangles.reserve(static_cast<size_t>(indexCount / 3));
     for (jsize i = 0; i < indexCount; i += 3) {
         MeshTriangle triangle{};
+        std::array<std::array<float,3>,3> trianglePositions{};
         for (int corner = 0; corner < 3; ++corner) {
             const jint vertexIndex = indices[static_cast<size_t>(i + corner)];
             if (vertexIndex < 0 || vertexIndex >= positionCount / 3) return JNI_FALSE;
-            for (int axis = 0; axis < 3; ++axis)
-                triangle[static_cast<size_t>(corner)][static_cast<size_t>(axis)] =
-                    positions[static_cast<size_t>(vertexIndex) * 3u + static_cast<size_t>(axis)];
+            for (int axis = 0; axis < 3; ++axis) {
+                const size_t source=static_cast<size_t>(vertexIndex)*3u+static_cast<size_t>(axis);
+                trianglePositions[static_cast<size_t>(corner)][static_cast<size_t>(axis)]=positions[source];
+                triangle[static_cast<size_t>(corner)].position[static_cast<size_t>(axis)]=positions[source];
+            }
+        }
+        const auto& a=trianglePositions[0];const auto& b=trianglePositions[1];const auto& c=trianglePositions[2];
+        const std::array<float,3> ab{b[0]-a[0],b[1]-a[1],b[2]-a[2]},ac{c[0]-a[0],c[1]-a[1],c[2]-a[2]};
+        std::array<float,3> faceNormal{ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]};
+        const float faceLength=std::sqrt(faceNormal[0]*faceNormal[0]+faceNormal[1]*faceNormal[1]+faceNormal[2]*faceNormal[2]);
+        if(faceLength>1e-8f) for(float& component:faceNormal) component/=faceLength;
+        for(int corner=0;corner<3;++corner) {
+            const jint vertexIndex=indices[static_cast<size_t>(i+corner)];
+            for(int axis=0;axis<3;++axis) {
+                const size_t source=static_cast<size_t>(vertexIndex)*3u+static_cast<size_t>(axis);
+                triangle[static_cast<size_t>(corner)].normal[static_cast<size_t>(axis)]=normalCount>0?normals[source]:faceNormal[static_cast<size_t>(axis)];
+            }
+            const auto& n=triangle[static_cast<size_t>(corner)].normal;
+            if(std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2])<1e-8f) return JNI_FALSE;
         }
         triangles.push_back(triangle);
     }
