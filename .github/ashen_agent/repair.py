@@ -33,7 +33,7 @@ def context_files(paths, task):
              if t not in {"please", "could", "would", "should", "change", "fix",
                           "repair", "improve", "make", "with", "from", "that",
                           "this", "into", "when", "then", "file", "code"}}
-    cpp_task = bool(re.search(r"\\b(c\\+\\+|cpp|native|vulkan|renderer|memory|pointer|resource|allocation|leak|destructor)\\b", task, re.I))
+    cpp_task = bool(re.search(r"\b(c\+\+|cpp|native|vulkan|renderer|memory|pointer|resource|allocation|leak|destructor)\b", task, re.I))
     anchors = {
         "scene_actions", "ashen_scene_actions", "applyagentactions",
         "findagenttarget", "add_object", "transform_object",
@@ -46,7 +46,9 @@ def context_files(paths, task):
         except OSError:
             continue
         lowpath = p.lower()
-        searchable = lowpath + "\\n" + "\\n".join(lines).lower()
+        searchable = lowpath + "
+" + "
+".join(lines).lower()
         score = sum(18 for term in terms if term in lowpath)
         score += min(36, sum(2 for term in terms if term in searchable))
         score += sum(8 for anchor in anchors if anchor in lowpath)
@@ -177,7 +179,7 @@ def main():
     if not task: raise SystemExit("Task is empty")
     paths=tracked_sources()
     # Fail clearly when a task names a source file that is not present in this repository.
-    requested_files = re.findall(r"(?i)(?:[a-z0-9_./-]+)\\.(?:cpp|h|hpp|kt|vert|frag)", task)
+    requested_files = re.findall(r"(?i)(?:[a-z0-9_./-]+)\.(?:cpp|h|hpp|kt|vert|frag)", task)
     for requested in requested_files:
         basename = pathlib.PurePosixPath(requested).name.lower()
         matches = [p for p in paths if pathlib.PurePosixPath(p).name.lower() == basename]
