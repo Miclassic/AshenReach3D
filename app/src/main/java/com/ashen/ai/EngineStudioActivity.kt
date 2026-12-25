@@ -744,6 +744,23 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             applied++
                         }
                     }
+                    "procedural_mesh" -> {
+                        if (sceneObjects.size >= 256) continue
+                        val mesh = try { ProceduralMeshFactory.fromAction(action) } catch (_: Throwable) { continue }
+                        val id = nextObjectId++
+                        val created = try { NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0) } catch (_: Throwable) { false }
+                        if (!created) continue
+                        val obj = StudioObject(id, action.optString("name", mesh.name).take(40), 0f, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0, mesh)
+                        sceneObjects.add(obj)
+                        if (uploadMesh(obj)) {
+                            activeObjectId = id
+                            applied++
+                        } else {
+                            sceneObjects.remove(obj)
+                            NativeEngineBridge.nativeRemoveObject(id)
+                        }
+                    }
                     "set_mesh" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         val positionsJson = action.optJSONArray("positions") ?: continue

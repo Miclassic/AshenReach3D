@@ -87,3 +87,10 @@
 
 ## Что делать первым
 Начать со Stage 0 и Stage 1. Не пытаться сразу строить весь Blender/Unreal feature set. Первый настоящий milestone — Android-приложение с собственным C++ Vulkan runtime, которое стабильно запускается на двух классах устройств. Затем — редактируемый 3D-объект. Только после этого подключать генерацию и расширенные редакторские подсистемы.
+
+
+## Procedural modeling core (implemented first layer)
+
+The Studio scene executor now exposes `procedural_mesh` for rounded/bevelled boxes, profile-based lathes, polyline sweeps and convex-profile extrusion. It can optionally split each triangle once, computes normals/UVs, validates limits, and reports topology diagnostics through `MeshQualityAnalyzer`. The resulting indexed mesh is created as a normal scene object and uses the same save/undo/JNI/Vulkan upload path as custom meshes.
+
+Remaining work is intentionally explicit: general edge bevel, Loop/Catmull-Clark smoothing, arbitrary polygon extrusion, editable topology operators, sculpting, seam-aware UV unwrap/packing, PBR shader/material binding, component hierarchy integration, and Asha's inspect-repair loop. The current procedural layer must not be described as completion of those capabilities.
