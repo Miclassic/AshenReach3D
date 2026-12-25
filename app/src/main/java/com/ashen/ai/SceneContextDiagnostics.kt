@@ -128,7 +128,7 @@ internal object SceneContextDiagnostics {
                 else -> "текстурные данные есть, но длина не совпадает с ожидаемыми RGBA-байтами"
             }
             out.append("; texture=").append(textureState)
-            val textureSummary = textureColorSummary(encodedTexture, expectedBytes)
+            val textureSummary = textureColorSummary(encodedTexture, expectedBytes, item.textureWidth)
             if (textureSummary.isNotBlank()) out.append("; textureColors=").append(textureSummary)
 
             // StudioObject has no material/materialId/materialSlots field. The native renderer
@@ -164,7 +164,7 @@ internal object SceneContextDiagnostics {
         return out.toString()
     }
 
-    private fun textureColorSummary(encoded: String, expectedBytes: Long): String {
+    private fun textureColorSummary(encoded: String, expectedBytes: Long, width: Int): String {
         if (encoded.isBlank() || expectedBytes <= 0L) return ""
         return try {
             val rgba = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
@@ -186,7 +186,6 @@ internal object SceneContextDiagnostics {
                     ((key ushr 8) and 0xff).toInt(), (key and 0xff).toInt(), entry.value)
             }
             val total = rgba.size / 4
-            val width = kotlin.math.sqrt(total.toDouble()).toInt().coerceAtLeast(1)
             var black = 0
             var white = 0
             var gray = 0
