@@ -1307,7 +1307,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
     private fun applyProceduralMaterial(obj: StudioObject, material: String) {
-        val size = 64
+        val size = 32
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1330,36 +1330,36 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 for (i in 0..15) {
                     paint.color = palette[1 + (i % 2)]
                     paint.strokeWidth = if (i % 4 == 0) 2.2f else 0.8f
-                    val y = i * 4f + ((i * 7) % 5)
-                    canvas.drawLine(0f, y, 64f, y + ((i % 3) - 1) * 2f, paint)
+                    val y = i * 2f + ((i * 3) % 3)
+                    canvas.drawLine(0f, y, 32f, y + ((i % 3) - 1), paint)
                 }
                 paint.color = 0xffb78a55.toInt(); paint.strokeWidth = 1.1f
-                for (x in 4..60 step 12) canvas.drawLine(x.toFloat(), 0f, x.toFloat() + 4f, 64f, paint)
+                for (x in 2..30 step 6) canvas.drawLine(x.toFloat(), 0f, x.toFloat() + 2f, 32f, paint)
             }
             "fabric" -> {
                 for (i in 0..31 step 2) {
                     paint.color = if (i % 4 == 0) palette[1] else palette[2]
                     paint.strokeWidth = 1f
-                    canvas.drawLine(i.toFloat(), 0f, i.toFloat(), 64f, paint)
-                    canvas.drawLine(0f, i.toFloat(), 64f, i.toFloat(), paint)
+                    canvas.drawLine(i.toFloat(), 0f, i.toFloat(), 32f, paint)
+                    canvas.drawLine(0f, i.toFloat(), 32f, i.toFloat(), paint)
                 }
             }
             "metal", "brass" -> {
-                for (i in -64..64 step 8) {
+                for (i in -32..32 step 4) {
                     paint.color = palette[1]; paint.strokeWidth = 1.2f
-                    canvas.drawLine(i.toFloat(), 0f, (i + 64).toFloat(), 64f, paint)
+                    canvas.drawLine(i.toFloat(), 0f, (i + 32).toFloat(), 32f, paint)
                 }
             }
             "green", "cream", "glow" -> {
                 paint.color = palette[1]
-                canvas.drawRect(0f, 0f, 64f, 5f, paint)
-                canvas.drawRect(0f, 59f, 64f, 64f, paint)
+                canvas.drawRect(0f, 0f, 32f, 3f, paint)
+                canvas.drawRect(0f, 29f, 32f, 32f, paint)
                 paint.color = palette[2]
-                canvas.drawLine(4f, 8f, 60f, 8f, paint)
+                canvas.drawLine(2f, 4f, 30f, 4f, paint)
             }
             else -> {
                 paint.color = palette[1]; paint.strokeWidth = 1f
-                for (y in 0..64 step 8) canvas.drawLine(0f, y.toFloat(), 64f, y.toFloat(), paint)
+                for (y in 0..32 step 4) canvas.drawLine(0f, y.toFloat(), 32f, y.toFloat(), paint)
             }
         }
         val pixels = IntArray(size * size)
@@ -1758,7 +1758,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val after = captureEditState()
         if (before == after) return
         undoHistory.add(before)
-        if (undoHistory.size > 100) undoHistory.removeAt(0)
+        // Room assemblies contain many textured parts; keep their undo snapshots bounded.
+        val undoLimit = if (sceneObjects.size > 64) 12 else 100
+        while (undoHistory.size > undoLimit) undoHistory.removeAt(0)
         redoHistory.clear()
         updateHistoryControls()
         saveScene()
