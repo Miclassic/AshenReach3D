@@ -11,6 +11,40 @@ import java.net.URL
 object ReferenceResearch {
     data class Reference(val title: String, val pageUrl: String, val imageUrl: String, val license: String, val artist: String)
 
+    /**
+     * Ordinary object/scene creation requests should also receive visual references.
+     * The vocabulary is intentionally bounded to concrete 3D subjects to avoid searching
+     * for unrelated requests such as creating accounts, documents or reminders.
+     */
+    internal fun shouldSearchForCreation(prompt: String): Boolean {
+        val text = prompt.lowercase().replace('ё', 'е')
+        val creation = listOf("создай", "создать", "сделай", "сделать", "построй", "построить",
+            "смоделируй", "сгенерируй", "изготовь", "create", "make", "build", "model")
+        val subjects = listOf("комнат", "интерьер", "стол", "стул", "кресл", "ламп", "абажур",
+            "печатн", "машинк", "клавиатур", "мыш", "монитор", "компьютер", "мебел",
+            "предмет", "модель", "двер", "окн", "шкаф", "полк", "диван", "room", "desk",
+            "chair", "lamp", "typewriter", "keyboard", "mouse", "furniture", "interior")
+        return creation.any(text::contains) && subjects.any(text::contains)
+    }
+
+    /** Turns a Russian creation prompt into a compact Commons query for recognizable props. */
+    internal fun creationSearchQuery(prompt: String): String {
+        val text = prompt.lowercase().replace('ё', 'е')
+        val terms = listOf(
+            "room interior" to listOf("комнат", "интерьер"),
+            "dark wooden desk" to listOf("стол"),
+            "gaming chair" to listOf("игров", "кресл", "стул"),
+            "vintage typewriter" to listOf("печатн", "машинк"),
+            "green desk lamp" to listOf("ламп", "абажур"),
+            "computer keyboard" to listOf("клавиатур"),
+            "computer mouse" to listOf("мыш"),
+            "computer monitor" to listOf("монитор")
+        )
+        val selected = terms.filter { (_, keys) -> keys.any(text::contains) }.map { it.first }
+        return (selected.ifEmpty { listOf(prompt.trim()) }).distinct().joinToString(" ")
+            .take(180)
+    }
+
     fun search(query: String, limit: Int = 5): List<Reference> {
         val clean = query.trim().take(180)
         if (clean.length < 3) return emptyList()
