@@ -800,25 +800,41 @@ bool createGpuTexture(Renderer& r, int objectId, int width, int height,
 }
 
 bool syncGpuTextures(Renderer& r) {
-    std::vector<SceneObject> objects;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    // Snapshot only texture metadata and shared pixel ownership. Copying SceneObject here
+    // also deep-copies every custom mesh, even though texture sync never reads that geometry.
+    struct TextureSnapshot {
+        int id;
+        int width;
+        int height;
+        bool hasUvs;
+        std::shared_ptr<const std::vector<uint8_t>> pixels;
+    };
+    std::vector<TextureSnapshot> textures;
+    {
+        std::lock_guard<std::mutex> lock(g_sceneMutex);
+        textures.reserve(g_sceneObjects.size());
+        for (const auto& object : g_sceneObjects) {
+            textures.push_back({object.id, object.textureWidth, object.textureHeight,
+                                object.customHasUvs, object.textureRgba});
+        }
+    }
     std::unordered_map<int,bool> live;
-    for(const auto& object:objects) {
-        const bool valid=object.customHasUvs && object.textureWidth>0 && object.textureHeight>0 &&
-            object.textureWidth<=128 && object.textureHeight<=128 && object.textureRgba &&
-            object.textureRgba->size()==static_cast<size_t>(object.textureWidth)*static_cast<size_t>(object.textureHeight)*4u;
+    for(const auto& texture:textures) {
+        const bool valid=texture.hasUvs && texture.width>0 && texture.height>0 &&
+            texture.width<=128 && texture.height<=128 && texture.pixels &&
+            texture.pixels->size()==static_cast<size_t>(texture.width)*static_cast<size_t>(texture.height)*4u;
         if(!valid) continue;
-        live[object.id]=true;
-        const auto* source=object.textureRgba.get();
-        const auto found=r.textures.find(object.id);
+        live[texture.id]=true;
+        const auto* source=texture.pixels.get();
+        const auto found=r.textures.find(texture.id);
         if(found!=r.textures.end() && found->second.source==source &&
-           found->second.width==object.textureWidth && found->second.height==object.textureHeight) continue;
+           found->second.width==texture.width && found->second.height==texture.height) continue;
         if(!ok(vkDeviceWaitIdle(r.device))) return false;
         if(found!=r.textures.end()) { destroyGpuTexture(r,found->second);r.textures.erase(found); }
         GpuTexture uploaded{};
-        if(!createGpuTexture(r,object.id,object.textureWidth,object.textureHeight,
-                             object.textureRgba->data(),source,uploaded)) return false;
-        r.textures.emplace(object.id,std::move(uploaded));
+        if(!createGpuTexture(r,texture.id,texture.width,texture.height,
+                             texture.pixels->data(),source,uploaded)) return false;
+        r.textures.emplace(texture.id,std::move(uploaded));
     }
     for(auto it=r.textures.begin();it!=r.textures.end();) {
         if(live.find(it->first)==live.end()) {
