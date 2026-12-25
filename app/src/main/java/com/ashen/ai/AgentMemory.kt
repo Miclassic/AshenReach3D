@@ -112,7 +112,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
     fun recall(query: String, limit: Int = 8): String {
         val tokens = query.lowercase(Locale.ROOT)
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-            .split(" ").filter { it.length >= 3 }.distinct().take(12)
+            .split(" ").filter { it.length >= 2 }.distinct().take(12)
         if (tokens.isEmpty()) return ""
         val rows = readableDatabase.rawQuery(
             "SELECT id, category, content, sources, confidence FROM knowledge WHERE status='verified' ORDER BY confidence DESC, use_count DESC LIMIT 300",
