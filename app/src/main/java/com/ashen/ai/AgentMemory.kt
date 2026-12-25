@@ -39,6 +39,32 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
             )
         """.trimIndent())
         db.execSQL("CREATE INDEX knowledge_status_idx ON knowledge(status)")
+        seedCoreKnowledge(db)
+    }
+
+
+    private fun seedCoreKnowledge(db: SQLiteDatabase) {
+        val facts = listOf(
+            "mesh" to "Треугольная грань задаётся тремя индексами вершин; индексы должны быть целыми, находиться в диапазоне массива вершин и не образовывать треугольники нулевой площади.",
+            "mesh" to "Для замкнутой ориентируемой поверхности согласованный порядок обхода вершин определяет направление нормалей; перепутанный winding приводит к перевёрнутым граням и проблемам back-face culling.",
+            "mesh" to "Нормали описывают направление поверхности и должны быть нормализованы; при неравномерном масштабировании нормали преобразуют обратной транспонированной матрицей модели.",
+            "topology" to "У замкнутой двухмногообразной сетки каждое ребро принадлежит ровно двум граням; открытые границы допустимы только если они задуманы.",
+            "uv" to "UV-развёртка сопоставляет вершинам координаты текстуры; на швах одну геометрическую позицию часто приходится дублировать с разными UV.",
+            "materials" to "В metallic-roughness PBR metallic задаёт металлический характер материала, roughness управляет шириной и размытием бликов; это разные параметры и их нельзя подменять цветом.",
+            "modeling" to "Сложный предмет следует разбивать на логические компоненты с независимой геометрией и трансформациями, если детали должны редактироваться отдельно.",
+            "modeling" to "Один референс показывает только один ракурс; скрытые стороны и внутреннее устройство нельзя объявлять установленными фактами без дополнительных источников.",
+            "validation" to "Перед загрузкой меша проверяют конечность координат, диапазоны индексов, вырожденные треугольники, согласованность размеров нормалей и UV.",
+            "workflow" to "Надёжный цикл процедурного моделирования: определить размеры и компоненты, построить геометрию, проверить топологию и нормали, назначить UV и материалы, затем оценить результат."
+        )
+        facts.forEach { (category, content) ->
+            val normalized = content.lowercase(Locale.ROOT).replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ").trim()
+            val values = ContentValues().apply {
+                put("category", category); put("content", content); put("normalized", normalized)
+                put("sources", "Встроенная проверенная база инженерных принципов")
+                put("confidence", 1.0); put("status", "verified"); put("created_at", System.currentTimeMillis())
+            }
+            db.insertWithOnConflict("knowledge", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
