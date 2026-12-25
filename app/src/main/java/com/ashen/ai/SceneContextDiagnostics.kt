@@ -102,7 +102,66 @@ internal object SceneContextDiagnostics {
                 textureRgbaBase64 = item.optString("textureRgba", "")
             )
         }
-        return format(snapshots, objects.length(), savedAtEpochMs)
+        return formatCompact(snapshots, objects.length(), savedAtEpochMs)
+    }
+
+    /**
+     * Compact prompt representation: keeps one machine-checked result per saved object.
+     * The full human-readable formatter remains available for local diagnostics/tests.
+     */
+    fun formatCompact(
+        objects: List<SceneObjectSnapshot>,
+        totalObjectCount: Int = objects.size,
+        savedAtEpochMs: Long = 0L,
+        maxChars: Int = 5_500
+    ): String {
+        val out = StringBuilder("ASHEN SCENE QA (saved snapshot; not a render screenshot)\\n")
+        out.append("objects=").append(totalObjectCount)
+            .append("; listed=").append(objects.size)
+            .append("; savedAt=").append(if (savedAtEpochMs > 0L) savedAtEpochMs else "unknown")
+            .append('\\n')
+        var listed = 0
+        for (item in objects) {
+            val mesh = item.mesh
+            val line = buildString {
+                append("#").append(item.id).append(" ").append(item.name.take(48))
+                append(" pos=(").append(number(item.x)).append(",").append(number(item.y)).append(",").append(number(item.z)).append(")")
+                if (mesh == null) {
+                    append(" builtin=").append(primitiveName(item.meshType))
+                } else {
+                    val indexErrors = mesh.validationIssues.filter {
+                        it.contains("index", ignoreCase = true) || it.contains("Indices")
+                    }
+                    append(" mesh=").append(mesh.name.take(32))
+                    append(" V=").append(mesh.vertexCount)
+                    append(" I=").append(mesh.indexValueCount)
+                    append(" T=").append(mesh.triangleCount)
+                    append(" N=").append(mesh.normalValueCount)
+                    append(" UV=").append(mesh.uvValueCount)
+                    append(" index=").append(if (mesh.indexValueCount > 0 && indexErrors.isEmpty()) "PASS" else "FAIL")
+                    append(" topology=").append(if (mesh.validationIssues.isEmpty() && mesh.indexValueCount > 0) "PASS" else "FAIL")
+                    if (mesh.validationIssues.isNotEmpty()) append(" issues=").append(mesh.validationIssues.take(3).joinToString("|").take(180))
+                    if (mesh.qualitySummary.isNotBlank()) append(" quality={").append(mesh.qualitySummary.take(170)).append("}")
+                    if (mesh.boundsMin != null && mesh.boundsMax != null) {
+                        append(" size=(")
+                        append(number(mesh.boundsMax[0] - mesh.boundsMin[0])).append(",")
+                        append(number(mesh.boundsMax[1] - mesh.boundsMin[1])).append(",")
+                        append(number(mesh.boundsMax[2] - mesh.boundsMin[2])).append(")")
+                    }
+                }
+            }
+            val separator = if (listed == 0) "" else "\\n"
+            if (out.length + separator.length + line.length + 260 > maxChars) break
+            out.append(separator).append(line)
+            listed++
+        }
+        if (listed < totalObjectCount) {
+            out.append("\\nOMITTED=").append(totalObjectCount - listed)
+                .append(" (prompt budget; these objects were NOT checked by the model)")
+        }
+        out.append("\\nPASS means MeshData.validate accepted saved arrays; it does not prove visual quality or correct shape.")
+        out.append("\\nBoundary edges may be valid for open surfaces. No visual/render validation is available from this snapshot.")
+        return out.toString()
     }
 
     /** Pure formatter kept separate from Android JSON APIs so it can be unit-tested on the JVM. */
