@@ -68,8 +68,8 @@ def context_files(paths, task):
         for score, p, lines in native:
             index.append({"path": p, "lines": len(lines), "relevance": score})
         resource_api = re.compile(
-            r"\\b(vk(Create|Destroy|Allocate|Free|Bind)|destroy[A-Z]\\w*|"
-            r"create[A-Z]\\w*|init[A-Z]\\w*|cleanup[A-Z]\\w*)"
+            r"\b(vk(Create|Destroy|Allocate|Free|Bind)|destroy[A-Z]\w*|"
+            r"create[A-Z]\w*|init[A-Z]\w*|cleanup[A-Z]\w*)"
         )
         for score, p, lines in native:
             hits = [i for i, line in enumerate(lines) if resource_api.search(line)]
@@ -85,11 +85,11 @@ def context_files(paths, task):
                 else:
                     spans.append((a, b))
             chunks = [
-                f"--- lifecycle context lines {start+1}-{end} ---\\n" +
-                "\\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
+                f"--- lifecycle context lines {start+1}-{end} ---\n" +
+                "\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
                 for start, end in spans
             ]
-            excerpt = "\\n\\n".join(chunks)
+            excerpt = "\n\n".join(chunks)
             if len(excerpt) > MAX_TOTAL:
                 # Tighten surrounding context while retaining every matching
                 # API call and all renderer handle declarations.
@@ -103,11 +103,11 @@ def context_files(paths, task):
                     else:
                         spans.append((a, b))
                 chunks = [
-                    f"--- lifecycle context lines {start+1}-{end} ---\\n" +
-                    "\\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
+                    f"--- lifecycle context lines {start+1}-{end} ---\n" +
+                    "\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
                     for start, end in spans
                 ]
-                excerpt = "\\n\\n".join(chunks)
+                excerpt = "\n\n".join(chunks)
             if len(excerpt) > MAX_TOTAL:
                 raise RuntimeError(
                     f"Vulkan lifecycle index for {p} is {len(excerpt)} chars, "
