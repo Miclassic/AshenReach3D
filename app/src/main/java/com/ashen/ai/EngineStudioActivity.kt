@@ -1493,10 +1493,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             var minOverlap=Float.POSITIVE_INFINITY
             var hasSeparatedAxis=false
             var largestAxisGap=0f
+            val ea=localHalfExtents(moving);val eb=localHalfExtents(other)
             for(raw in tests){
                 val len=sqrt(dot(raw,raw));if(len<1e-5f)continue
                 val n=floatArrayOf(raw[0]/len,raw[1]/len,raw[2]/len)
-                val ea=localHalfExtents(moving);val eb=localHalfExtents(other)
                 val ra=moving.scale*(ea[0]*kotlin.math.abs(dot(n,a[0]))+ea[1]*kotlin.math.abs(dot(n,a[1]))+ea[2]*kotlin.math.abs(dot(n,a[2])))
                 val rb=other.scale*(eb[0]*kotlin.math.abs(dot(n,b[0]))+eb[1]*kotlin.math.abs(dot(n,b[1]))+eb[2]*kotlin.math.abs(dot(n,b[2])))
                 val overlap=ra+rb-kotlin.math.abs(dot(delta,n))
@@ -1534,10 +1534,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val tests=mutableListOf<FloatArray>();tests.addAll(a);tests.addAll(b)
                 for(i in 0..2)for(j in 0..2)tests.add(cross(a[i],b[j]))
                 var min=Float.POSITIVE_INFINITY;var best:FloatArray?=null;var separated=false
+                val ea=localHalfExtents(moving);val eb=localHalfExtents(other)
                 for(raw in tests){
                     val len=sqrt(dot(raw,raw));if(len<1e-5f)continue
                     val n=floatArrayOf(raw[0]/len,raw[1]/len,raw[2]/len)
-                    val ea=localHalfExtents(moving);val eb=localHalfExtents(other)
                     val ra=moving.scale*(ea[0]*kotlin.math.abs(dot(n,a[0]))+ea[1]*kotlin.math.abs(dot(n,a[1]))+ea[2]*kotlin.math.abs(dot(n,a[2])))
                     val rb=other.scale*(eb[0]*kotlin.math.abs(dot(n,b[0]))+eb[1]*kotlin.math.abs(dot(n,b[1]))+eb[2]*kotlin.math.abs(dot(n,b[2])))
                     val signed=dot(delta,n);val overlap=ra+rb-kotlin.math.abs(signed)
