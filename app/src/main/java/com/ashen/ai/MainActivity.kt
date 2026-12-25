@@ -542,6 +542,7 @@ class MainActivity : Activity() {
                 val referenceBitmap = if (imageForRequest == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnail(references.first()) else null
                 val imageForModel = imageForRequest ?: referenceBitmap
                 val userMessage = JSONObject().put("role", "user")
+                val userContent = prompt + (if (referenceContext.isNotBlank()) "\n\n" + referenceContext else "") + (if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else "")
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
                     val scaled = if (imageForModel.width > 1440) Bitmap.createScaledBitmap(imageForModel, 1440, (imageForModel.height * 1440f / imageForModel.width).toInt(), true) else imageForModel
