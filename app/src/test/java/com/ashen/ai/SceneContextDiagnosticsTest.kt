@@ -33,7 +33,8 @@ class SceneContextDiagnosticsTest {
         assertTrue(result.contains("localBoundsMin=(-1.0000,-0.2000,-0.5000)"))
         assertTrue(result.contains("localBoundsMax=(1.0000,0.2000,0.5000)"))
         assertTrue(result.contains("localSize=(2.0000,0.4000,1.0000)"))
-        assertTrue(result.contains("geometryClass=thin-disc-or-flat-oval candidate"))
+        assertTrue(result.contains("geometryClass=thin-panel-or-flat-plate candidate"))
+        assertTrue(result.contains("worldYRange=(2.2000,2.6000)"))
         assertTrue(result.contains("texture=данные RGBA присутствуют; размер 8x8"))
         assertTrue(result.contains("materialAssignment=НЕ ХРАНИТСЯ"))
         assertTrue(result.contains("creationSource=не записывается"))
@@ -59,6 +60,7 @@ class SceneContextDiagnosticsTest {
 
     @Test fun missingNameDoesNotMeanMissingVisualArtifact() {
         val result = SceneContextDiagnostics.format(emptyList(), totalObjectCount = 0)
+        assertTrue(result.contains("geometryClass основан только на AABB"))
         assertTrue(result.contains("Отсутствие объекта с названием «овал» НЕ означает"))
         assertTrue(result.contains("артефактом рендеринга"))
         assertTrue(result.contains("не отвечай просто «объект не найден»"))
