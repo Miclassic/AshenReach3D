@@ -857,6 +857,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     "create_keyboard" -> {
                         if (createStandardKeyboard()) applied++
                     }
+                    "create_room_demo" -> {
+                        if (createRoomDemo()) applied++
+                    }
+                    "redesign_lamp" -> {
+                        if (redesignLamp()) applied++
+                    }
                     "procedural_mesh" -> {
                         if (sceneObjects.size >= 256) continue
                         val mesh = try { ProceduralMeshFactory.fromAction(action) } catch (_: Throwable) { continue }
@@ -959,7 +965,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             try { AgentMemory(this).recordSuccessfulSceneActions(actions, applied) } catch (_: Exception) { /* Learning must not interrupt scene editing. */ }
             val isAssembly = (0 until actions.length()).any {
                 val type = actions.optJSONObject(it)?.optString("type")
-                type == "create_chair" || type == "create_keyboard"
+                type == "create_chair" || type == "create_keyboard" ||
+                    type == "create_room_demo" || type == "redesign_lamp"
             }
             val createdIds = sceneObjects.filter { it.id !in objectIdsBeforeRequest }.map { it.id }.toSet()
             val resultMessage = if (applied == actions.length() && isAssembly) {
@@ -1140,6 +1147,169 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         refreshObjectPicker()
         activeObjectId?.let { selectSceneObject(it) }
         return true
+    }
+
+    /** Build the complete room demo atomically; previous model objects survive until upload succeeds. */
+    private fun createRoomDemo(): Boolean {
+        val parts = try { ProceduralRoomDemo.roomScene() } catch (_: Throwable) { return false }
+        if (parts.isEmpty() || parts.size + 2 > 256) return false
+        if (sceneObjects.size + parts.size > 256) return false
+        if (parts.any { part ->
+                part.mesh.validate().isNotEmpty() ||
+                    runCatching { MeshQualityAnalyzer.inspect(part.mesh) }
+                        .getOrNull()?.let { it.degenerateTriangles > 0 || it.nonManifoldEdges > 0 } != false
+            }) return false
+
+        val created = mutableListOf<StudioObject>()
+        try {
+            for (part in parts) {
+                val id = nextObjectId++
+                if (!NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0))
+                    throw IllegalStateException("Не удалось создать ${part.name}")
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, 0f, 0f, 0f, 1f, 0, part.mesh)
+                applyProceduralMaterial(obj, part.material)
+                sceneObjects.add(obj)
+                created.add(obj)
+                if (!uploadMesh(obj) || !uploadTexture(obj))
+                    throw IllegalStateException("Не удалось загрузить геометрию или материал ${part.name}")
+                if (part.emissive) NativeEngineBridge.nativeSetObjectEmission(id, 1f, 0.82f, 0.48f, 1.8f)
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, 0f, 0f, 0f, 1f)
+            }
+        } catch (_: Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            return false
+        }
+
+        val createdIds = created.map { it.id }.toSet()
+        sceneObjects.filter { it.id != 1 && it.id != 2 && it.id !in createdIds }.toList().forEach { old ->
+            runCatching { NativeEngineBridge.nativeRemoveObject(old.id) }
+            sceneObjects.remove(old)
+        }
+        activeObjectId = created.firstOrNull { it.name == "Стол · столешница" }?.id ?: created.first().id
+        NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
+        refreshObjectPicker()
+        activeObjectId?.let { selectSceneObject(it) }
+        return true
+    }
+
+    /** Replaces only the lamp group. Desk, chair, typewriter and room geometry retain their IDs. */
+    private fun redesignLamp(): Boolean {
+        val parts = try { ProceduralRoomDemo.redesignedLamp() } catch (_: Throwable) { return false }
+        if (parts.isEmpty() || sceneObjects.size + parts.size > 256) return false
+        if (parts.any { it.mesh.validate().isNotEmpty() ||
+                runCatching { MeshQualityAnalyzer.inspect(it.mesh) }.getOrNull()
+                    ?.let { q -> q.degenerateTriangles > 0 || q.nonManifoldEdges > 0 } != false
+            }) return false
+
+        val created = mutableListOf<StudioObject>()
+        try {
+            for (part in parts) {
+                val id = nextObjectId++
+                if (!NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0))
+                    throw IllegalStateException("Не удалось создать ${part.name}")
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, 0f, 0f, 0f, 1f, 0, part.mesh)
+                applyProceduralMaterial(obj, part.material)
+                sceneObjects.add(obj)
+                created.add(obj)
+                if (!uploadMesh(obj) || !uploadTexture(obj))
+                    throw IllegalStateException("Не удалось загрузить материал ${part.name}")
+                if (part.emissive) NativeEngineBridge.nativeSetObjectEmission(id, 1f, 0.82f, 0.48f, 1.8f)
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, 0f, 0f, 0f, 1f)
+            }
+        } catch (_: Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            return false
+        }
+
+        val newIds = created.map { it.id }.toSet()
+        sceneObjects.filter { ProceduralRoomDemo.isLampPart(it.name) && it.id !in newIds }.toList().forEach { old ->
+            runCatching { NativeEngineBridge.nativeRemoveObject(old.id) }
+            sceneObjects.remove(old)
+        }
+        activeObjectId = created.firstOrNull { it.name.endsWith("абажур") }?.id ?: created.first().id
+        NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
+        refreshObjectPicker()
+        activeObjectId?.let { selectSceneObject(it) }
+        return true
+    }
+
+    /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
+    private fun applyProceduralMaterial(obj: StudioObject, material: String) {
+        val size = 64
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val palette = when (material) {
+            "wood" -> intArrayOf(0xff302018.toInt(), 0xff68432b.toInt(), 0xff8a5a35.toInt())
+            "wall" -> intArrayOf(0xff39383a.toInt(), 0xff514b48.toInt(), 0xff625a52.toInt())
+            "fabric" -> intArrayOf(0xff172331.toInt(), 0xff26394b.toInt(), 0xff365064.toInt())
+            "metal" -> intArrayOf(0xff343b42.toInt(), 0xff7c858b.toInt(), 0xffaeb5b8.toInt())
+            "brass" -> intArrayOf(0xff65451f.toInt(), 0xffb58a43.toInt(), 0xffe0bd72.toInt())
+            "ivory" -> intArrayOf(0xff777268.toInt(), 0xffc7c0ad.toInt(), 0xffeee6d0.toInt())
+            "green" -> intArrayOf(0xff123c2a.toInt(), 0xff17633b.toInt(), 0xff36804d.toInt())
+            "cream" -> intArrayOf(0xff8b7857.toInt(), 0xffd5c49e.toInt(), 0xfff0e2c2.toInt())
+            "glow" -> intArrayOf(0xffffb94f.toInt(), 0xffffdf91.toInt(), 0xfffff0c4.toInt())
+            else -> intArrayOf(0xff343434.toInt(), 0xff777777.toInt(), 0xffaaaaaa.toInt())
+        }
+        paint.style = Paint.Style.FILL
+        canvas.drawColor(palette[0])
+        when (material) {
+            "wood" -> {
+                for (i in 0..15) {
+                    paint.color = palette[1 + (i % 2)]
+                    paint.strokeWidth = if (i % 4 == 0) 2.2f else 0.8f
+                    val y = i * 4f + ((i * 7) % 5)
+                    canvas.drawLine(0f, y, 64f, y + ((i % 3) - 1) * 2f, paint)
+                }
+                paint.color = 0xffb78a55.toInt(); paint.strokeWidth = 1.1f
+                for (x in 4..60 step 12) canvas.drawLine(x.toFloat(), 0f, x.toFloat() + 4f, 64f, paint)
+            }
+            "fabric" -> {
+                for (i in 0..31 step 2) {
+                    paint.color = if (i % 4 == 0) palette[1] else palette[2]
+                    paint.strokeWidth = 1f
+                    canvas.drawLine(i.toFloat(), 0f, i.toFloat(), 64f, paint)
+                    canvas.drawLine(0f, i.toFloat(), 64f, i.toFloat(), paint)
+                }
+            }
+            "metal", "brass" -> {
+                for (i in -64..64 step 8) {
+                    paint.color = palette[1]; paint.strokeWidth = 1.2f
+                    canvas.drawLine(i.toFloat(), 0f, (i + 64).toFloat(), 64f, paint)
+                }
+            }
+            "green", "cream", "glow" -> {
+                paint.color = palette[1]
+                canvas.drawRect(0f, 0f, 64f, 5f, paint)
+                canvas.drawRect(0f, 59f, 64f, 64f, paint)
+                paint.color = palette[2]
+                canvas.drawLine(4f, 8f, 60f, 8f, paint)
+            }
+            else -> {
+                paint.color = palette[1]; paint.strokeWidth = 1f
+                for (y in 0..64 step 8) canvas.drawLine(0f, y.toFloat(), 64f, y.toFloat(), paint)
+            }
+        }
+        val pixels = IntArray(size * size)
+        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        val rgba = ByteArray(size * size * 4)
+        for (i in pixels.indices) {
+            val color = pixels[i]; val offset = i * 4
+            rgba[offset] = (color shr 16).toByte()
+            rgba[offset + 1] = (color shr 8).toByte()
+            rgba[offset + 2] = color.toByte()
+            rgba[offset + 3] = (color ushr 24).toByte()
+        }
+        bitmap.recycle()
+        obj.textureWidth = size
+        obj.textureHeight = size
+        obj.textureRgba = rgba
     }
 
     private fun findAgentTarget(query: String): StudioObject? {
