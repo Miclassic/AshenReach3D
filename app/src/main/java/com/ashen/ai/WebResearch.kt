@@ -5,6 +5,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.net.URLDecoder
+import java.net.InetAddress
 
 /**
  * Lightweight public-web research for explicit user requests.
@@ -76,11 +77,12 @@ object WebResearch {
     }
 
     private fun requestText(address: String, maxBytes: Int): String? {
+        if (!isPublicHttps(address)) return null
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 9000
             readTimeout = 12000
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 AshenReach3D/1.0")
             setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5")
         }
@@ -103,6 +105,19 @@ object WebResearch {
             }
             String(bytes, Charsets.UTF_8)
         } finally { connection.disconnect() }
+    }
+
+    private fun isPublicHttps(address: String): Boolean {
+        val url = try { URL(address) } catch (_: Exception) { return false }
+        if (url.protocol != "https" || url.host.isBlank()) return false
+        val host = url.host.lowercase()
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
+        return try {
+            InetAddress.getAllByName(url.host).all { ip ->
+                !ip.isAnyLocalAddress && !ip.isLoopbackAddress &&
+                    !ip.isLinkLocalAddress && !ip.isSiteLocalAddress && !ip.isMulticastAddress
+            }
+        } catch (_: Exception) { false }
     }
 
     private fun decodeSearchUrl(value: String): String {
