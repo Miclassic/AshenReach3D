@@ -426,7 +426,7 @@ object MeshQualityAnalyzer {
             if(twice<1e-8f)degenerate++ else area+=twice*0.5f
             edge(a,b);edge(b,c);edge(c,a)
         }
-        return MeshQualityReport(weldedVertexIds.size,mesh.triangleCount,degenerate,edges.values.count{it==1},edges.values.count{it>2},area,min,max)
+        return MeshQualityReport(p.size,mesh.triangleCount,degenerate,edges.values.count{it==1},edges.values.count{it>2},area,min,max)
     }
     private data class Vec(val x:Float,val y:Float,val z:Float){
         constructor(v:List<Float>):this(v[0],v[1],v[2])
