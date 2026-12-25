@@ -114,6 +114,7 @@ internal object SceneContextDiagnostics {
                     .append("; uvValues=").append(mesh.uvValueCount)
                 appendBounds(out, mesh.boundsMin, mesh.boundsMax)
                 out.append("; geometryClass=").append(geometryClass(mesh.boundsMin, mesh.boundsMax))
+                appendWorldYRange(out, item, mesh.boundsMin, mesh.boundsMax)
             }
             if (mesh == null) out.append("; geometryClass=").append(
                 if (meshType == 1) "sphere/ellipsoid primitive" else primitiveName(meshType) + " primitive"
@@ -153,7 +154,9 @@ internal object SceneContextDiagnostics {
         }
         out.append(
             "\n\nИспользуй ID, имя меша, его локальные границы, размеры, число треугольников, UV и наличие текстуры " +
-                "для анализа ВСЕХ объектов, а не только совпадений по имени. Отсутствие объекта с названием «овал» НЕ означает, " +
+                "для анализа ВСЕХ объектов, а не только совпадений по имени. Для опор сравнивай worldYRange с диапазоном деталей, " +
+                "к которым они должны примыкать; положение центра само по себе не доказывает, что опора висит. geometryClass " +
+                "основан только на AABB и не определяет контур (круг, овал или прямоугольник). Отсутствие объекта с названием «овал» НЕ означает, " +
                 "что видимого овала нет: он может быть частью меша другого объекта, встроенной сферой/эллипсоидом, " +
                 "текстурой, пересечением геометрии или артефактом рендеринга. Ищи кандидатов по geometryClass, localSize, " +
                 "положению и textureColors; отдельно отмечай текстуры с преобладанием чёрного/белого и частыми переходами. " +
@@ -221,12 +224,35 @@ internal object SceneContextDiagnostics {
         val middle = dims[1]
         val largest = dims[2]
         if (largest <= 1e-6) return "degenerate/point-like"
+        val thicknessRatio = smallest / largest
+        val inPlaneRatio = middle / largest
         return when {
-            smallest / largest <= 0.25 && middle / largest >= 0.35 -> "thin-disc-or-flat-oval candidate"
-            smallest / largest <= 0.30 && middle / largest > 0.65 -> "flattened-ellipsoid candidate"
+            thicknessRatio <= 0.25 && inPlaneRatio >= 0.75 -> "thin-panel-or-flat-plate candidate (bounds only; not proof of oval)"
+            thicknessRatio <= 0.25 -> "thin-plate candidate (bounds only; outline unknown)"
+            thicknessRatio <= 0.30 && inPlaneRatio > 0.65 -> "flattened-volume candidate (bounds only)"
             largest / maxOf(smallest, 1e-6) >= 2.5 -> "elongated-bar candidate"
             else -> "balanced-volume candidate"
         }
+    }
+
+    private fun appendWorldYRange(
+        out: StringBuilder,
+        item: SceneObjectSnapshot,
+        min: List<Double>?,
+        max: List<Double>?
+    ) {
+        if (min == null || max == null || min.size != 3 || max.size != 3) return
+        if (kotlin.math.abs(item.rotationX) > 1e-6 ||
+            kotlin.math.abs(item.rotationY) > 1e-6 ||
+            kotlin.math.abs(item.rotationZ) > 1e-6
+        ) {
+            out.append("; worldYRange=requires rotation-aware bounds")
+            return
+        }
+        val a = item.y + min[1] * item.scale
+        val b = item.y + max[1] * item.scale
+        out.append("; worldYRange=(").append(number(minOf(a, b))).append(",")
+            .append(number(maxOf(a, b))).append(")")
     }
 
     private fun primitiveName(meshType: Int): String = when (meshType) {
