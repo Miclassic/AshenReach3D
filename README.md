@@ -103,3 +103,10 @@ Current bounds: up to 65,536 vertices and 32,768 indices per uploaded object. Th
 Custom indexed meshes now carry optional per-vertex normals through the editor save format and JNI upload. If normals are omitted, the native layer derives flat face normals from triangle positions; supplied normals are checked for finite values, matching vertex count, and non-zero length. The current viewport uses the averaged triangle normal for a simple directional diffuse term on custom-mesh vertex colors. Built-in primitive appearance is unchanged.
 
 This is basic normal-aware shading, not a PBR material system. UVs, texture sampling, tangent space/normal maps, per-submesh material assignment, and smooth per-pixel lighting remain future work.
+
+
+## Custom mesh UV transport milestone
+
+The editor's custom-mesh path now accepts optional per-vertex UV pairs. UV arrays are validated against the vertex count, checked for finite values, persisted with scene saves and undo/redo snapshots, and passed through JNI into the native scene's per-corner mesh data. Older scenes and Asha actions without UVs remain supported.
+
+This milestone transports and preserves UV coordinates; it does **not** yet sample textures or change viewport shading. The Vulkan vertex format and shaders remain vertex-color based. Texture resources, sampler binding, material evaluation, and visible UV-driven rendering are still future work.
