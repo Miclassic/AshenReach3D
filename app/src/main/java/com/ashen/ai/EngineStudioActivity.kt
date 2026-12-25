@@ -1098,7 +1098,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
                 .put("meshType", obj.meshType).apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
-                            .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)))
+                            .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
                     } })
         }
         return root.put("objects", objects).toString()
