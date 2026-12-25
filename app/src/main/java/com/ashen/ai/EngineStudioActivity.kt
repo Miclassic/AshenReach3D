@@ -1206,6 +1206,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val root = JSONObject()
                 .put("version", 2)
+                .put("savedAtEpochMs", System.currentTimeMillis())
                 .put("cameraYaw", cameraYaw.toDouble())
                 .put("cameraPitch", cameraPitch.toDouble())
                 .put("cameraZoom", cameraZoom.toDouble())
