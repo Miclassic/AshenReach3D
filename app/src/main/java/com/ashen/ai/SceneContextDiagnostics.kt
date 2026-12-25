@@ -15,7 +15,8 @@ internal data class SceneMeshSnapshot(
     val boundsMin: List<Double>?,
     val boundsMax: List<Double>?,
     val validationIssues: List<String> = emptyList(),
-    val qualitySummary: String = ""
+    val qualitySummary: String = "",
+    val indexValueCount: Int = triangleCount * 3
 )
 
 internal data class SceneObjectSnapshot(
@@ -92,7 +93,8 @@ internal object SceneContextDiagnostics {
                         boundsMin = bounds(positions)?.first,
                         boundsMax = bounds(positions)?.second,
                         validationIssues = validation,
-                        qualitySummary = quality
+                        qualitySummary = quality,
+                        indexValueCount = indices?.length() ?: 0
                     )
                 },
                 textureWidth = item.optInt("textureWidth", 0),
@@ -147,13 +149,18 @@ internal object SceneContextDiagnostics {
                     .append("; meshName=\"").append(mesh.name).append("\"")
                     .append("; vertices=").append(mesh.vertexCount)
                     .append("; triangles=").append(mesh.triangleCount)
+                    .append("; indexValues=").append(mesh.indexValueCount)
+                    .append("; indexArrayState=").append(if (mesh.indexValueCount > 0) "PRESENT" else "MISSING_OR_EMPTY")
                     .append("; normalValues=").append(mesh.normalValueCount)
                     .append("; uvValues=").append(mesh.uvValueCount)
                 appendBounds(out, mesh.boundsMin, mesh.boundsMax)
                 out.append("; geometryClass=").append(geometryClass(mesh.boundsMin, mesh.boundsMax))
+                out.append("; indexIntegrity=").append(
+                    if (mesh.indexValueCount > 0 && mesh.validationIssues.none { it.contains("Indices") || it.contains("index", ignoreCase = true) }) "PASS" else "FAIL_OR_NOT_AVAILABLE"
+                )
                 out.append("; topologyValidation=").append(
-                    if (mesh.validationIssues.isEmpty()) "PASS" else
-                        "FAIL(${mesh.validationIssues.size}): " + mesh.validationIssues.take(4).joinToString(" | ")
+                    if (mesh.validationIssues.isEmpty() && mesh.indexValueCount > 0) "PASS" else
+                        "FAIL(${mesh.validationIssues.size}): " + mesh.validationIssues.take(6).joinToString(" | ").ifBlank { "index array is missing or empty" }
                 )
                 if (mesh.qualitySummary.isNotBlank()) out.append("; meshQuality={").append(mesh.qualitySummary).append("}")
                 appendWorldYRange(out, item, mesh.boundsMin, mesh.boundsMax)
@@ -195,7 +202,10 @@ internal object SceneContextDiagnostics {
             out.append("\n... список ограничен первыми ").append(MAX_OBJECTS).append(" объектами.")
         }
         out.append(
-            "\n\nПроверка topologyValidation оценивает сохранённые массивы positions/indices/normals/uvs; PASS означает структурную валидность по MeshData.validate, " +
+            "\n\nВАЖНО ДЛЯ ИНТЕРПРЕТАЦИИ: indexValues и indexArrayState показывают наличие и размер массива индексов; сами тысячи чисел намеренно не печатаются в текстовый контекст. " +
+                "indexIntegrity=PASS означает, что сохранённый массив индексов присутствовал и не содержал ошибок индексации/полноты треугольников по MeshData.validate. " +
+                "Не утверждай, что индексы отсутствуют, только потому что их значения не перечислены в этом отчёте. Если indexArrayState=MISSING_OR_EMPTY или topologyValidation=FAIL, " +
+                "укажи точную причину из validationIssues. Проверка topologyValidation оценивает сохранённые массивы positions/indices/normals/uvs; PASS означает структурную валидность по MeshData.validate, " +
                 "но не доказывает правильную форму, нормальную ориентацию или визуальное качество. meshQuality дополнительно сообщает вырожденные треугольники, " +
                 "граничные и неманифолдные рёбра и площадь поверхности; boundaryEdges сами по себе не всегда являются ошибкой (например, открытая поверхность). " +
                 "Используй ID, имя меша, его локальные границы, размеры, число треугольников, UV и наличие текстуры " +
