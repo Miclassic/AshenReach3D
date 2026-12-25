@@ -95,6 +95,16 @@ class ProceduralModelingTest {
         assertTrue(mesh.validate().any { it.contains("degenerate") })
     }
 
+    @Test fun roundedBoxNormalsPointOutwardAndUvsAreComplete() {
+        val mesh = ProceduralMeshFactory.roundedBox("outward", 1.2f, 0.8f, 1.0f, 0.08f, 4)
+        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+        for (i in mesh.positions.indices step 3) {
+            val dot = mesh.positions[i] * mesh.normals[i] + mesh.positions[i + 1] * mesh.normals[i + 1] + mesh.positions[i + 2] * mesh.normals[i + 2]
+            assertTrue("normal points inward at vertex ${i / 3}: $dot", dot > 0f)
+        }
+    }
+
     @Test fun deterministicChairHasCompleteEditablePartsWithValidMeshes() {
         val parts = ProceduralFurnitureFactory.modernChair()
         assertEquals(14, parts.size)
@@ -110,10 +120,18 @@ class ProceduralModelingTest {
             assertTrue(part.mesh.positions.all { it in -2.0f..2.0f })
             assertTrue(listOf(part.x, part.y, part.z).all { it in -2.0f..2.0f })
         }
+        assertTrue(parts.all { it.rotationX == 0f && it.rotationY == 0f && it.rotationZ == 0f })
         val worldMinY = parts.minOf { part -> part.mesh.positions.chunked(3).minOf { it[1] } + part.y }
         val worldMaxY = parts.maxOf { part -> part.mesh.positions.chunked(3).maxOf { it[1] } + part.y }
-        assertTrue(worldMinY <= -0.55f)
+        assertEquals(-0.58f, worldMinY, 1e-4f)
         assertTrue(worldMaxY >= 1.5f)
+        val frontLegs = parts.filter { it.name.contains("передняя", true) && it.name.contains("ножка", true) }
+        assertEquals(2, frontLegs.size)
+        frontLegs.forEach { leg ->
+            val bounds = leg.mesh.positions.chunked(3)
+            assertEquals(0.74f, bounds.maxOf { it[1] } - bounds.minOf { it[1] }, 1e-4f)
+            assertEquals(-0.58f, bounds.minOf { it[1] } + leg.y, 1e-4f)
+        }
     }
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
