@@ -85,6 +85,7 @@ internal object SceneContextDiagnostics {
                 "(это данные сцены, НЕ скриншот и НЕ визуальная проверка рендера):"
         )
         out.append("\nОбъектов: ").append(totalObjectCount)
+        out.append("\nСохранено: ").append(if (savedAtEpochMs > 0L) savedAtEpochMs.toString() + " (Unix ms)" else "время сохранения неизвестно")
         out.append("\nТрансформации: position=(x,y,z), rotation=(rotationX,rotationY,rotationZ) в радианах; scale — единый множитель.")
         out.append("\nГраницы меша ниже указаны в локальных координатах до scale и rotation.")
 
@@ -221,7 +222,7 @@ internal object SceneContextDiagnostics {
         val largest = dims[2]
         if (largest <= 1e-6) return "degenerate/point-like"
         return when {
-            smallest / largest <= 0.12 && middle / largest >= 0.35 -> "thin-disc-or-flat-oval candidate"
+            smallest / largest <= 0.25 && middle / largest >= 0.35 -> "thin-disc-or-flat-oval candidate"
             smallest / largest <= 0.30 && middle / largest > 0.65 -> "flattened-ellipsoid candidate"
             largest / maxOf(smallest, 1e-6) >= 2.5 -> "elongated-bar candidate"
             else -> "balanced-volume candidate"
