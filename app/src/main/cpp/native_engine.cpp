@@ -160,6 +160,33 @@ std::vector<SceneObject> g_sceneObjects = {
 int g_selectedObjectId = 102;
 int g_contactObjectId = -1;
 
+struct CachedObjectTransform {
+    float cx, sx, cy, sy, cz, sz, scale;
+    float x, y, z;
+};
+CachedObjectTransform cacheObjectTransform(const ObjectTransform& t) {
+    return {std::cos(t.rotationX), std::sin(t.rotationX),
+            std::cos(t.rotationY), std::sin(t.rotationY),
+            std::cos(t.rotationZ), std::sin(t.rotationZ),
+            t.scale, t.x, t.y, t.z};
+}
+void transformObjectPointCached(const float point[3], const CachedObjectTransform& t,
+                                float& x, float& y, float& z) {
+    const float px=point[0]*t.scale, py=point[1]*t.scale, pz=point[2]*t.scale;
+    const float y1=py*t.cx-pz*t.sx, z1=py*t.sx+pz*t.cx;
+    const float x2=px*t.cy+z1*t.sy, z2=-px*t.sy+z1*t.cy;
+    x=x2*t.cz-y1*t.sz+t.x; y=x2*t.sz+y1*t.cz+t.y; z=z2+t.z;
+}
+void transformObjectDirectionCached(const float direction[3], const CachedObjectTransform& t,
+                                    float& x, float& y, float& z) {
+    const float y1=direction[1]*t.cx-direction[2]*t.sx;
+    const float z1=direction[1]*t.sx+direction[2]*t.cx;
+    const float x2=direction[0]*t.cy+z1*t.sy, z2=-direction[0]*t.sy+z1*t.cy;
+    x=x2*t.cz-y1*t.sz; y=x2*t.sz+y1*t.cz; z=z2;
+    const float length=std::sqrt(x*x+y*y+z*z);
+    if(length>1e-8f){x/=length;y/=length;z/=length;}
+}
+
 void transformObjectDirection(const float direction[3], const ObjectTransform& transform,
                               float& x, float& y, float& z) {
     const float cx=std::cos(transform.rotationX),sx=std::sin(transform.rotationX);
@@ -221,9 +248,18 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
     struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;std::array<float,3> normal{0.0f,1.0f,0.0f};};
     float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
     {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
-    std::vector<SceneObject> objects;int selectedId,contactId;
-    {std::lock_guard<std::mutex> lock(g_sceneMutex);objects=g_sceneObjects;selectedId=g_selectedObjectId;contactId=g_contactObjectId;}
+    // Keep scene objects in place while building this frame. Copying SceneObject here
+    // deep-copied every custom triangle mesh on every frame, causing avoidable CPU spikes.
+    std::lock_guard<std::mutex> sceneLock(g_sceneMutex);
+    const auto& objects = g_sceneObjects;
+    const int selectedId = g_selectedObjectId;
+    const int contactId = g_contactObjectId;
     std::vector<Vertex> out;out.reserve(objects.size()*144);
+    static const std::array<std::vector<MeshTriangle>,4> primitiveMeshes = [] {
+        std::array<std::vector<MeshTriangle>,4> meshes;
+        for (int type=0; type<4; ++type) meshes[static_cast<size_t>(type)] = buildPrimitiveMesh(type);
+        return meshes;
+    }();
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     constexpr float nearPlane=0.12f,farPlane=500.0f;
     auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool greater){
@@ -236,18 +272,20 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
     };
     for(const auto& object:objects){
         const uint32_t objectFirstVertex = static_cast<uint32_t>(out.size());
-        const auto primitiveMesh = object.customMesh.empty() ? buildPrimitiveMesh(object.meshType) : std::vector<MeshTriangle>{};
-        const auto& mesh = object.customMesh.empty() ? primitiveMesh : object.customMesh;
+        const auto& mesh = object.customMesh.empty()
+            ? primitiveMeshes[static_cast<size_t>(std::clamp(object.meshType, 0, 3))]
+            : object.customMesh;
+        const CachedObjectTransform objectTransform = cacheObjectTransform(object.transform);
         for(size_t ti=0;ti<mesh.size();++ti){
             std::vector<CameraVertex> polygon;polygon.reserve(5);
             for(const auto& vertex:mesh[ti]){
-                float x,y,z;transformObjectPoint(vertex.position.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
+                float x,y,z;transformObjectPointCached(vertex.position.data(),objectTransform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
                 const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
                 const bool hasTexture = object.textureWidth > 0 && object.textureHeight > 0 &&
                     object.textureRgba && object.textureRgba->size() ==
                         static_cast<size_t>(object.textureWidth) * static_cast<size_t>(object.textureHeight) * 4u &&
                     object.customHasUvs;
-                float nx,ny,nz;transformObjectDirection(vertex.normal.data(),object.transform,nx,ny,nz);
+                float nx,ny,nz;transformObjectDirectionCached(vertex.normal.data(),objectTransform,nx,ny,nz);
                 const float cnx=nx*cy-nz*sy,cnz=nx*sy+nz*cy,cny=ny*cp-cnz*sp,cnz2=ny*sp+cnz*cp;
                 polygon.push_back({rx,ry,4.2f/zoom-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2}});
             }
