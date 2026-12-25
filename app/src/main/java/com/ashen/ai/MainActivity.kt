@@ -545,8 +545,8 @@ class MainActivity : Activity() {
                 val directImageBitmap = if (directImageUrls.isNotEmpty()) WebResearch.downloadImage(directImageUrls.first()) else null
                 val references = if (wantsReferences && imageForRequest == null && directImageBitmap == null) try { ReferenceResearch.search(prompt) } catch (_: Exception) { emptyList() } else emptyList()
                 val referenceContext = when {
-                    directImageBitmap != null -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: изображение успешно загружено по прямой HTTPS-ссылке \${directImageUrls.first()} и передано модели для визуального анализа."
-                    directImageUrls.isNotEmpty() -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: ссылка обнаружена, но загрузка или декодирование изображения не удались. Не утверждай, что видел изображение. URL: \${directImageUrls.first()}"
+                    directImageBitmap != null -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: изображение успешно загружено по прямой HTTPS-ссылке ${directImageUrls.first()} и передано модели для визуального анализа."
+                    directImageUrls.isNotEmpty() -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: ссылка обнаружена, но загрузка или декодирование изображения не удались. Не утверждай, что видел изображение. URL: ${directImageUrls.first()}"
                     references.isNotEmpty() -> ReferenceResearch.formatReferences(references)
                     wantsReferences -> "Поиск изображений Wikimedia Commons не вернул проверяемых референсов. Не выдумывай источники."
                     else -> ""
