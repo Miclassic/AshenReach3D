@@ -716,6 +716,53 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /** Captures the rendered Vulkan SurfaceView for an honest visual review in the chat. */
+    private fun captureViewportForReview() {
+        if (android.os.Build.VERSION.SDK_INT < 24 || !::surfaceView.isInitialized ||
+            !surfaceView.holder.surface.isValid || surfaceView.width < 2 || surfaceView.height < 2) {
+            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                .putString("last_viewport_review_error", "Снимок viewport недоступен на этом устройстве.")
+                .apply()
+            return
+        }
+        val bitmap = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+        try {
+            android.view.PixelCopy.request(
+                surfaceView,
+                bitmap,
+                { result ->
+                    try {
+                        if (result == android.view.PixelCopy.SUCCESS) {
+                            val scale = minOf(1f, 1200f / maxOf(bitmap.width, bitmap.height).toFloat())
+                            val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                                bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                (bitmap.height * scale).toInt().coerceAtLeast(1), true
+                            ) else bitmap
+                            val bytes = java.io.ByteArrayOutputStream()
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 78, bytes)
+                            val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                                .putString("last_viewport_review_image", encoded)
+                                .remove("last_viewport_review_error")
+                                .apply()
+                            if (scaled !== bitmap) scaled.recycle()
+                        } else {
+                            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                                .putString("last_viewport_review_error", "PixelCopy завершился с кодом $result.")
+                                .apply()
+                        }
+                    } finally { bitmap.recycle() }
+                },
+                android.os.Handler(android.os.Looper.getMainLooper())
+            )
+        } catch (error: Throwable) {
+            bitmap.recycle()
+            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                .putString("last_viewport_review_error", error.message ?: "Не удалось снять кадр viewport.")
+                .apply()
+        }
+    }
+
     private fun uploadMesh(obj: StudioObject): Boolean {
         val mesh = obj.meshData ?: return true
         return try {
@@ -981,6 +1028,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .putString("last_apply_report", resultMessage)
                 .putLong("last_apply_at", System.currentTimeMillis())
                 .apply()
+            val needsVisualReview = applied > 0 && (0 until actions.length()).any {
+                val type = actions.optJSONObject(it)?.optString("type")
+                type == "create_room_demo" || type == "redesign_lamp"
+            }
+            if (needsVisualReview) {
+                getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                    .putBoolean("pending_visual_review", true).apply()
+                surfaceView.postDelayed({ captureViewportForReview() }, 650L)
+            }
         } catch (e: Exception) {
             editStartState = null
             android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
@@ -1642,6 +1698,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     throw IllegalStateException("Не удалось передать сетку объекта ${obj.name} в native renderer")
                 }
                 if (obj.textureRgba.isNotEmpty() && !uploadTexture(obj)) throw IllegalStateException("Не удалось передать текстуру объекта ${obj.name}")
+            }
+            val lampShade = sceneObjects.firstOrNull { it.name == "Настольная лампа · абажур" }
+            if (lampShade != null) {
+                NativeEngineBridge.nativeSetObjectEmission(lampShade.id, 1f, 0.82f, 0.48f, 1.8f)
+                NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
+            } else {
+                NativeEngineBridge.nativeSetPointLight(0f, 0f, 0f, 1f, 1f, 1f, 0f, false)
             }
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
