@@ -6,7 +6,7 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 12000
+MAX_TOTAL = 70000
 ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
@@ -80,15 +80,30 @@ def context_files(paths, task):
                 spans[-1] = (spans[-1][0], max(spans[-1][1], b))
             else:
                 spans.append((a, b))
-        # Limit each file to its three most relevant windows.
-        chunks = []
-        for start, end in spans[:3]:
-            chunk = "\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
-            chunks.append(f"--- lines {start+1}-{end} ---\n{chunk}")
-        excerpt = "\n\n".join(chunks)
+        # For native resource-lifetime work, provide the complete C++ translation
+        # unit so creation and destruction sites can be compared across the file.
+        if cpp_task and p.endswith((".cpp", ".h")):
+            excerpt = (
+                f"--- COMPLETE FILE: lines 1-{len(lines)} ---\n"
+                + "\n".join(f"{n+1}: {line}" for n, line in enumerate(lines))
+            )
+        else:
+            # Other tasks use bounded, relevant windows to control prompt size.
+            chunks = []
+            for start, end in spans[:3]:
+                chunk = "\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
+                chunks.append(f"--- lines {start+1}-{end} ---\n{chunk}")
+            excerpt = "\n\n".join(chunks)
         remaining = MAX_TOTAL - total
+        # Never silently cut a source excerpt: a partial C++ file can hide
+        # matching Vulkan create/destroy calls and produce unsafe conclusions.
         if len(excerpt) > remaining:
-            excerpt = excerpt[:remaining]
+            if cpp_task and p.endswith((".cpp", ".h")):
+                raise RuntimeError(
+                    f"Complete native source {p} ({len(excerpt)} chars) exceeds "
+                    f"remaining context budget ({remaining}); no partial source sent."
+                )
+            continue
         if excerpt.strip():
             files[p] = excerpt
             total += len(excerpt)
