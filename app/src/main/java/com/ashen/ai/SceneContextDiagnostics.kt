@@ -13,7 +13,9 @@ internal data class SceneMeshSnapshot(
     val normalValueCount: Int,
     val uvValueCount: Int,
     val boundsMin: List<Double>?,
-    val boundsMax: List<Double>?
+    val boundsMax: List<Double>?,
+    val validationIssues: List<String> = emptyList(),
+    val qualitySummary: String = ""
 )
 
 internal data class SceneObjectSnapshot(
@@ -55,15 +57,42 @@ internal object SceneContextDiagnostics {
                 scale = item.optDouble("scale", Double.NaN),
                 meshType = item.optInt("meshType", 0),
                 mesh = meshJson?.let {
+                    val normals = it.optJSONArray("normals")
+                    val uvs = it.optJSONArray("uvs")
+                    val positionValues = (0 until (positions?.length() ?: 0))
+                        .map { n -> positions!!.optDouble(n, Double.NaN).toFloat() }
+                    val indexValues = (0 until (indices?.length() ?: 0))
+                        .map { n -> indices!!.optInt(n, -1) }
+                    val normalValues = (0 until (normals?.length() ?: 0))
+                        .map { n -> normals!!.optDouble(n, Double.NaN).toFloat() }
+                    val uvValues = (0 until (uvs?.length() ?: 0))
+                        .map { n -> uvs!!.optDouble(n, Double.NaN).toFloat() }
+                    val meshId = it.optString("id", "не сохранён")
+                    val meshName = it.optString("name", "Без имени")
+                    val meshData = MeshData(
+                        id = meshId, name = meshName, positions = positionValues,
+                        indices = indexValues, normals = normalValues, uvs = uvValues
+                    )
+                    val validation = meshData.validate()
+                    val quality = if (validation.isEmpty()) {
+                        try {
+                            val report = MeshQualityAnalyzer.inspect(meshData)
+                            "degenerateTriangles=${report.degenerateTriangles}; boundaryEdges=${report.boundaryEdges}; " +
+                                "nonManifoldEdges=${report.nonManifoldEdges}; surfaceArea=${number(report.surfaceArea.toDouble())}; " +
+                                "usable=${report.isUsable}"
+                        } catch (_: Throwable) { "quality analysis unavailable" }
+                    } else "not run (structural validation failed)"
                     SceneMeshSnapshot(
-                        id = it.optString("id", "не сохранён"),
-                        name = it.optString("name", "Без имени"),
+                        id = meshId,
+                        name = meshName,
                         vertexCount = (positions?.length() ?: 0) / 3,
                         triangleCount = (indices?.length() ?: 0) / 3,
-                        normalValueCount = it.optJSONArray("normals")?.length() ?: 0,
-                        uvValueCount = it.optJSONArray("uvs")?.length() ?: 0,
+                        normalValueCount = normals?.length() ?: 0,
+                        uvValueCount = uvs?.length() ?: 0,
                         boundsMin = bounds(positions)?.first,
-                        boundsMax = bounds(positions)?.second
+                        boundsMax = bounds(positions)?.second,
+                        validationIssues = validation,
+                        qualitySummary = quality
                     )
                 },
                 textureWidth = item.optInt("textureWidth", 0),
@@ -122,6 +151,11 @@ internal object SceneContextDiagnostics {
                     .append("; uvValues=").append(mesh.uvValueCount)
                 appendBounds(out, mesh.boundsMin, mesh.boundsMax)
                 out.append("; geometryClass=").append(geometryClass(mesh.boundsMin, mesh.boundsMax))
+                out.append("; topologyValidation=").append(
+                    if (mesh.validationIssues.isEmpty()) "PASS" else
+                        "FAIL(${mesh.validationIssues.size}): " + mesh.validationIssues.take(4).joinToString(" | ")
+                )
+                if (mesh.qualitySummary.isNotBlank()) out.append("; meshQuality={").append(mesh.qualitySummary).append("}")
                 appendWorldYRange(out, item, mesh.boundsMin, mesh.boundsMax)
             }
             if (mesh == null) out.append("; geometryClass=").append(
@@ -161,7 +195,10 @@ internal object SceneContextDiagnostics {
             out.append("\n... список ограничен первыми ").append(MAX_OBJECTS).append(" объектами.")
         }
         out.append(
-            "\n\nИспользуй ID, имя меша, его локальные границы, размеры, число треугольников, UV и наличие текстуры " +
+            "\n\nПроверка topologyValidation оценивает сохранённые массивы positions/indices/normals/uvs; PASS означает структурную валидность по MeshData.validate, " +
+                "но не доказывает правильную форму, нормальную ориентацию или визуальное качество. meshQuality дополнительно сообщает вырожденные треугольники, " +
+                "граничные и неманифолдные рёбра и площадь поверхности; boundaryEdges сами по себе не всегда являются ошибкой (например, открытая поверхность). " +
+                "Используй ID, имя меша, его локальные границы, размеры, число треугольников, UV и наличие текстуры "
                 "для анализа ВСЕХ объектов, а не только совпадений по имени. Для опор сравнивай worldYRange с диапазоном деталей, " +
                 "к которым они должны примыкать; положение центра само по себе не доказывает, что опора висит. geometryClass " +
                 "основан только на AABB и не определяет контур (круг, овал или прямоугольник). Отсутствие объекта с названием «овал» НЕ означает, " +
