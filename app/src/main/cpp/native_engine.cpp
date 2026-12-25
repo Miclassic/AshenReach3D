@@ -416,18 +416,32 @@ bool createSwapchain(Renderer& r) {
             if((req.memoryTypeBits&(1u<<m))&&(depthMemoryProperties.memoryTypes[m].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)){type=m;break;}
         if(type==UINT32_MAX) for(uint32_t m=0;m<depthMemoryProperties.memoryTypeCount;++m)
             if(req.memoryTypeBits&(1u<<m)){type=m;break;}
-        if(type==UINT32_MAX) return false;
+        if(type==UINT32_MAX) {
+            vkDestroyImage(r.device, depthImage, nullptr);
+            return false;
+        }
         VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
         allocation.allocationSize=req.size; allocation.memoryTypeIndex=type;
         VkDeviceMemory memory=VK_NULL_HANDLE;
-        if(!ok(vkAllocateMemory(r.device,&allocation,nullptr,&memory))) return false;
-        if(!ok(vkBindImageMemory(r.device,depthImage,memory,0))) return false;
+        if(!ok(vkAllocateMemory(r.device,&allocation,nullptr,&memory))) {
+            vkDestroyImage(r.device, depthImage, nullptr);
+            return false;
+        }
+        if(!ok(vkBindImageMemory(r.device,depthImage,memory,0))) {
+            vkFreeMemory(r.device, memory, nullptr);
+            vkDestroyImage(r.device, depthImage, nullptr);
+            return false;
+        }
         VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         viewInfo.image=depthImage; viewInfo.viewType=VK_IMAGE_VIEW_TYPE_2D; viewInfo.format=depthFormat;
         viewInfo.subresourceRange.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
         viewInfo.subresourceRange.levelCount=1; viewInfo.subresourceRange.layerCount=1;
         VkImageView depthView=VK_NULL_HANDLE;
-        if(!ok(vkCreateImageView(r.device,&viewInfo,nullptr,&depthView))) return false;
+        if(!ok(vkCreateImageView(r.device,&viewInfo,nullptr,&depthView))) {
+            vkDestroyImage(r.device, depthImage, nullptr);
+            vkFreeMemory(r.device, memory, nullptr);
+            return false;
+        }
         r.depthImages.push_back(depthImage); r.depthMemories.push_back(memory); r.depthViews.push_back(depthView);
         VkImageView fbViews[2]={r.views[i],depthView};
         VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
