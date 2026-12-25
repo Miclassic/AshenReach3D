@@ -899,7 +899,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
         // The chair's feet are authored to meet the standard ground plane at y=-0.58.
         // Older or manually edited saves may have lost the environment object entirely.
-        if (sceneObjects.none { it.id == 1 }) {
+        if (sceneObjects.none { it.id == 1 && it.meshType == 3 }) {
+            sceneObjects.firstOrNull { it.id == 1 }?.let { obsolete ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(1) }
+                sceneObjects.remove(obsolete)
+            }
             val groundCreated = try {
                 NativeEngineBridge.nativeAddObject(1, 0f, -0.58f, 0f, 0.7f, 3)
             } catch (_: Throwable) { false }
