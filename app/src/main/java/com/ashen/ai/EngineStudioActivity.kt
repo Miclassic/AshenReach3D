@@ -1709,9 +1709,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
                 if (obj.textureRgba.isNotEmpty() && !uploadTexture(obj)) throw IllegalStateException("Не удалось передать текстуру объекта ${obj.name}")
             }
-            val lampShade = sceneObjects.firstOrNull { it.name == "Настольная лампа · абажур" }
-            if (lampShade != null) {
-                NativeEngineBridge.nativeSetObjectEmission(lampShade.id, 1f, 0.82f, 0.48f, 1.8f)
+            val lampParts = sceneObjects.filter {
+                it.name == "Настольная лампа · абажур" ||
+                    it.name == "Настольная лампа · внутренний рассеиватель"
+            }
+            lampParts.forEach { NativeEngineBridge.nativeSetObjectEmission(it.id, 1f, 0.82f, 0.48f, 1.8f) }
+            if (lampParts.isNotEmpty()) {
                 NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
             } else {
                 NativeEngineBridge.nativeSetPointLight(0f, 0f, 0f, 1f, 1f, 1f, 0f, false)
