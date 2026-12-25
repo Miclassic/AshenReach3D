@@ -1,31 +1,31 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(ashen_engine LANGUAGES CXX)
 
-add_library(ashen_engine SHARED
-    native_engine.cpp
-)
+if(ANDROID)
+    add_library(ashen_engine SHARED
+        native_engine.cpp
+    )
 
-target_compile_features(ashen_engine PRIVATE cxx_std_20)
-target_compile_options(ashen_engine PRIVATE
-    -Wall
-    -Wextra
-    -Wpedantic
-    -Werror=return-type
-)
+    target_compile_features(ashen_engine PRIVATE cxx_std_20)
+    target_compile_options(ashen_engine PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+        -Werror=return-type
+    )
 
-find_library(android-lib android)
-find_library(log-lib log)
-find_library(vulkan-lib vulkan)
+    find_library(android-lib android)
+    find_library(log-lib log)
+    find_library(vulkan-lib vulkan)
 
-target_link_libraries(ashen_engine PRIVATE
-    ${android-lib}
-    ${log-lib}
-    ${vulkan-lib}
-)
+    target_link_libraries(ashen_engine PRIVATE
+        ${android-lib}
+        ${log-lib}
+        ${vulkan-lib}
+    )
+endif()
 
-
-# The mesh data model is header-only so it can be reused by the renderer and
-# host-side validation tests without introducing an Android runtime dependency.
+# Host tests validate the reusable mesh data model without Android/Vulkan headers.
 include(CTest)
 if(BUILD_TESTING AND NOT ANDROID)
     add_executable(ashen_mesh_data_tests mesh_data_tests.cpp)
