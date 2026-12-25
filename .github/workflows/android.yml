@@ -1,6 +1,14 @@
 name: Build Ashen AI APK
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '*.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/**'
   push:
     branches: [main]
     paths:
