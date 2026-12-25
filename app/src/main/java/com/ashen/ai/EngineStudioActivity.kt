@@ -1037,7 +1037,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .putBoolean("pending_visual_review", true)
                     .remove("last_viewport_review_image").remove("last_viewport_review_error")
                     .apply()
-                surfaceView.postDelayed({ captureViewportForReview() }, 650L)
+                surfaceView.postDelayed({ captureViewportForReview() }, 1000L)
             } else if ((0 until actions.length()).any {
                     val type = actions.optJSONObject(it)?.optString("type")
                     type == "create_room_demo" || type == "redesign_lamp"
