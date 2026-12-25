@@ -137,13 +137,13 @@ object ReferenceResearch {
     fun formatReferences(refs: List<Reference>): String {
         if (refs.isEmpty()) return "Поиск Wikimedia Commons не вернул проверяемых референсов. Не выдумывай источники."
         return buildString {
-            appendLine("РЕФЕРЕНСЫ WIKIMEDIA COMMONS (получены метаданные, изображения визуально не анализировались):")
+            appendLine("РЕФЕРЕНСЫ WIKIMEDIA COMMONS: получены метаданные и ссылки; миниатюры отправляются vision-модели только если их загрузка завершилась успешно.")
             refs.forEachIndexed { index, ref ->
                 appendLine("${index + 1}. ${ref.title}"); appendLine("Страница: ${ref.pageUrl}"); appendLine("Изображение: ${ref.imageUrl}")
                 if (ref.license.isNotBlank()) appendLine("Лицензия: ${ref.license}")
                 if (ref.artist.isNotBlank()) appendLine("Автор: ${ref.artist}")
             }
-            appendLine("Не утверждай, что визуально изучил изображения. Указывай ссылки и лицензионные метаданные.")
+            appendLine("Если контактный лист изображений был передан вместе с запросом, анализируй только видимые на нём детали. Если изображения не были приложены, не утверждай, что визуально изучил референсы. Указывай ссылки и лицензионные метаданные.")
         }
     }
 
