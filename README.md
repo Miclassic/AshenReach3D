@@ -96,3 +96,10 @@ The editor can now accept indexed triangle geometry for an existing scene object
 
 Current bounds: up to 65,536 vertices and 32,768 indices per uploaded object. The first upload path intentionally carries positions and indices only. Normals, UVs, submesh material slots, PBR materials, exact triangle picking, and GPU-side mesh buffers are not connected yet; the current renderer expands triangles into its CPU-generated vertex-color buffer each frame. This is a functional geometry path, not yet the final high-performance mesh pipeline.
 
+
+
+## Custom mesh normals milestone
+
+Custom indexed meshes now carry optional per-vertex normals through the editor save format and JNI upload. If normals are omitted, the native layer derives flat face normals from triangle positions; supplied normals are checked for finite values, matching vertex count, and non-zero length. The current viewport uses the averaged triangle normal for a simple directional diffuse term on custom-mesh vertex colors. Built-in primitive appearance is unchanged.
+
+This is basic normal-aware shading, not a PBR material system. UVs, texture sampling, tangent space/normal maps, per-submesh material assignment, and smooth per-pixel lighting remain future work.
