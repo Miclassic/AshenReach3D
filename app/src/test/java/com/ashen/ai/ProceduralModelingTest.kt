@@ -123,6 +123,22 @@ class ProceduralModelingTest {
         }
     }
 
+    @Test fun chairUpholsteryUsesRoundedRectangularCushionsNotEllipsoids() {
+        val parts = ProceduralFurnitureFactory.modernChair()
+        val seat = parts.single { it.name == "Кресло · мягкое сиденье" }
+        val back = parts.single { it.name == "Кресло · мягкая спинка" }
+        val seatBounds = seat.mesh.positions.chunked(3)
+        val backBounds = back.mesh.positions.chunked(3)
+        assertEquals(1.08f, seatBounds.maxOf { it[0] } - seatBounds.minOf { it[0] }, 1e-4f)
+        assertEquals(0.92f, seatBounds.maxOf { it[2] } - seatBounds.minOf { it[2] }, 1e-4f)
+        assertEquals(1.00f, backBounds.maxOf { it[0] } - backBounds.minOf { it[0] }, 1e-4f)
+        assertEquals(1.10f, backBounds.maxOf { it[1] } - backBounds.minOf { it[1] }, 1e-4f)
+        assertTrue(seat.mesh.triangleCount < 1000)
+        assertTrue(back.mesh.triangleCount < 1000)
+        assertEquals(0, MeshQualityAnalyzer.inspect(seat.mesh).boundaryEdges)
+        assertEquals(0, MeshQualityAnalyzer.inspect(back.mesh).boundaryEdges)
+    }
+
     @Test fun deterministicChairHasCompleteEditablePartsWithValidMeshes() {
         val parts = ProceduralFurnitureFactory.modernChair()
         assertEquals(14, parts.size)
