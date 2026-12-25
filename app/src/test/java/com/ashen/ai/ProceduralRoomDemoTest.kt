@@ -30,17 +30,19 @@ class ProceduralRoomDemoTest {
         }
     }
 
-    @Test fun lampRedesignScopeMatchesOnlyLampParts() {
-        val names = listOf(
-            "Настольная лампа · абажур",
-            "Настольная лампа · стойка",
-            "Стол · столешница",
-            "Печатная машинка · корпус",
-            "Игровой стул · сиденье"
+    @Test fun lampRedesignScopeMatchesOnlyLampObjectIds() {
+        val existing = listOf(
+            10 to "Настольная лампа · абажур",
+            11 to "Настольная лампа · стойка",
+            12 to "Стол · столешница",
+            13 to "Печатная машинка · корпус",
+            14 to "Игровой стул · сиденье"
         )
-        assertEquals(2, names.count(ProceduralRoomDemo::isLampPart))
+        assertEquals(setOf(10, 11), ProceduralRoomDemo.lampObjectIds(existing))
         assertTrue(ProceduralRoomDemo.redesignedLamp().all { ProceduralRoomDemo.isLampPart(it.name) })
         assertTrue(ProceduralRoomDemo.redesignedLamp().any { it.material == "cream" && it.emissive })
+        val nonLampIds = existing.filterNot { ProceduralRoomDemo.isLampPart(it.second) }.map { it.first }.toSet()
+        assertTrue(nonLampIds.intersect(ProceduralRoomDemo.lampObjectIds(existing)).isEmpty())
     }
 
     @Test fun lampIsEmissiveAndDefaultShadeIsGreen() {
