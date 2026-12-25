@@ -481,6 +481,40 @@ class MainActivity : Activity() {
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
+    /**
+     * Bounds optional context before sending it to Groq. Prompt and saved-scene evidence
+     * are prioritized; oversized optional context is truncated with an explicit marker.
+     */
+    private fun boundedUserContent(
+        prompt: String,
+        scene: String,
+        memory: String,
+        web: String,
+        references: String,
+        suffix: String
+    ): String {
+        val limit = 7000
+        val out = StringBuilder()
+        fun appendSection(value: String, sectionLimit: Int) {
+            if (value.isBlank() || out.length >= limit) return
+            if (out.isNotEmpty()) out.append("\n\n")
+            val available = (limit - out.length).coerceAtLeast(0)
+            val take = minOf(sectionLimit, available)
+            if (take <= 0) return
+            val normalized = value.trim()
+            if (normalized.length <= take) out.append(normalized)
+            else out.append(normalized.take((take - 32).coerceAtLeast(0)))
+                .append("\n[контекст сокращён для лимита запроса]")
+        }
+        appendSection(prompt, 2500)
+        appendSection(scene, 3600)
+        appendSection(memory, 500)
+        appendSection(web, 900)
+        appendSection(references, 500)
+        appendSection(suffix, 500)
+        return out.toString()
+    }
+
     private fun currentSceneContext(prompt: String): String {
         // Include diagnostic scene data for visual symptoms and asset questions, not only
         // prompts that literally contain the word "scene".
@@ -573,7 +607,8 @@ class MainActivity : Activity() {
                 val agentMemory = AgentMemory(this@MainActivity)
                 val memoryContext = try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
                 val sceneContext = currentSceneContext(prompt)
-                val userContent = prompt + (if (memoryContext.isNotBlank()) "\n\n" + memoryContext else "") + (if (webContext.isNotBlank()) "\n\n" + webContext else "") + (if (referenceContext.isNotBlank()) "\n\n" + referenceContext else "") + sceneContext + (if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else "")
+                val visualInstruction = if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else ""
+                val userContent = boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
                     val scaled = if (imageForModel.width > 1440) Bitmap.createScaledBitmap(imageForModel, 1440, (imageForModel.height * 1440f / imageForModel.width).toInt(), true) else imageForModel
