@@ -345,8 +345,13 @@ class MainActivity : Activity() {
                 if (reference != null) reference.recycle()
                 if (composite !== viewport) viewport.recycle()
                 visualCapture = composite
+                val referenceNote = if (reference != null) {
+                    "Фото-референс приложен слева, реальный кадр viewport — справа. Сравни их."
+                } else {
+                    "Фото-референс получить не удалось. Оцени только кадр viewport относительно описания и явно укажи, что сравнение с фото не выполнялось."
+                }
                 input.setText(
-                    "Проведи визуальную проверку сцены ASHEN ENGINE по реальному кадру и фото-референсу. " +
+                    "Проведи визуальную проверку сцены ASHEN ENGINE по реальному кадру. $referenceNote " +
                     "Исходное описание: $reviewDescription. " +
                     "В отчёте перечисли, что совпадает, что не совпадает и что нельзя достоверно оценить. " +
                     "Не утверждай, что исправил сцену: предложи конкретную правку, если она нужна."
@@ -720,7 +725,7 @@ class MainActivity : Activity() {
                 val agentMemory = AgentMemory(this@MainActivity)
                 val memoryContext = try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
                 val sceneContext = currentSceneContext(prompt)
-                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ASHEN ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
+                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ASHEN ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ASHEN ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
