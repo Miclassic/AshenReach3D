@@ -697,21 +697,21 @@ class MainActivity : Activity() {
     private fun showAgentMemory() {
         val memory = AgentMemory(this)
         val candidates = memory.candidates()
-        val summary = "Проверенные знания: ${memory.verifiedCount()}\\nОжидают проверки: ${memory.candidateCount()}\\n\\nАша сохраняет не переписки, а короткие повторно используемые знания. Веб-факты автоматически становятся проверенными только при наличии двух независимых источников; остальные остаются кандидатами."
+        val summary = "Проверенные знания: ${memory.verifiedCount()}\nОжидают проверки: ${memory.candidateCount()}\n\nАша сохраняет не переписки, а короткие повторно используемые знания. Веб-факты автоматически становятся проверенными только при наличии двух независимых источников; остальные остаются кандидатами."
         if (candidates.isEmpty()) {
             android.app.AlertDialog.Builder(this).setTitle("Память и обучение")
-                .setMessage(summary + "\\n\\nСейчас нет новых кандидатов на проверку.")
+                .setMessage(summary + "\n\nСейчас нет новых кандидатов на проверку.")
                 .setPositiveButton("ОК", null).show()
             return
         }
         val labels = candidates.map { "[${it.category}] ${it.content.take(110)}" }.toTypedArray()
         android.app.AlertDialog.Builder(this).setTitle("Память Аши")
-            .setMessage(summary + "\\n\\nВыбери кандидат, чтобы подтвердить или отклонить его.")
+            .setMessage(summary + "\n\nВыбери кандидат, чтобы подтвердить или отклонить его.")
             .setItems(labels) { _, which ->
                 val item = candidates[which]
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Проверка знания")
-                    .setMessage(item.content + "\\n\\nИсточники: " + item.sources + "\\nУверенность модели: " + String.format(Locale.US, "%.0f%%", item.confidence * 100))
+                    .setMessage(item.content + "\n\nИсточники: " + item.sources + "\nУверенность модели: " + String.format(Locale.US, "%.0f%%", item.confidence * 100))
                     .setPositiveButton("Подтвердить") { _, _ ->
                         memory.approve(item.id)
                         addMessage("Ashen AI", "Знание добавлено в проверенную долговременную память.")
