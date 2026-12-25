@@ -51,7 +51,7 @@
 |---|---|---|
 | 0. Android/Vulkan foundation | Приложение, native runtime, базовая сцена и сенсорный редактор | **Частично реализовано** |
 | 1. Scene & Mesh Data Model | Схема меша, массивы вершин/индексов/нормалей/UV, submeshes, PBR slots, компонентная иерархия, валидация и JSON-схема | **Начальная CPU-side модель реализована; интеграция с renderer и сохранением сцены впереди** |
-| 2. Procedural Modeling Core | Произвольная геометрия, extrude, bevel, subdivision, smoothing и mesh validation | Запланировано |
+| 2. Procedural Modeling Core | Генерация rounded/bevelled box, lathe, sweep, convex extrusion, triangle subdivision, нормали, UV и геометрическая диагностика | **Начальный procedural core реализован; полноценные topology-aware bevel/Loop subdivision и sculpting впереди** |
 | 3. Asha Command & Transaction Layer | Полный типизированный API редактора, планирование, транзакции, undo и проверка возможностей | **Частично реализовано** |
 | 4. Visual Research | Поиск референсов, извлечение изображений, анализ ракурсов, источники и лицензии | Запланировано |
 | 5. Image-to-3D Reconstruction | Реконструкция по одному и нескольким изображениям, очистка меша и импорт в сцену | Запланировано |
@@ -136,3 +136,18 @@ This was the initial CPU-side preview milestone. It is superseded by the Vulkan 
 - Texture resources are cached by scene object and source image identity, and released when the assigned image or scene object changes.
 
 Current limits: imported images remain capped at 128×128; one base-color image per object; one mip level; no mipmap generation, anisotropic filtering, PBR material evaluation, normal/roughness/metallic maps, or Asha texture-assignment action. The renderer path is implemented in source and Android CI validates compilation and SPIR-V; on-device visual and Vulkan validation-layer testing is still required.
+
+
+## Procedural modeling core milestone
+
+The editor scene executor now accepts the `procedural_mesh` action and creates a real indexed custom mesh object that can be selected, transformed, saved, undone and uploaded through the existing JNI/Vulkan custom-mesh path.
+
+Implemented generators:
+- Rounded/bevelled box surface with configurable dimensions, bevel radius and face tessellation.
+- Lathe/revolution from a radius-height profile, for turned furniture legs, feet and knobs.
+- Tube sweep along a 3D polyline, for curved rails and supports.
+- Symmetric extrusion of a convex 2D profile.
+- One-pass triangle subdivision with shared edge-midpoint caching.
+- Generated normals, face/cylindrical UV coordinates, structural validation and geometric diagnostics (degenerate triangles, boundary/non-manifold edges, surface area and bounds).
+
+This is a real first procedural geometry layer, not a complete professional modelling suite. Current constraints: extrusion accepts convex profiles only; subdivision is a triangle split rather than full Loop/Catmull-Clark smoothing; bevel is provided by rounded-box generation, not a general edge-selection bevel operator; UV generation is basic and does not perform seam-aware packing; no sculpting, arbitrary vertex/edge/face editing, mesh booleans, automatic retopology or high-poly-to-LOD baking yet. PBR material evaluation is also not implemented in the Vulkan shader. CI compilation and device-side visual verification are separate gates.
