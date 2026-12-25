@@ -48,6 +48,16 @@ object ProceduralMeshFactory {
                 }
                 lathe(name, points, action.optInt("segments", 32))
             }
+            "smooth_sweep" -> {
+                val path = action.optJSONArray("path") ?: error("smooth_sweep requires path [[x,y,z], ...]")
+                val points = (0 until path.length()).map { i ->
+                    val p = path.optJSONArray(i) ?: error("Invalid smooth sweep path point")
+                    require(p.length() >= 3)
+                    Vec3(p.getDouble(0).toFloat(), p.getDouble(1).toFloat(), p.getDouble(2).toFloat())
+                }
+                smoothSweep(name, points, action.optDouble("radius", 0.08).toFloat(),
+                    action.optInt("segments", 10), action.optInt("curve_segments", 6))
+            }
             "sweep" -> {
                 val path = action.optJSONArray("path") ?: error("sweep requires path [[x,y,z], ...]")
                 val points = (0 until path.length()).map { i ->
@@ -246,6 +256,34 @@ object ProceduralMeshFactory {
             indices.addAll(listOf(a,a+1,b,a+1,b+1,b))
         }
         return withComputedNormals(MeshData(name=name,positions=positions,indices=indices,uvs=uvs),true)
+    }
+
+    /** Catmull-Rom-smoothed tube sweep for continuous curved rails and arm supports. */
+    fun smoothSweep(name: String, path: List<Vec3>, radius: Float, segments: Int, curveSegments: Int): MeshData {
+        require(path.size >= 2 && path.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+        require(path.zipWithNext().all { (a, b) -> (b - a).length() > 1e-5f }) {
+            "Smooth sweep control points must not be duplicated"
+        }
+        val steps = curveSegments.coerceIn(2, 16)
+        val sampled = mutableListOf<Vec3>()
+        for (i in 0 until path.lastIndex) {
+            val p0 = path[(i - 1).coerceAtLeast(0)]
+            val p1 = path[i]
+            val p2 = path[i + 1]
+            val p3 = path[(i + 2).coerceAtMost(path.lastIndex)]
+            for (step in 0 until steps) {
+                val t = step.toFloat() / steps
+                val t2 = t * t
+                val t3 = t2 * t
+                val point = (p1 * 2f +
+                    (p2 - p0) * t +
+                    (p0 * 2f - p1 * 5f + p2 * 4f - p3) * t2 +
+                    (p0 * -1f + p1 * 3f - p2 * 3f + p3) * t3) * 0.5f
+                sampled.add(point)
+            }
+        }
+        sampled.add(path.last())
+        return sweep(name, sampled, radius, segments)
     }
 
     /** Extrudes a convex 2D polygon symmetrically along Z. */
