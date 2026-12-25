@@ -27,6 +27,61 @@ object ReferenceResearch {
         return creation.any(text::contains) && subjects.any(text::contains)
     }
 
+    /** Searches each recognizable prop separately so one generic room image does not hide the requested objects. */
+    fun searchForCreation(prompt: String, limit: Int = 6): List<Reference> {
+        val text = prompt.lowercase().replace('ё', 'е')
+        val terms = listOf(
+            "room interior" to listOf("комнат", "интерьер"),
+            "dark wooden desk" to listOf("стол"),
+            "gaming chair" to listOf("игров", "кресл", "стул"),
+            "vintage typewriter" to listOf("печатн", "машинк"),
+            "green desk lamp" to listOf("ламп", "абажур"),
+            "computer keyboard" to listOf("клавиатур"),
+            "computer mouse" to listOf("мыш"),
+            "computer monitor" to listOf("монитор")
+        ).filter { (_, keys) -> keys.any(text::contains) }.map { it.first }
+        if (terms.isEmpty()) return search(prompt, limit)
+        val results = LinkedHashMap<String, Reference>()
+        for (term in terms.take(5)) {
+            for (reference in search(term, 2)) {
+                results.putIfAbsent(reference.imageUrl, reference)
+                if (results.size >= limit.coerceIn(1, 8)) return results.values.toList()
+            }
+        }
+        return results.values.toList()
+    }
+
+    /** Downloads up to four references into a labeled contact sheet for one vision request. */
+    fun downloadThumbnailSheet(references: List<Reference>): Bitmap? {
+        val selected = references.take(4)
+        if (selected.isEmpty()) return null
+        val sheet = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(sheet)
+        canvas.drawColor(android.graphics.Color.rgb(28, 31, 36))
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        selected.forEachIndexed { index, reference ->
+            val source = try { downloadThumbnail(reference) } catch (_: Exception) { null } ?: return@forEachIndexed
+            val cellX = (index % 2) * 256
+            val cellY = (index / 2) * 256
+            val scale = minOf(232f / source.width, 206f / source.height, 1f)
+            val resized = if (scale < 1f) Bitmap.createScaledBitmap(
+                source, (source.width * scale).toInt().coerceAtLeast(1),
+                (source.height * scale).toInt().coerceAtLeast(1), true
+            ) else source
+            val left = cellX + (256 - resized.width) / 2f
+            val top = cellY + (218 - resized.height) / 2f
+            canvas.drawBitmap(resized, left, top, paint)
+            paint.color = android.graphics.Color.argb(220, 12, 14, 18)
+            canvas.drawRect(cellX.toFloat(), (cellY + 218).toFloat(), (cellX + 256).toFloat(), (cellY + 256).toFloat(), paint)
+            paint.color = android.graphics.Color.WHITE
+            paint.textSize = 13f
+            canvas.drawText(reference.title.take(30), cellX + 8f, cellY + 243f, paint)
+            if (resized !== source) resized.recycle()
+            source.recycle()
+        }
+        return sheet
+    }
+
     /** Turns a Russian creation prompt into a compact Commons query for recognizable props. */
     internal fun creationSearchQuery(prompt: String): String {
         val text = prompt.lowercase().replace('ё', 'е')
