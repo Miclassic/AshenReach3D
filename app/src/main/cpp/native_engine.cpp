@@ -109,7 +109,7 @@ struct ObjectTransform {
     float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
     float scale=1.0f;
 };
-struct MeshCorner { std::array<float, 3> position{}; std::array<float, 3> normal{}; };
+struct MeshCorner { std::array<float, 3> position{}; std::array<float, 3> normal{}; std::array<float, 2> uv{}; };
 using MeshTriangle = std::array<MeshCorner, 3>;
 struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; };
 std::mutex g_sceneMutex;
@@ -752,24 +752,30 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, jint objectId,
-        jfloatArray positionArray, jintArray indexArray, jfloatArray normalArray) {
+        jfloatArray positionArray, jintArray indexArray, jfloatArray normalArray, jfloatArray uvArray) {
     if (positionArray == nullptr || indexArray == nullptr) return JNI_FALSE;
     const jsize positionCount = env->GetArrayLength(positionArray);
     const jsize indexCount = env->GetArrayLength(indexArray);
     const jsize normalCount = normalArray == nullptr ? 0 : env->GetArrayLength(normalArray);
+    const jsize uvCount = uvArray == nullptr ? 0 : env->GetArrayLength(uvArray);
+    const jsize vertexCount = positionCount / 3;
     if (normalCount != 0 && normalCount != positionCount) return JNI_FALSE;
+    if (uvCount != 0 && uvCount != vertexCount * 2) return JNI_FALSE;
     if (positionCount < 9 || positionCount % 3 != 0 ||
         positionCount > 65536 * 3 || indexCount < 3 || indexCount % 3 != 0 ||
         indexCount > 32768) return JNI_FALSE;
     std::vector<jfloat> positions(static_cast<size_t>(positionCount));
     std::vector<jint> indices(static_cast<size_t>(indexCount));
     std::vector<jfloat> normals(static_cast<size_t>(normalCount));
+    std::vector<jfloat> uvs(static_cast<size_t>(uvCount));
     env->GetFloatArrayRegion(positionArray, 0, positionCount, positions.data());
     env->GetIntArrayRegion(indexArray, 0, indexCount, indices.data());
     if (normalCount > 0) env->GetFloatArrayRegion(normalArray, 0, normalCount, normals.data());
+    if (uvCount > 0) env->GetFloatArrayRegion(uvArray, 0, uvCount, uvs.data());
     if (env->ExceptionCheck()) { env->ExceptionClear(); return JNI_FALSE; }
     for (const float value : positions) if (!std::isfinite(value)) return JNI_FALSE;
     for (const float value : normals) if (!std::isfinite(value)) return JNI_FALSE;
+    for (const float value : uvs) if (!std::isfinite(value)) return JNI_FALSE;
     std::vector<MeshTriangle> triangles;
     triangles.reserve(static_cast<size_t>(indexCount / 3));
     for (jsize i = 0; i < indexCount; i += 3) {
@@ -797,6 +803,11 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, j
             }
             const auto& n=triangle[static_cast<size_t>(corner)].normal;
             if(std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2])<1e-8f) return JNI_FALSE;
+            if(uvCount>0) {
+                const size_t uvSource=static_cast<size_t>(vertexIndex)*2u;
+                triangle[static_cast<size_t>(corner)].uv[0]=uvs[uvSource];
+                triangle[static_cast<size_t>(corner)].uv[1]=uvs[uvSource+1u];
+            }
         }
         triangles.push_back(triangle);
     }
