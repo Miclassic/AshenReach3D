@@ -181,7 +181,8 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         }return result;
     };
     for(const auto& object:objects){
-        const auto mesh=object.customMesh.empty()?buildPrimitiveMesh(object.meshType):object.customMesh;
+        const auto primitiveMesh = object.customMesh.empty() ? buildPrimitiveMesh(object.meshType) : std::vector<MeshTriangle>{};
+        const auto& mesh = object.customMesh.empty() ? primitiveMesh : object.customMesh;
         for(size_t ti=0;ti<mesh.size();++ti){
             std::vector<CameraVertex> polygon;polygon.reserve(5);
             for(const auto& vertex:mesh[ti]){
