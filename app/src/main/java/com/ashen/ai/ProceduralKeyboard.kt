@@ -15,24 +15,24 @@ object ProceduralKeyboard {
 
     fun standardKeyboard(): List<Part> {
         val parts = mutableListOf<Part>()
-        val caseWidth = 0.88f
-        val caseHeight = 0.04f
-        val caseDepth = 0.30f
-        val caseCenterY = -0.56f
+        val caseWidth = 0.44f
+        val caseHeight = 0.02f
+        val caseDepth = 0.15f
+        val caseCenterY = -0.57f
         val caseTop = caseCenterY + caseHeight * 0.5f
         parts.add(
             Part(
                 "Корпус клавиатуры", 0f, caseCenterY, 0f,
                 ProceduralMeshFactory.roundedBox(
-                    "Корпус клавиатуры", caseWidth, caseHeight, caseDepth, 0.008f, 3
+                    "Корпус клавиатуры", caseWidth, caseHeight, caseDepth, 0.005f, 2
                 )
             )
         )
 
-        val keyWidth = 0.046f
-        val keyHeight = 0.018f
-        val keyDepth = 0.034f
-        val gap = 0.008f
+        val keyWidth = 0.026f
+        val keyHeight = 0.012f
+        val keyDepth = 0.026f
+        val gap = 0.004f
         val columns = 14
         val rows = 5
         val pitchX = keyWidth + gap
@@ -54,7 +54,7 @@ object ProceduralKeyboard {
                         Part(
                             "Пробел", centerX, keyY, z,
                             ProceduralMeshFactory.roundedBox(
-                                "Пробел", width, keyHeight, keyDepth, 0.004f, 2
+                                "Пробел", width, keyHeight, keyDepth, 0.003f, 1
                             )
                         )
                     )
@@ -66,7 +66,7 @@ object ProceduralKeyboard {
                         Part(
                             name, startX + column * pitchX, keyY, z,
                             ProceduralMeshFactory.roundedBox(
-                                name, keyWidth, keyHeight, keyDepth, 0.004f, 2
+                                name, keyWidth, keyHeight, keyDepth, 0.003f, 1
                             )
                         )
                     )
