@@ -218,8 +218,7 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
 }
 std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* drawBatches = nullptr) {
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
-    const float contactColors[6][3]={{0.22f,0.95f,0.34f},{0.08f,0.42f,0.15f},{0.16f,0.78f,0.27f},{0.06f,0.34f,0.12f},{0.19f,0.88f,0.31f},{0.05f,0.27f,0.10f}};
-    struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;};
+    struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;std::array<float,3> normal{0.0f,1.0f,0.0f};};
     float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
     {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
     std::vector<SceneObject> objects;int selectedId,contactId;
@@ -231,7 +230,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
         std::vector<CameraVertex> result;if(input.empty())return result;
         CameraVertex previous=input.back();bool prev=greater?previous.depth>=plane:previous.depth<=plane;
         for(const auto& current:input){bool inside=greater?current.depth>=plane:current.depth<=plane;
-            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane,{previous.uv[0]+(current.uv[0]-previous.uv[0])*t,previous.uv[1]+(current.uv[1]-previous.uv[1])*t},previous.hasUv+(current.hasUv-previous.hasUv)*t});}}
+            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane,{previous.uv[0]+(current.uv[0]-previous.uv[0])*t,previous.uv[1]+(current.uv[1]-previous.uv[1])*t},previous.hasUv+(current.hasUv-previous.hasUv)*t,{previous.normal[0]+(current.normal[0]-previous.normal[0])*t,previous.normal[1]+(current.normal[1]-previous.normal[1])*t,previous.normal[2]+(current.normal[2]-previous.normal[2])*t}});}}
             if(inside)result.push_back(current);previous=current;prev=inside;
         }return result;
     };
@@ -241,7 +240,6 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
         const auto& mesh = object.customMesh.empty() ? primitiveMesh : object.customMesh;
         for(size_t ti=0;ti<mesh.size();++ti){
             std::vector<CameraVertex> polygon;polygon.reserve(5);
-            float normalX=0.0f,normalY=0.0f,normalZ=0.0f;
             for(const auto& vertex:mesh[ti]){
                 float x,y,z;transformObjectPoint(vertex.position.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
                 const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
@@ -249,25 +247,25 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                     object.textureRgba && object.textureRgba->size() ==
                         static_cast<size_t>(object.textureWidth) * static_cast<size_t>(object.textureHeight) * 4u &&
                     object.customHasUvs;
-                polygon.push_back({rx,ry,4.2f/zoom-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f)});
                 float nx,ny,nz;transformObjectDirection(vertex.normal.data(),object.transform,nx,ny,nz);
                 const float cnx=nx*cy-nz*sy,cnz=nx*sy+nz*cy,cny=ny*cp-cnz*sp,cnz2=ny*sp+cnz*cp;
-                normalX+=cnx;normalY+=cny;normalZ+=cnz2;
+                polygon.push_back({rx,ry,4.2f/zoom-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2}});
             }
-            const float normalLength=std::sqrt(normalX*normalX+normalY*normalY+normalZ*normalZ);
-            if(normalLength>1e-8f){normalX/=normalLength;normalY/=normalLength;normalZ/=normalLength;}
-            const float diffuse=std::max(0.0f,normalX*0.35f+normalY*0.82f+normalZ*0.45f);
-            const float customLighting=0.22f+0.78f*diffuse;
             polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
-            const int face=static_cast<int>(ti%6);const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
+            const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
             const float groundColor[3]={0.20f,0.48f,0.25f};
             const float sunColor[3]={1.0f,0.78f,0.20f};
+            const float customColor[3]={0.78f,0.78f,0.78f};
+            const float contactColor[3]={0.16f,0.78f,0.27f};
             for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
                 for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=-point.y*1.55f/point.depth;
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
+                    const float diffuse=std::max(0.0f,point.normal[0]*0.35f+point.normal[1]*0.82f+point.normal[2]*0.45f);
+                    const float customLighting=0.22f+0.78f*diffuse;
                     for(int ch=0;ch<3;++ch){
-                        float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));
-                        v.color[ch]=base*(contact?1.0f:boost)*(object.customMesh.empty()?1.0f:customLighting);
+                        const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?faceColors[static_cast<int>(ti%6)][ch]:customColor[ch])));
+                        const float selectionBoost=contact?1.0f:boost;
+                        v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:customLighting);
                     }
                     out.push_back(v);
                 }
