@@ -41,7 +41,7 @@ def context_files(paths, task):
         "g_renderer", "renderer"
     }
     cpp_task = bool(re.search(
-        r"\\b(c\\+\\+|cpp|native|vulkan|renderer|memory leak|leak|raw pointer|"
+        r"\b(c\\+\\+|cpp|native|vulkan|renderer|memory leak|leak|raw pointer|"
         r"unique_ptr|shared_ptr|destructor|ownership|resource lifetime|material|texture)\\b",
         task.lower()))
     explicit_paths = re.findall(
