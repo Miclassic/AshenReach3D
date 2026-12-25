@@ -506,12 +506,14 @@ class MainActivity : Activity() {
             else out.append(normalized.take((take - 32).coerceAtLeast(0)))
                 .append("\n[контекст сокращён для лимита запроса]")
         }
-        appendSection(prompt, 2500)
-        appendSection(scene, 3600)
-        appendSection(memory, 500)
-        appendSection(web, 900)
-        appendSection(references, 500)
-        appendSection(suffix, 500)
+        // Scene QA is compact and prioritized so every saved object is represented
+        // before optional memory/web/reference context can consume the Groq TPM budget.
+        appendSection(prompt, 1000)
+        appendSection(scene, 5500)
+        appendSection(memory, 150)
+        appendSection(web, 150)
+        appendSection(references, 100)
+        appendSection(suffix, 100)
         return out.toString()
     }
 
