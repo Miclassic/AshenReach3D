@@ -110,6 +110,8 @@ object WebResearch {
     private fun isPublicHttps(address: String): Boolean {
         val url = try { URL(address) } catch (_: Exception) { return false }
         if (url.protocol != "https" || url.host.isBlank()) return false
+        if (url.port != -1 && url.port != 443) return false
+        if (url.userInfo != null) return false
         val host = url.host.lowercase()
         if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
         return try {
