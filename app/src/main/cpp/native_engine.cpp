@@ -438,8 +438,8 @@ bool createSwapchain(Renderer& r) {
         viewInfo.subresourceRange.levelCount=1; viewInfo.subresourceRange.layerCount=1;
         VkImageView depthView=VK_NULL_HANDLE;
         if(!ok(vkCreateImageView(r.device,&viewInfo,nullptr,&depthView))) {
-            vkFreeMemory(r.device, memory, nullptr);
             vkDestroyImage(r.device, depthImage, nullptr);
+            vkFreeMemory(r.device, memory, nullptr);
             return false;
         }
         r.depthImages.push_back(depthImage); r.depthMemories.push_back(memory); r.depthViews.push_back(depthView);
