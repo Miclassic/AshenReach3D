@@ -177,8 +177,7 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
           {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}},{{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
           {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}},{{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
           {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}},{{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}};
-        for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}
-    }
+        for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}    }
     return triangles;
 }
 std::vector<Vertex> cubeVertices(float viewportAspect) {
@@ -237,9 +236,11 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
                         for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost)*(object.customMesh.empty()?1.0f:customLighting);}
                     }
                     out.push_back(v);
+                }
             }
         }
-    }return out;
+    }
+    return out;
 }
 bool createTriangleResources(Renderer& r) {
     const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
@@ -358,7 +359,6 @@ bool createTriangleResources(Renderer& r) {
     vkDestroyShaderModule(r.device, fragmentShader, nullptr);
     return pipelineOk;
 }
-
 bool createSwapchain(Renderer& r) {
     setStatus("Создание swapchain...");
     VkSurfaceCapabilitiesKHR caps{};
@@ -537,8 +537,7 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
         }
         if (r.physical) break;
     }
-    if (!r.physical) { setStatus("ОШИБКА: не найден GPU с graphics + present queue"); return false; }
-    VkPhysicalDeviceProperties selectedProps{};
+    if (!r.physical) { setStatus("ОШИБКА: не найден GPU с graphics + present queue"); return false; }    VkPhysicalDeviceProperties selectedProps{};
     vkGetPhysicalDeviceProperties(r.physical, &selectedProps);
     setStatus(std::string("GPU выбран: ") + selectedProps.deviceName + "; создание VkDevice...");
     const float priority = 1.0f;
@@ -717,8 +716,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
         }
         if(hit&&farT>=0.0f&&nearT<closest) { closest=nearT; pickedId=object.id; }
     }
-    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }
-    return pickedId;
+    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }    return pickedId;
 }
 
 extern "C" JNIEXPORT void JNICALL
