@@ -49,6 +49,30 @@ class ProceduralModelingTest {
         assertTrue(refined.validate().isEmpty())
     }
 
+    @Test fun ellipsoidBuildsClosedSmoothSurface() {
+        val mesh = ProceduralMeshFactory.ellipsoid("cushion", 0.6f, 0.25f, 0.5f, 24, 12)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.nonManifoldEdges)
+        assertTrue(report.surfaceArea > 0f)
+        assertEquals(-0.25f, report.boundsMin[1], 1e-4f)
+        assertEquals(0.25f, report.boundsMax[1], 1e-4f)
+    }
+
+    @Test fun torusBuildsRoundedClosedTrim() {
+        val mesh = ProceduralMeshFactory.torus("rounded rail", 0.5f, 0.08f, 24, 8)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.nonManifoldEdges)
+        assertTrue(report.surfaceArea > 0f)
+    }
+
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)
