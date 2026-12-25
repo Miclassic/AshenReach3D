@@ -481,6 +481,47 @@ class MainActivity : Activity() {
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
+    private fun currentSceneContext(prompt: String): String {
+        val sceneRelated = Regex("(?iu)(сцен|объект|трансформац|кресл|модел|геометр|проверк)").containsMatchIn(prompt)
+        if (!sceneRelated) return ""
+        val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null)
+            ?: return "\\n\\nСОСТОЯНИЕ СЦЕНЫ: сохранённый снимок сцены отсутствует. Не выдумывай список объектов или их координаты."
+        return try {
+            val root = JSONObject(raw)
+            val objects = root.optJSONArray("objects") ?: JSONArray()
+            val result = StringBuilder("\\n\\nСОХРАНЁННОЕ СОСТОЯНИЕ СЦЕНЫ ASHEN ENGINE (не является визуальным снимком рендера):")
+            result.append("\\nОбъектов: ").append(objects.length())
+            result.append("\\nФормат трансформаций: position=(x,y,z), rotation=(rotationX,rotationY,rotationZ) в радианах, scale=uniform.")
+            for (index in 0 until minOf(objects.length(), 120)) {
+                val item = objects.optJSONObject(index) ?: continue
+                val mesh = item.optJSONObject("meshData")
+                val positions = mesh?.optJSONArray("positions")
+                val indices = mesh?.optJSONArray("indices")
+                val normals = mesh?.optJSONArray("normals")
+                val uvs = mesh?.optJSONArray("uvs")
+                result.append("\\n- id=").append(item.optInt("id", -1))
+                    .append("; name=").append(item.optString("name", "Без имени"))
+                    .append("; position=(").append(item.optDouble("x", 0.0)).append(",")
+                    .append(item.optDouble("y", 0.0)).append(",").append(item.optDouble("z", 0.0)).append(")")
+                    .append("; rotation=(").append(item.optDouble("rotationX", 0.0)).append(",")
+                    .append(item.optDouble("rotationY", 0.0)).append(",").append(item.optDouble("rotationZ", 0.0)).append(")")
+                    .append("; scale=").append(item.optDouble("scale", 1.0))
+                    .append("; meshType=").append(item.optInt("meshType", 0))
+                if (mesh != null) {
+                    result.append("; meshVertices=").append((positions?.length() ?: 0) / 3)
+                        .append("; meshIndices=").append(indices?.length() ?: 0)
+                        .append("; normals=").append(normals?.length() ?: 0)
+                        .append("; uvs=").append(uvs?.length() ?: 0)
+                }
+            }
+            if (objects.length() > 120) result.append("\\n... список ограничен первыми 120 объектами.")
+            result.append("\\nИспользуй эти данные для анализа имён, количества объектов и сохранённых трансформаций. Они не доказывают визуальное положение, отсутствие пересечений или качество рендера. Если нужны несохранённые изменения, запроси обновление снимка; не делай предположений.")
+            result.toString()
+        } catch (_: Exception) {
+            "\\n\\nСОСТОЯНИЕ СЦЕНЫ: сохранённые данные прочитать не удалось. Не выдумывай список объектов или их трансформации."
+        }
+    }
+
     private fun sendRequest() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty()) return
@@ -556,7 +597,8 @@ class MainActivity : Activity() {
                 val userMessage = JSONObject().put("role", "user")
                 val agentMemory = AgentMemory(this@MainActivity)
                 val memoryContext = try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
-                val userContent = prompt + (if (memoryContext.isNotBlank()) "\n\n" + memoryContext else "") + (if (webContext.isNotBlank()) "\n\n" + webContext else "") + (if (referenceContext.isNotBlank()) "\n\n" + referenceContext else "") + (if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else "")
+                val sceneContext = currentSceneContext(prompt)
+                val userContent = prompt + (if (memoryContext.isNotBlank()) "\n\n" + memoryContext else "") + (if (webContext.isNotBlank()) "\n\n" + webContext else "") + (if (referenceContext.isNotBlank()) "\n\n" + referenceContext else "") + sceneContext + (if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else "")
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
                     val scaled = if (imageForModel.width > 1440) Bitmap.createScaledBitmap(imageForModel, 1440, (imageForModel.height * 1440f / imageForModel.width).toInt(), true) else imageForModel
