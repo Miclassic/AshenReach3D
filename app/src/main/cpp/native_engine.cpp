@@ -263,7 +263,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             const float groundColor[3]={0.20f,0.48f,0.25f};
             const float sunColor[3]={1.0f,0.78f,0.20f};
             for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
-                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
+                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=-point.y*1.55f/point.depth;
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
                     for(int ch=0;ch<3;++ch){
                         float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));
@@ -920,7 +920,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
     const float viewOriginZ=4.2f/zoom;
     float viewportAspect;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
-    const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=ndcY/1.55f,viewDirZ=-1.0f;
+    const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=-ndcY/1.55f,viewDirZ=-1.0f;
     auto inverseCamera=[&](float vx,float vy,float vz,float& wx,float& wy,float& wz) {
         const float rz=-vy*sp+vz*cp;
         wx=vx*cy+rz*sy; wy=vy*cp+vz*sp; wz=-vx*sy+rz*cy;
