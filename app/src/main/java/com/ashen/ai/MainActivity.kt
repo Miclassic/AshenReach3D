@@ -489,11 +489,11 @@ class MainActivity : Activity() {
         ).containsMatchIn(prompt)
         if (!sceneRelated) return ""
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null)
-            ?: return "\\n\\nСОСТОЯНИЕ СЦЕНЫ: сохранённый снимок отсутствует. Не выдумывай объекты, ID или координаты."
+            ?: return "\n\nСОСТОЯНИЕ СЦЕНЫ: сохранённый снимок отсутствует. Не выдумывай объекты, ID или координаты."
         return try {
             SceneContextDiagnostics.build(JSONObject(raw))
         } catch (_: Exception) {
-            "\\n\\nСОСТОЯНИЕ СЦЕНЫ: сохранённые данные прочитать не удалось. Не выдумывай список объектов или их свойства."
+            "\n\nСОСТОЯНИЕ СЦЕНЫ: сохранённые данные прочитать не удалось. Не выдумывай список объектов или их свойства."
         }
     }
 
