@@ -686,14 +686,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         else { target.name = name; true }
                     }
                     "delete_object" -> {
-                        val target = findAgentTarget(action.optString("target"))
-                        if (target == null || target.id == 1 || target.id == 2 || sceneObjects.size <= 1) false
-                        else {
-                            NativeEngineBridge.nativeRemoveObject(target.id)
-                            sceneObjects.remove(target)
-                            if (activeObjectId == target.id) activeObjectId = sceneObjects.firstOrNull()?.id
-                            true
-                        }
+                        // Destructive scene edits require an explicit in-editor confirmation flow.
+                        false
                     }
                     "set_camera" -> {
                         if (action.has("yaw")) cameraYaw = action.optDouble("yaw", cameraYaw.toDouble()).toFloat()
@@ -705,7 +699,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
                 if (didApply) applied++ else {
                     skipped++
-                    notes.add("Операция ${i + 1} пропущена: объект не найден или параметры недопустимы")
+                    notes.add(if (action.optString("type") == "delete_object") "Операция ${i + 1}: удаление требует подтверждения" else "Операция ${i + 1} пропущена: объект не найден или параметры недопустимы")
                 }
             }
             sceneObjects.forEach { obj ->
