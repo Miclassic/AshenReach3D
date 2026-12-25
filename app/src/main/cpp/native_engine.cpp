@@ -99,7 +99,7 @@ void destroySwapchain(Renderer& r) {
 }
 
 
-struct Vertex { float position[3]; float color[3]; };
+struct Vertex { float position[3]; float color[3]; float uvData[3]; };
 float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
 float g_cameraX=0.0f,g_cameraY=0.0f,g_cameraZ=0.0f;
 std::mutex g_cameraMutex;
@@ -111,7 +111,7 @@ struct ObjectTransform {
 };
 struct MeshCorner { std::array<float, 3> position{}; std::array<float, 3> normal{}; std::array<float, 2> uv{}; };
 using MeshTriangle = std::array<MeshCorner, 3>;
-struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; };
+struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; bool customHasUvs=false; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
     {1, {0.0f,-0.58f,0.0f,0.0f,0.0f,0.0f,20.0f}, 3},
@@ -183,7 +183,7 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
 std::vector<Vertex> cubeVertices(float viewportAspect) {
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
     const float contactColors[6][3]={{0.22f,0.95f,0.34f},{0.08f,0.42f,0.15f},{0.16f,0.78f,0.27f},{0.06f,0.34f,0.12f},{0.19f,0.88f,0.31f},{0.05f,0.27f,0.10f}};
-    struct CameraVertex{float x,y,depth;};
+    struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;};
     float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
     {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
     std::vector<SceneObject> objects;int selectedId,contactId;
@@ -195,7 +195,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         std::vector<CameraVertex> result;if(input.empty())return result;
         CameraVertex previous=input.back();bool prev=greater?previous.depth>=plane:previous.depth<=plane;
         for(const auto& current:input){bool inside=greater?current.depth>=plane:current.depth<=plane;
-            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane});}}
+            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane,{previous.uv[0]+(current.uv[0]-previous.uv[0])*t,previous.uv[1]+(current.uv[1]-previous.uv[1])*t},previous.hasUv+(current.hasUv-previous.hasUv)*t});}}
             if(inside)result.push_back(current);previous=current;prev=inside;
         }return result;
     };
@@ -208,7 +208,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
             for(const auto& vertex:mesh[ti]){
                 float x,y,z;transformObjectPoint(vertex.position.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
                 const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
-                polygon.push_back({rx,ry,4.2f/zoom-rz2});
+                polygon.push_back({rx,ry,4.2f/zoom-rz2,vertex.uv,object.customHasUvs?1.0f:0.0f});
                 float nx,ny,nz;transformObjectDirection(vertex.normal.data(),object.transform,nx,ny,nz);
                 const float cnx=nx*cy-nz*sy,cnz=nx*sy+nz*cy,cny=ny*cp-cnz*sp,cnz2=ny*sp+cnz*cp;
                 normalX+=cnx;normalY+=cny;normalZ+=cnz2;
@@ -223,7 +223,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
             const float sunColor[3]={1.0f,0.78f,0.20f};
             for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
                 for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
-                    v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
+                    v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
                     for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost)*(object.customMesh.empty()?1.0f:customLighting);}out.push_back(v);}
             }
         }
@@ -293,11 +293,11 @@ bool createTriangleResources(Renderer& r) {
     stages[1].pName = "main";
 
     VkVertexInputBindingDescription binding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription attributes[2] = {{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32G32B32_SFLOAT,static_cast<uint32_t>(offsetof(Vertex,color))}};
+    VkVertexInputAttributeDescription attributes[3] = {{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32G32B32_SFLOAT,static_cast<uint32_t>(offsetof(Vertex,color))},{2,0,VK_FORMAT_R32G32B32_SFLOAT,static_cast<uint32_t>(offsetof(Vertex,uvData))}};
     VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 2;
+    vertexInput.vertexAttributeDescriptionCount = 3;
     vertexInput.pVertexAttributeDescriptions = attributes;
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -816,6 +816,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, j
         [objectId](const SceneObject& object) { return object.id == objectId; });
     if (found == g_sceneObjects.end()) return JNI_FALSE;
     found->customMesh = std::move(triangles);
+    found->customHasUvs = uvCount > 0;
     return JNI_TRUE;
 }
 

@@ -110,3 +110,10 @@ This is basic normal-aware shading, not a PBR material system. UVs, texture samp
 The editor's custom-mesh path now accepts optional per-vertex UV pairs. UV arrays are validated against the vertex count, checked for finite values, persisted with scene saves and undo/redo snapshots, and passed through JNI into the native scene's per-corner mesh data. Older scenes and Asha actions without UVs remain supported.
 
 This milestone transports and preserves UV coordinates; it does **not** yet sample textures or change viewport shading. The Vulkan vertex format and shaders remain vertex-color based. Texture resources, sampler binding, material evaluation, and visible UV-driven rendering are still future work.
+
+## UV checker viewport preview milestone
+
+- The native viewport vertex format now carries UV pairs and a per-vertex UV-enabled flag into the Vulkan shaders.
+- UV interpolation survives near/far clipping, so the preview remains spatially consistent at clipped triangle edges.
+- Custom meshes that provide UV coordinates display a simple shader-generated checker pattern driven by those coordinates; meshes without UVs retain their existing vertex-color appearance.
+- This is a diagnostic UV preview only. It does not load image files, sample texture images, implement material slots, or provide PBR texture maps. Image texture resources and material binding remain future work.
