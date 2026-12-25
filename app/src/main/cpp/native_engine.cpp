@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <iterator>
 #include <mutex>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -111,7 +112,7 @@ struct ObjectTransform {
 };
 struct MeshCorner { std::array<float, 3> position{}; std::array<float, 3> normal{}; std::array<float, 2> uv{}; };
 using MeshTriangle = std::array<MeshCorner, 3>;
-struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; bool customHasUvs=false; };
+struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; bool customHasUvs=false; int textureWidth=0; int textureHeight=0; std::shared_ptr<const std::vector<uint8_t>> textureRgba; };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
     {1, {0.0f,-0.58f,0.0f,0.0f,0.0f,0.0f,20.0f}, 3},
@@ -176,8 +177,7 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
           {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}},{{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
           {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}},{{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
           {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}},{{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}};
-        for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}
-    }
+        for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}    }
     return triangles;
 }
 std::vector<Vertex> cubeVertices(float viewportAspect) {
@@ -224,10 +224,23 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
             for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
                 for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
-                    for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost)*(object.customMesh.empty()?1.0f:customLighting);}out.push_back(v);}
+                    const bool hasTexture=object.textureWidth>0&&object.textureHeight>0&&object.textureRgba&&object.textureRgba->size()==static_cast<size_t>(object.textureWidth)*static_cast<size_t>(object.textureHeight)*4u&&point.hasUv>0.5f;
+                    if(hasTexture){
+                        const float u=point.uv[0]-std::floor(point.uv[0]);const float vv=point.uv[1]-std::floor(point.uv[1]);
+                        const int tx=std::clamp(static_cast<int>(u*static_cast<float>(object.textureWidth)),0,object.textureWidth-1);
+                        const int ty=std::clamp(static_cast<int>((1.0f-vv)*static_cast<float>(object.textureHeight)),0,object.textureHeight-1);
+                        const size_t texel=(static_cast<size_t>(ty)*static_cast<size_t>(object.textureWidth)+static_cast<size_t>(tx))*4u;
+                        for(int ch=0;ch<3;++ch)v.color[ch]=(static_cast<float>((*object.textureRgba)[texel+static_cast<size_t>(ch)])/255.0f)*customLighting;
+                        v.uvData[2]=0.0f;
+                    }else{
+                        for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost)*(object.customMesh.empty()?1.0f:customLighting);}
+                    }
+                    out.push_back(v);
+                }
             }
         }
-    }return out;
+    }
+    return out;
 }
 bool createTriangleResources(Renderer& r) {
     const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
@@ -346,7 +359,6 @@ bool createTriangleResources(Renderer& r) {
     vkDestroyShaderModule(r.device, fragmentShader, nullptr);
     return pipelineOk;
 }
-
 bool createSwapchain(Renderer& r) {
     setStatus("Создание swapchain...");
     VkSurfaceCapabilitiesKHR caps{};
@@ -525,8 +537,7 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
         }
         if (r.physical) break;
     }
-    if (!r.physical) { setStatus("ОШИБКА: не найден GPU с graphics + present queue"); return false; }
-    VkPhysicalDeviceProperties selectedProps{};
+    if (!r.physical) { setStatus("ОШИБКА: не найден GPU с graphics + present queue"); return false; }    VkPhysicalDeviceProperties selectedProps{};
     vkGetPhysicalDeviceProperties(r.physical, &selectedProps);
     setStatus(std::string("GPU выбран: ") + selectedProps.deviceName + "; создание VkDevice...");
     const float priority = 1.0f;
@@ -705,8 +716,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
         }
         if(hit&&farT>=0.0f&&nearT<closest) { closest=nearT; pickedId=object.id; }
     }
-    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }
-    return pickedId;
+    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }    return pickedId;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -817,6 +827,24 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, j
     if (found == g_sceneObjects.end()) return JNI_FALSE;
     found->customMesh = std::move(triangles);
     found->customHasUvs = uvCount > 0;
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject, jint objectId, jint width, jint height, jbyteArray rgbaArray) {
+    if (rgbaArray == nullptr || width < 1 || height < 1 || width > 128 || height > 128) return JNI_FALSE;
+    const jsize byteCount = env->GetArrayLength(rgbaArray);
+    const int64_t expected = static_cast<int64_t>(width) * static_cast<int64_t>(height) * 4;
+    if (expected != byteCount) return JNI_FALSE;
+    std::vector<jbyte> bytes(static_cast<size_t>(byteCount));
+    env->GetByteArrayRegion(rgbaArray, 0, byteCount, bytes.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return JNI_FALSE; }
+    std::vector<uint8_t> pixels(static_cast<size_t>(byteCount));
+    for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = static_cast<uint8_t>(bytes[i]);
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(), [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found == g_sceneObjects.end()) return JNI_FALSE;
+    found->textureWidth = width; found->textureHeight = height; found->textureRgba = std::make_shared<const std::vector<uint8_t>>(std::move(pixels));
     return JNI_TRUE;
 }
 

@@ -117,3 +117,10 @@ This milestone transports and preserves UV coordinates; it does **not** yet samp
 - UV interpolation survives near/far clipping, so the preview remains spatially consistent at clipped triangle edges.
 - Custom meshes that provide UV coordinates display a simple shader-generated checker pattern driven by those coordinates; meshes without UVs retain their existing vertex-color appearance.
 - This is a diagnostic UV preview only. It does not load image files, sample texture images, implement material slots, or provide PBR texture maps. Image texture resources and material binding remain future work.
+
+
+## Imported image texture preview milestone
+
+The Studio now has a touch-first image picker for the selected custom mesh. Images are downscaled to a maximum of 128×128 RGBA pixels, stored with the local scene and undo/redo snapshots, and transferred to the native scene through JNI. For custom meshes with UVs, the current CPU viewport builder samples the image at each emitted mesh corner and sends those sampled colors through the existing vertex-color buffer. UV-less meshes and objects without an assigned image retain their previous appearance.
+
+This is an intentionally limited first preview: it is **not yet Vulkan image/sampler texture sampling**. Sampling occurs on the CPU at mesh vertices, so texture detail depends on mesh tessellation and can look blurred or blocky on coarse meshes. No mipmaps, GPU texture resources, material slots, texture filtering, or PBR maps are implemented. The next renderer milestone should move this asset to a Vulkan sampled image and descriptor-backed material binding.
