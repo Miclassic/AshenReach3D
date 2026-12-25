@@ -22,3 +22,14 @@ target_link_libraries(ashen_engine PRIVATE
     ${log-lib}
     ${vulkan-lib}
 )
+
+
+# The mesh data model is header-only so it can be reused by the renderer and
+# host-side validation tests without introducing an Android runtime dependency.
+include(CTest)
+if(BUILD_TESTING AND NOT ANDROID)
+    add_executable(ashen_mesh_data_tests mesh_data_tests.cpp)
+    target_compile_features(ashen_mesh_data_tests PRIVATE cxx_std_20)
+    target_compile_options(ashen_mesh_data_tests PRIVATE -Wall -Wextra -Wpedantic -Werror=return-type)
+    add_test(NAME ashen_mesh_data_tests COMMAND ashen_mesh_data_tests)
+endif()
