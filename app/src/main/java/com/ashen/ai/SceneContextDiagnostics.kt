@@ -85,7 +85,7 @@ internal object SceneContextDiagnostics {
                 "(это данные сцены, НЕ скриншот и НЕ визуальная проверка рендера):"
         )
         out.append("\nОбъектов: ").append(totalObjectCount)
-        out.append("\nСохранено: ").append(if (savedAtEpochMs > 0L) savedAtEpochMs.toString() + " (Unix ms)" else "время сохранения неизвестно")
+        out.append("\nsavedAtEpochMs=").append(if (savedAtEpochMs > 0L) savedAtEpochMs.toString() + " (Unix ms)" else "unknown")
         out.append("\nТрансформации: position=(x,y,z), rotation=(rotationX,rotationY,rotationZ) в радианах; scale — единый множитель.")
         out.append("\nГраницы меша ниже указаны в локальных координатах до scale и rotation.")
 
@@ -158,7 +158,7 @@ internal object SceneContextDiagnostics {
                 "текстурой, пересечением геометрии или артефактом рендеринга. Ищи кандидатов по geometryClass, localSize, " +
                 "положению и textureColors; отдельно отмечай текстуры с преобладанием чёрного/белого и частыми переходами. " +
                 "Если отдельного кандидата нет, прямо укажи, что сохранённая геометрия не объясняет видимый артефакт и требуется " +
-                "проверка viewport/native renderer. Не отвечай просто «объект не найден». " +
+                "проверка viewport/native renderer. не отвечай просто «объект не найден». " +
                 "Не называй встроенный цвет отдельным материалом. Эти сведения не доказывают внешний вид рендера; " +
                 "для визуального вывода требуется реальный снимок viewport."
         )
