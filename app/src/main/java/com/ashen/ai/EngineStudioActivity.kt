@@ -724,13 +724,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * Frames the complete set of objects created by one agent request.
-     * Bounds are calculated from custom mesh vertices and transformed using
-     * the same XYZ rotation order as the native renderer.
+     * Frames the actual world-space bounds of all objects created by one agent request.
+     * Transforming the eight local AABB corners avoids oversized sphere framing for flat,
+     * wide models such as keyboards while retaining the renderer's XYZ rotation order.
      */
     private fun focusCameraOnCreatedObjects(objects: List<StudioObject>) {
-        data class Sphere(val x: Float, val y: Float, val z: Float, val radius: Float)
-        val spheres = mutableListOf<Sphere>()
+        var worldMinX = Float.POSITIVE_INFINITY
+        var worldMinY = Float.POSITIVE_INFINITY
+        var worldMinZ = Float.POSITIVE_INFINITY
+        var worldMaxX = Float.NEGATIVE_INFINITY
+        var worldMaxY = Float.NEGATIVE_INFINITY
+        var worldMaxZ = Float.NEGATIVE_INFINITY
+        var hasBounds = false
+
         for (obj in objects.filter { it.id != 1 && it.id != 2 && it.meshType != 3 }) {
             val positions = obj.meshData?.positions
             var minX = -1f; var minY = -1f; var minZ = -1f
@@ -749,56 +755,40 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
                 if (!minX.isFinite() || !minY.isFinite() || !minZ.isFinite()) continue
             }
-            val localX = (minX + maxX) * 0.5f
-            val localY = (minY + maxY) * 0.5f
-            val localZ = (minZ + maxZ) * 0.5f
-            var localRadius = 0f
-            if (positions != null && positions.size >= 3) {
-                var i = 0
-                while (i + 2 < positions.size) {
-                    val dx = positions[i] - localX
-                    val dy = positions[i + 1] - localY
-                    val dz = positions[i + 2] - localZ
-                    if (dx.isFinite() && dy.isFinite() && dz.isFinite()) {
-                        localRadius = maxOf(localRadius, sqrt(dx * dx + dy * dy + dz * dz))
-                    }
-                    i += 3
-                }
-            } else {
-                localRadius = sqrt(3f)
-            }
-            val px = localX * obj.scale
-            val py = localY * obj.scale
-            val pz = localZ * obj.scale
+
             val cx = kotlin.math.cos(obj.rotationX); val sx = kotlin.math.sin(obj.rotationX)
             val cy = kotlin.math.cos(obj.rotationY); val sy = kotlin.math.sin(obj.rotationY)
             val cz = kotlin.math.cos(obj.rotationZ); val sz = kotlin.math.sin(obj.rotationZ)
-            val y1 = py * cx - pz * sx
-            val z1 = py * sx + pz * cx
-            val x2 = px * cy + z1 * sy
-            val z2 = -px * sy + z1 * cy
-            spheres.add(Sphere(
-                x2 * cz - y1 * sz + obj.x,
-                x2 * sz + y1 * cz + obj.y,
-                z2 + obj.z,
-                maxOf(0.05f, localRadius * obj.scale)
-            ))
+            for (localX in floatArrayOf(minX, maxX)) {
+                for (localY in floatArrayOf(minY, maxY)) {
+                    for (localZ in floatArrayOf(minZ, maxZ)) {
+                        val px = localX * obj.scale
+                        val py = localY * obj.scale
+                        val pz = localZ * obj.scale
+                        val y1 = py * cx - pz * sx
+                        val z1 = py * sx + pz * cx
+                        val x2 = px * cy + z1 * sy
+                        val z2 = -px * sy + z1 * cy
+                        val x = x2 * cz - y1 * sz + obj.x
+                        val y = x2 * sz + y1 * cz + obj.y
+                        val z = z2 + obj.z
+                        worldMinX = minOf(worldMinX, x); worldMaxX = maxOf(worldMaxX, x)
+                        worldMinY = minOf(worldMinY, y); worldMaxY = maxOf(worldMaxY, y)
+                        worldMinZ = minOf(worldMinZ, z); worldMaxZ = maxOf(worldMaxZ, z)
+                        hasBounds = true
+                    }
+                }
+            }
         }
-        if (spheres.isEmpty()) return
-        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
-        spheres.forEach { sphere ->
-            minX = minOf(minX, sphere.x - sphere.radius); maxX = maxOf(maxX, sphere.x + sphere.radius)
-            minY = minOf(minY, sphere.y - sphere.radius); maxY = maxOf(maxY, sphere.y + sphere.radius)
-            minZ = minOf(minZ, sphere.z - sphere.radius); maxZ = maxOf(maxZ, sphere.z + sphere.radius)
-        }
-        cameraX = (minX + maxX) * 0.5f
-        cameraY = (minY + maxY) * 0.5f
-        cameraZ = (minZ + maxZ) * 0.5f
+        if (!hasBounds) return
+
+        cameraX = (worldMinX + worldMaxX) * 0.5f
+        cameraY = (worldMinY + worldMaxY) * 0.5f
+        cameraZ = (worldMinZ + worldMaxZ) * 0.5f
         val radius = maxOf(0.12f, sqrt(
-            (maxX - minX) * (maxX - minX) +
-            (maxY - minY) * (maxY - minY) +
-            (maxZ - minZ) * (maxZ - minZ)
+            (worldMaxX - worldMinX) * (worldMaxX - worldMinX) +
+            (worldMaxY - worldMinY) * (worldMaxY - worldMinY) +
+            (worldMaxZ - worldMinZ) * (worldMaxZ - worldMinZ)
         ) * 0.5f)
         val aspect = if (::surfaceView.isInitialized && surfaceView.height > 0)
             (surfaceView.width.toFloat() / surfaceView.height.toFloat()).coerceIn(0.35f, 3f) else 1f
