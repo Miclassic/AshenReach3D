@@ -1605,7 +1605,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 selected.id, selected.x, selected.y, selected.z, selected.rotationX, selected.rotationY, selected.rotationZ, selected.scale
             )
         } catch (_: Throwable) {}
-        try { NativeEngineBridge.nativeSetContactObject(contactObjectId(selected)) } catch (_:Throwable) {}
+        try { NativeEngineBridge.nativeSetContactObject(if (showContactHighlight) contactObjectId(selected) else -1) } catch (_:Throwable) {}
         if (transformSliders.size == 4 && activeObjectId!=null) {
             val xProgress = ((selected.x + 5f) * 100f).toInt().coerceIn(0, 1000)
             if (transformSliders[0].progress != xProgress) transformSliders[0].progress = xProgress
