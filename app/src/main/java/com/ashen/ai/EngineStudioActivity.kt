@@ -1034,7 +1034,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             if (needsVisualReview) {
                 getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
-                    .putBoolean("pending_visual_review", true).apply()
+                    .putBoolean("pending_visual_review", true)
+                    .remove("last_viewport_review_image").remove("last_viewport_review_error")
+                    .apply()
                 surfaceView.postDelayed({ captureViewportForReview() }, 650L)
             } else if ((0 until actions.length()).any {
                     val type = actions.optJSONObject(it)?.optString("type")
