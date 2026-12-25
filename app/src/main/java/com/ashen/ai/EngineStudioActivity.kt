@@ -829,6 +829,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             refreshObjectPicker()
             activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
             endEdit()
+            try { AgentMemory(this).recordSuccessfulSceneActions(actions, applied) } catch (_: Exception) { /* Learning must not interrupt scene editing. */ }
             android.widget.Toast.makeText(this, "Аша применила изменений: $applied", android.widget.Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             editStartState = null
