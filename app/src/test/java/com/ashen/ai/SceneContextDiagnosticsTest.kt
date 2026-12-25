@@ -25,13 +25,15 @@ class SceneContextDiagnosticsTest {
             textureRgbaBase64 = "A".repeat(342) + "=="
         )
 
-        val result = SceneContextDiagnostics.format(listOf(item))
+        val result = SceneContextDiagnostics.format(listOf(item), savedAtEpochMs = 1798200000000L)
 
+        assertTrue(result.contains("savedAtEpochMs=1798200000000"))
         assertTrue(result.contains("id=47"))
         assertTrue(result.contains("meshName=\"Suspicious floating oval\""))
         assertTrue(result.contains("localBoundsMin=(-1.0000,-0.2000,-0.5000)"))
         assertTrue(result.contains("localBoundsMax=(1.0000,0.2000,0.5000)"))
         assertTrue(result.contains("localSize=(2.0000,0.4000,1.0000)"))
+        assertTrue(result.contains("geometryClass=thin-disc-or-flat-oval candidate"))
         assertTrue(result.contains("texture=данные RGBA присутствуют; размер 8x8"))
         assertTrue(result.contains("materialAssignment=НЕ ХРАНИТСЯ"))
         assertTrue(result.contains("creationSource=не записывается"))
@@ -53,5 +55,12 @@ class SceneContextDiagnosticsTest {
         assertTrue(result.contains("texture=нет сохранённой текстуры"))
         assertTrue(result.contains("встроенный цвет пола"))
         assertFalse(result.contains("material=Ground"))
+    }
+
+    @Test fun missingNameDoesNotMeanMissingVisualArtifact() {
+        val result = SceneContextDiagnostics.format(emptyList(), totalObjectCount = 0)
+        assertTrue(result.contains("Отсутствие объекта с названием «овал» НЕ означает"))
+        assertTrue(result.contains("артефактом рендеринга"))
+        assertTrue(result.contains("не отвечай просто «объект не найден»"))
     }
 }
