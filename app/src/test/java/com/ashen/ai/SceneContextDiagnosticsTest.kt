@@ -22,7 +22,7 @@ class SceneContextDiagnosticsTest {
             .put("scale", 1.0).put("meshType", 0)
             .put("meshData", mesh)
             .put("textureWidth", 8).put("textureHeight", 8)
-            .put("textureRgba", "A".repeat(344))
+            .put("textureRgba", "A".repeat(342) + "==")
 
         val result = SceneContextDiagnostics.build(JSONObject().put("objects", JSONArray().put(item)))
 
