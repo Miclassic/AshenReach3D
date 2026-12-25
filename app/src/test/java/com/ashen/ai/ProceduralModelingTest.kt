@@ -73,6 +73,15 @@ class ProceduralModelingTest {
         assertTrue(report.surfaceArea > 0f)
     }
 
+    @Test fun meshValidationRejectsZeroAreaTriangles() {
+        val mesh = MeshData(
+            name = "invalid",
+            positions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 2f, 0f, 0f),
+            indices = listOf(0, 1, 2)
+        )
+        assertTrue(mesh.validate().any { it.contains("degenerate") })
+    }
+
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)
