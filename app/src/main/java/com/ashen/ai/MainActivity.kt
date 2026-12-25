@@ -546,7 +546,8 @@ class MainActivity : Activity() {
                 val referenceBitmap = if (imageForRequest == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnail(references.first()) else null
                 val imageForModel = imageForRequest ?: referenceBitmap
                 val userMessage = JSONObject().put("role", "user")
-                val agentMemory = AgentMemory(this@MainActivity)\n                val memoryContext = try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
+                val agentMemory = AgentMemory(this@MainActivity)
+                val memoryContext = try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
                 val userContent = prompt + (if (memoryContext.isNotBlank()) "\n\n" + memoryContext else "") + (if (webContext.isNotBlank()) "\n\n" + webContext else "") + (if (referenceContext.isNotBlank()) "\n\n" + referenceContext else "") + (if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else "")
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
