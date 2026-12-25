@@ -87,6 +87,10 @@ object ProceduralRoomDemo {
 
     fun isLampPart(name: String): Boolean = name.startsWith("Настольная лампа · ")
 
+    /** Exact object IDs in the lamp group; all other scene IDs are outside this edit scope. */
+    fun lampObjectIds(objects: List<Pair<Int, String>>): Set<Int> =
+        objects.filter { isLampPart(it.second) }.map { it.first }.toSet()
+
     private fun box(
         name: String, x: Float, y: Float, z: Float,
         width: Float, height: Float, depth: Float,
@@ -117,7 +121,7 @@ object ProceduralRoomDemo {
             indices += base; indices += base+2; indices += base+3
         }
         val mesh = MeshData(
-            id = UUID.randomUUID().toString(),
+            id = UUID.nameUUIDFromBytes("$name:$x:$y:$z".toByteArray(Charsets.UTF_8)).toString(),
             name = name,
             positions = positions,
             indices = indices,
