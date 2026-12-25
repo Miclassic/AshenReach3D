@@ -553,6 +553,7 @@ class MainActivity : Activity() {
                         .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
                     userMessage.put("content", parts)
                     if (scaled !== imageForModel) scaled.recycle()
+                    if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(userMessage)
                 val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
