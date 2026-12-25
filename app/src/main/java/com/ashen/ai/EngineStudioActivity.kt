@@ -437,7 +437,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
         val toolsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(0xff303030.toInt(), 18)            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(0xff303030.toInt(), 18)
+            setPadding(dp(13), dp(12), dp(13), dp(12))
         }
         toolsPanel.addView(label("Перетаскивай объект по экрану · двумя пальцами — вращение и масштаб", 10f, 0xffaaaaaa.toInt()).apply {
             setPadding(0, 0, 0, dp(3))
