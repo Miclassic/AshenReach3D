@@ -8,6 +8,7 @@
 #endif
 #include <vulkan/vulkan.h>
 #include "shaders_spv.h"
+#include "mesh_data.hpp"
 
 #include <algorithm>
 #include <array>
@@ -161,6 +162,27 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
     }
     return triangles;
 }
+
+const ashen::mesh::MeshData& buildPrimitiveMeshData(int meshType) {
+    static const std::array<ashen::mesh::MeshData, 4> meshes = [] {
+        std::array<ashen::mesh::MeshData, 4> result;
+        for (int type = 0; type < static_cast<int>(result.size()); ++type) {
+            const std::string id = type == 0 ? "primitive/cube" :
+                                   type == 1 ? "primitive/uv-sphere" :
+                                   type == 2 ? "primitive/cylinder" : "primitive/plane";
+            result[static_cast<std::size_t>(type)] =
+                ashen::mesh::MeshData::fromTriangleSoup(id, buildPrimitiveMesh(type));
+            std::string reason;
+            if (!result[static_cast<std::size_t>(type)].validate(&reason)) {
+                __android_log_print(ANDROID_LOG_ERROR, "AshenMesh", "Invalid %s: %s", id.c_str(), reason.c_str());
+            }
+        }
+        return result;
+    }();
+    const int safeType = std::clamp(meshType, 0, static_cast<int>(meshes.size()) - 1);
+    return meshes[static_cast<std::size_t>(safeType)];
+}
+
 std::vector<Vertex> cubeVertices(float viewportAspect) {
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
     const float contactColors[6][3]={{0.22f,0.95f,0.34f},{0.08f,0.42f,0.15f},{0.16f,0.78f,0.27f},{0.06f,0.34f,0.12f},{0.19f,0.88f,0.31f},{0.05f,0.27f,0.10f}};
@@ -181,22 +203,29 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         }return result;
     };
     for(const auto& object:objects){
-        const auto mesh=buildPrimitiveMesh(object.meshType);
-        for(size_t ti=0;ti<mesh.size();++ti){
-            std::vector<CameraVertex> polygon;polygon.reserve(5);
-            for(const auto& vertex:mesh[ti]){
-                float x,y,z;transformObjectPoint(vertex.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
-                const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
-                polygon.push_back({rx,ry,4.2f/zoom-rz2});
-            }
-            polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
-            const int face=static_cast<int>(ti%6);const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
-            const float groundColor[3]={0.20f,0.48f,0.25f};
-            const float sunColor[3]={1.0f,0.78f,0.20f};
-            for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
-                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
-                    v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
-                    for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost);}out.push_back(v);}
+        const auto& mesh=buildPrimitiveMeshData(object.meshType);
+        const bool contact=object.id==contactId;
+        const float boost=object.id==selectedId?1.04f:0.90f;
+        const float groundColor[3]={0.20f,0.48f,0.25f};
+        const float sunColor[3]={1.0f,0.78f,0.20f};
+        for(const auto& submesh:mesh.submeshes){
+            const int face=static_cast<int>(std::min<std::uint32_t>(submesh.materialId,5u));
+            const std::size_t end=static_cast<std::size_t>(submesh.firstIndex)+submesh.indexCount;
+            for(std::size_t index=submesh.firstIndex;index+2<end;index+=3){
+                std::vector<CameraVertex> polygon;polygon.reserve(5);
+                for(std::size_t corner=0;corner<3;++corner){
+                    const auto& vertex=mesh.vertices[mesh.indices[index+corner]];
+                    const float point[3]={vertex.position.x,vertex.position.y,vertex.position.z};
+                    float x,y,z;transformObjectPoint(point,object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
+                    const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
+                    polygon.push_back({rx,ry,4.2f/zoom-rz2});
+                }
+                polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
+                for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
+                    for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
+                        v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);
+                        for(int ch=0;ch<3;++ch){float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));v.color[ch]=base*(contact?1.0f:boost);}out.push_back(v);}
+                }
             }
         }
     }return out;
