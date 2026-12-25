@@ -6,7 +6,7 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 12000
+MAX_TOTAL = 16000
 ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
@@ -23,7 +23,7 @@ def tracked_sources():
     for p in paths:
         if p in ALLOWED_ROOT or p.startswith(ALLOWED_PREFIXES):
             if any(x in p.lower() for x in DENIED): continue
-            if pathlib.Path(p).suffix not in {".kt", ".cpp", ".h", ".vert", ".frag", ".kts", ".properties"}: continue
+            if pathlib.Path(p).suffix not in {".kt", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx", ".vert", ".frag", ".kts", ".properties"}: continue
             selected.append(p)
     return selected
 
@@ -33,8 +33,30 @@ def context_files(paths, task):
     anchors = {
         "scene_actions", "ashen_scene_actions", "applyagentactions",
         "findagenttarget", "add_object", "transform_object",
-        "select_object", "rename_object", "delete_object", "set_camera"
+        "select_object", "rename_object", "delete_object", "set_camera",
+        # Native renderer ownership and Vulkan resource lifecycle.
+        "destroyrenderer", "destroyswapchain", "createtriangleresources",
+        "createswapchain", "recreateswapchain", "vkcreate", "vkdestroy",
+        "vkallocate", "vkfree", "vkdevicewaitidle", "anativewindow",
+        "g_renderer", "renderer"
     }
+    cpp_task = bool(re.search(
+        r"\\b(c\\+\\+|cpp|native|vulkan|renderer|memory leak|leak|raw pointer|"
+        r"unique_ptr|shared_ptr|destructor|ownership|resource lifetime|material|texture)\\b",
+        task.lower()))
+    explicit_paths = re.findall(
+        r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\\.(?:cpp|cc|cxx|h|hpp|hxx|kt)",
+        task, flags=re.IGNORECASE)
+    tracked_set = set(paths)
+    missing_paths = [p for p in explicit_paths if p not in tracked_set]
+    if missing_paths:
+        native_files = [p for p in paths if p.startswith("app/src/main/cpp/")]
+        raise RuntimeError(
+            "Task references file(s) not present in this checkout: " +
+            ", ".join(missing_paths) +
+            ". Tracked native source files: " +
+            (", ".join(native_files) if native_files else "(none)") +
+            ". No patch was requested or generated; correct the target path first.")
     ranked = []
     for p in paths:
         try:
@@ -43,8 +65,10 @@ def context_files(paths, task):
             continue
         lowpath = p.lower()
         score = sum(8 for anchor in anchors if anchor in lowpath)
-        if p.endswith(".kt"): score += 2
-        elif p.endswith((".cpp", ".h")): score += 1
+        if p.endswith(".kt"):
+            score += 2 if not cpp_task else -5
+        elif p.endswith((".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx")):
+            score += 14 if cpp_task else 1
         # Strongly prefer files containing exact command-handler anchors.
         for line in lines:
             low = line.lower()
@@ -61,6 +85,13 @@ def context_files(paths, task):
         # Exact handler anchors first; generic task words are only a fallback.
         hits = [i for i, line in enumerate(lines)
                 if any(anchor in line.lower() for anchor in anchors)]
+        if not hits and cpp_task and p.endswith((".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx")):
+            # For native ownership/lifetime tasks, include the implementation's
+            # lifecycle entry points even when the user's wording is absent verbatim.
+            lifecycle = ("struct renderer", "void destroy", "bool create",
+                         "vkcreate", "vkdestroy", "vkallocate", "vkfree")
+            hits = [i for i, line in enumerate(lines)
+                    if any(token in line.lower() for token in lifecycle)]
         if not hits:
             hits = [i for i, line in enumerate(lines)
                     if any(term in line.lower() for term in terms
@@ -172,12 +203,17 @@ def main():
     paths=tracked_sources()
     files, source_index = context_files(paths, task)
     if not files:
-        raise RuntimeError("No eligible application source files were found in the checkout")
+        native_files = [p for p in paths if p.startswith("app/src/main/cpp/")]
+        raise RuntimeError(
+            "No relevant source excerpts could be selected for this task. " +
+            "Tracked native source files: " +
+            (", ".join(native_files) if native_files else "(none)") +
+            ". The agent will not guess a file or generate a patch without source context.")
     print("ASHEN_CONTEXT_FILES=" + json.dumps(
         [{"path": p, "chars": len(v)} for p, v in files.items()]))
-    system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer.
+    system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer. The available_source_index lists actual tracked source files in this checkout; never assume an unlisted file exists. If the task names a file absent from that index, do not substitute a different file: return an empty response and explain that the requested path is absent.
 Return only a valid Git unified diff. Do not return JSON, Markdown fences, prose, or apply_patch wrappers. For every file, emit "diff --git a/PATH b/PATH", then "--- a/PATH" and "+++ b/PATH". EVERY hunk header MUST have numeric ranges in exact Git format, such as "@@ -612,7 +612,9 @@"; a bare "@@" or "@@ ..." is invalid. Calculate old line numbers from the supplied numbered excerpts and calculate old/new line counts exactly from the hunk body. Hunk body lines must begin with one space (context), "+" (addition), or "-" (deletion). Do not escape Kotlin quotes with backslashes unless the source itself contains a backslash. Include enough unchanged context for git apply to locate the change. Never truncate the diff. If insufficient context to produce exact ranges, return an empty response.
-Use only provided excerpts. They include original line numbers, not complete files. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
+Use only provided excerpts. They include original line numbers, not complete files. For native C++/Vulkan tasks, inspect the supplied renderer/resource-lifecycle excerpts and reason about Vulkan handle ownership separately from ordinary C++ heap ownership. Do not replace Vulkan handles with std::unique_ptr; use RAII only where the resource type and deleter semantics support it. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
 You may edit only app/src/main/java/, app/src/main/cpp/, app/src/main/shaders/, and root app/build.gradle.kts, build.gradle.kts, settings.gradle.kts, gradle.properties.
 Never edit workflows, secrets, signing, permissions, dependencies unless essential and explained. No downloads, obfuscated code, telemetry, credential access, destructive commands, or network exfiltration.
 Do not include secrets. Max 8 changed files. If insufficient context, return an empty patch and explain.
