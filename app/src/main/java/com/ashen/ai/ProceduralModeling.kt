@@ -392,7 +392,33 @@ object MeshQualityAnalyzer {
         val min=listOf(0,1,2).map{axis->p.minOf{it[axis]}}
         val max=listOf(0,1,2).map{axis->p.maxOf{it[axis]}}
         val edges=HashMap<Long,Int>();var degenerate=0;var area=0f
-        fun edge(a:Int,b:Int){val lo=minOf(a,b);val hi=maxOf(a,b);val k=(lo.toLong() shl 32) or hi.toLong();edges[k]=(edges[k]?:0)+1}
+        // UV seams and hard-normal boundaries intentionally duplicate vertices at the
+        // same position. Topological edge counting must weld those positions virtually,
+        // without changing the render mesh or its UV/normal splits.
+        val extent = sqrt(
+            (max[0]-min[0])*(max[0]-min[0]) +
+            (max[1]-min[1])*(max[1]-min[1]) +
+            (max[2]-min[2])*(max[2]-min[2])
+        )
+        val weldEpsilon = maxOf(1e-6f, extent * 1e-6f)
+        data class PositionKey(val x:Long,val y:Long,val z:Long)
+        val weldedVertexIds = HashMap<PositionKey,Int>()
+        val canonical = IntArray(p.size)
+        for(index in p.indices){
+            val v=p[index]
+            val key=PositionKey(
+                kotlin.math.round(v[0]/weldEpsilon).toLong(),
+                kotlin.math.round(v[1]/weldEpsilon).toLong(),
+                kotlin.math.round(v[2]/weldEpsilon).toLong()
+            )
+            canonical[index]=weldedVertexIds.getOrPut(key){weldedVertexIds.size}
+        }
+        fun edge(a:Int,b:Int){
+            val ca=canonical[a];val cb=canonical[b]
+            val lo=minOf(ca,cb);val hi=maxOf(ca,cb)
+            val k=(lo.toLong() shl 32) or (hi.toLong() and 0xffffffffL)
+            edges[k]=(edges[k]?:0)+1
+        }
         for(i in mesh.indices.indices step 3){
             val a=mesh.indices[i];val b=mesh.indices[i+1];val c=mesh.indices[i+2]
             val ab=Vec(p[b])-Vec(p[a]);val ac=Vec(p[c])-Vec(p[a])
@@ -400,7 +426,7 @@ object MeshQualityAnalyzer {
             if(twice<1e-8f)degenerate++ else area+=twice*0.5f
             edge(a,b);edge(b,c);edge(c,a)
         }
-        return MeshQualityReport(p.size,mesh.triangleCount,degenerate,edges.values.count{it==1},edges.values.count{it>2},area,min,max)
+        return MeshQualityReport(weldedVertexIds.size,mesh.triangleCount,degenerate,edges.values.count{it==1},edges.values.count{it>2},area,min,max)
     }
     private data class Vec(val x:Float,val y:Float,val z:Float){
         constructor(v:List<Float>):this(v[0],v[1],v[2])
