@@ -39,7 +39,8 @@ internal object SceneContextDiagnostics {
                 .append("; meshType=").append(meshType)
 
             if (mesh == null) {
-                out.append("; customMesh=нет; используется встроенная примитивная геометрия")
+                out.append("; customMesh=нет; builtinPrimitive=").append(primitiveName(meshType))
+                appendPrimitiveBounds(out, meshType)
             } else {
                 out.append("; customMeshId=").append(mesh.optString("id", "не сохранён"))
                     .append("; meshName=\"").append(mesh.optString("name", "Без имени")).append("\"")
@@ -56,7 +57,8 @@ internal object SceneContextDiagnostics {
             val textureHeight = item.optInt("textureHeight", 0)
             val encodedTexture = item.optString("textureRgba", "")
             val expectedBytes = textureWidth.toLong() * textureHeight.toLong() * 4L
-            val estimatedBytes = (encodedTexture.length.toLong() * 3L) / 4L
+            val padding = encodedTexture.takeLastWhile { it == '=' }.length.coerceAtMost(2)
+            val estimatedBytes = (encodedTexture.length.toLong() * 3L) / 4L - padding
             val textureState = when {
                 textureWidth <= 0 || textureHeight <= 0 || encodedTexture.isBlank() -> "нет сохранённой текстуры"
                 expectedBytes == estimatedBytes || expectedBytes == estimatedBytes - 1L || expectedBytes == estimatedBytes - 2L ->
@@ -89,6 +91,24 @@ internal object SceneContextDiagnostics {
                 "Для визуального вывода требуется реальный снимок viewport."
         )
         return out.toString()
+    }
+
+    private fun primitiveName(meshType: Int): String = when (meshType) {
+        1 -> "sphere"
+        2 -> "cylinder"
+        3 -> "ground-plane"
+        else -> "cube"
+    }
+
+    private fun appendPrimitiveBounds(out: StringBuilder, meshType: Int) {
+        when (meshType) {
+            3 -> out.append("; localBoundsMin=(-10.0000,0.0000,-10.0000)")
+                .append("; localBoundsMax=(10.0000,0.0000,10.0000)")
+                .append("; localSize=(20.0000,0.0000,20.0000)")
+            else -> out.append("; localBoundsMin=(-1.0000,-1.0000,-1.0000)")
+                .append("; localBoundsMax=(1.0000,1.0000,1.0000)")
+                .append("; localSize=(2.0000,2.0000,2.0000)")
+        }
     }
 
     private fun appendBounds(out: StringBuilder, positions: JSONArray?) {
