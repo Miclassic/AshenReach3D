@@ -1382,7 +1382,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
                     transformSliders[3].progress = (selected.scale * 100f - 10f).toInt().coerceIn(0, 390)
                 }
-                try { NativeEngineBridge.nativeSetContactObject(if (showContactHighlight) contactObjectId(selected) else -1) } catch (_: Throwable) {}
+                try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
             } ?: run {
                 try { NativeEngineBridge.nativeSetActiveObject(-1); NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
             }
