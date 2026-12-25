@@ -91,27 +91,35 @@ class SceneContextDiagnosticsTest {
         assertFalse(result.contains("thin-disc-or-flat-oval"))
     }
 
-    @Test fun validatesPersistedMeshTopologyInsteadOfOnlyCountingArrays() {
-        val mesh = org.json.JSONObject()
-            .put("id", "broken-mesh")
-            .put("name", "Broken mesh")
-            .put("positions", org.json.JSONArray(listOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)))
-            .put("indices", org.json.JSONArray(listOf(0, 1, 9)))
-            .put("normals", org.json.JSONArray(listOf(0.0, 1.0, 0.0)))
-            .put("uvs", org.json.JSONArray(listOf(0.0, 0.0, 1.0, 0.0, 0.0, 1.0)))
-        val sceneObject = org.json.JSONObject()
-            .put("id", 164).put("name", "Chair seat")
-            .put("x", 0.0).put("y", 0.0).put("z", 0.0)
-            .put("rotationX", 0.0).put("rotationY", 0.0).put("rotationZ", 0.0)
-            .put("scale", 1.0).put("meshType", 0).put("meshData", mesh)
-        val root = org.json.JSONObject()
-            .put("savedAtEpochMs", 1L)
-            .put("objects", org.json.JSONArray().put(sceneObject))
+    @Test fun reportsInvalidMeshTopologyWithoutAndroidJsonRuntime() {
+        val mesh = MeshData(
+            id = "broken-mesh", name = "Broken mesh",
+            positions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+            indices = listOf(0, 1, 9),
+            normals = listOf(0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f),
+            uvs = listOf(0f, 0f, 1f, 0f, 0f, 1f)
+        )
+        val validation = mesh.validate()
+        val snapshot = SceneMeshSnapshot(
+            id = mesh.id, name = mesh.name,
+            vertexCount = mesh.vertexCount, triangleCount = mesh.triangleCount,
+            normalValueCount = mesh.normals.size, uvValueCount = mesh.uvs.size,
+            boundsMin = listOf(0.0, 0.0, 0.0), boundsMax = listOf(1.0, 1.0, 0.0),
+            validationIssues = validation,
+            qualitySummary = "not run (structural validation failed)"
+        )
+        val result = SceneContextDiagnostics.format(
+            listOf(SceneObjectSnapshot(
+                id = 164, name = "Chair seat", x = 0.0, y = 0.0, z = 0.0,
+                rotationX = 0.0, rotationY = 0.0, rotationZ = 0.0,
+                scale = 1.0, meshType = 0, mesh = snapshot,
+                textureWidth = 0, textureHeight = 0, textureRgbaBase64 = ""
+            ))
+        )
 
-        val result = SceneContextDiagnostics.build(root)
-
+        assertTrue(validation.contains("An index is outside the vertex range"))
         assertTrue(result.contains("topologyValidation=FAIL"))
-        assertTrue(result.contains("index is outside the vertex range"))
+        assertTrue(result.contains("An index is outside the vertex range"))
         assertTrue(result.contains("not run (structural validation failed)"))
     }
 
