@@ -136,7 +136,7 @@ object ProceduralMeshFactory {
             for (y in 0 until n) for (x in 0 until n) {
                 val a=base+y*(n+1)+x; val c=a+n+1
                 // Face basis is selected so this winding follows the face normal.
-                indices.addAll(listOf(a,c,a+1,a+1,c,c+1))
+                indices.addAll(listOf(a,a+1,c,a+1,c+1,c))
             }
         }
         val mesh=MeshData(name=name,positions=positions,indices=indices,uvs=uvs)
