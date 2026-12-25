@@ -620,7 +620,15 @@ class MainActivity : Activity() {
                     }
                     if (pending.length() > 0) showPlanActions() else if (sceneActions.length() == 0) status.text = "Ожидаю следующую команду"
                 }
-            } catch (e: Exception) { runOnUiThread { AgentAccessibilityService.instance?.onCaptureConsumed(); endScan(); status.text = "Ошибка подключения"; addMessage("Ashen AI", "Не удалось получить ответ: ${e.javaClass.simpleName}") } }
+            } catch (e: Exception) {
+                val reason = (e.message ?: e.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
+                runOnUiThread {
+                    AgentAccessibilityService.instance?.onCaptureConsumed()
+                    endScan()
+                    status.text = "Ошибка запроса к ИИ"
+                    addMessage("Ashen AI", "Не удалось получить ответ (${e.javaClass.simpleName}). Причина: $reason")
+                }
+            }
         }
     }
 
