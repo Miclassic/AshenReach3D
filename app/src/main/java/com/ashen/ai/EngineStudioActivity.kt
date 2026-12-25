@@ -746,20 +746,30 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val action = actions.optJSONObject(i) ?: continue
                 when (action.optString("type")) {
                     "add_object" -> {
-                        val mesh = when (action.optString("mesh_type").lowercase()) {
+                        val meshType = when (action.optString("mesh_type").lowercase().trim()) {
+                            "cube" -> 0
                             "sphere" -> 1
                             "cylinder" -> 2
                             "plane" -> 3
-                            else -> 0
+                            else -> -1
                         }
-                        val before = sceneObjects.size
-                        addPrimitive(mesh)
-                        if (sceneObjects.size > before) {
-                            val created = sceneObjects.last()
-                            if (action.optString("name").isNotBlank()) created.name = action.optString("name").take(40)
-                            activeObjectId = created.id
-                            applied++
+                        if (meshType < 0 || sceneObjects.size >= 256) continue
+                        val x = action.optDouble("x", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val y = action.optDouble("y", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val z = action.optDouble("z", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val scale = action.optDouble("scale", 0.42).toFloat().coerceIn(0.1f, 4f)
+                        val id = nextObjectId++
+                        val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, meshType) } catch (_: Throwable) { false }
+                        if (!created) continue
+                        val name = action.optString("name").trim().take(40).ifBlank {
+                            "${primitiveName(meshType)} ${sceneObjects.count { it.meshType == meshType } + 1}"
                         }
+                        sceneObjects.add(StudioObject(id, name, x, y, z,
+                            action.optDouble("rotation_x", 0.0).toFloat(),
+                            action.optDouble("rotation_y", 0.0).toFloat(),
+                            action.optDouble("rotation_z", 0.0).toFloat(), scale, meshType))
+                        activeObjectId = id
+                        applied++
                     }
                     "create_chair" -> {
                         if (createStandardChair()) applied++
@@ -813,13 +823,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     }
                     "transform_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
-                        if (action.has("x")) target.x = action.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-50f,50f)
-                        if (action.has("y")) target.y = action.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-50f,50f)
-                        if (action.has("z")) target.z = action.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-50f,50f)
+                        if (action.has("x")) target.x = action.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-5f,5f)
+                        if (action.has("y")) target.y = action.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-5f,5f)
+                        if (action.has("z")) target.z = action.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-5f,5f)
                         if (action.has("rotation_x")) target.rotationX = action.optDouble("rotation_x",target.rotationX.toDouble()).toFloat()
                         if (action.has("rotation_y")) target.rotationY = action.optDouble("rotation_y",target.rotationY.toDouble()).toFloat()
                         if (action.has("rotation_z")) target.rotationZ = action.optDouble("rotation_z",target.rotationZ.toDouble()).toFloat()
-                        if (action.has("scale")) target.scale = action.optDouble("scale",target.scale.toDouble()).toFloat().coerceIn(0.1f,8f)
+                        if (action.has("scale")) target.scale = action.optDouble("scale",target.scale.toDouble()).toFloat().coerceIn(0.1f,4f)
                         activeObjectId = target.id
                         applied++
                     }

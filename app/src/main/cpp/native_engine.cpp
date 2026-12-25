@@ -301,7 +301,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                     const float diffuse=std::max(0.0f,point.normal[0]*0.35f+point.normal[1]*0.82f+point.normal[2]*0.45f);
                     const float customLighting=0.22f+0.78f*diffuse;
                     for(int ch=0;ch<3;++ch){
-                        const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?faceColors[static_cast<int>(ti%6)][ch]:customColor[ch])));
+                        const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
                         const float selectionBoost=contact?1.0f:boost;
                         v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:customLighting);
                     }
@@ -863,6 +863,22 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
     VkResult waitResult = vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL);
     if (!ok(waitResult)) { setStatus("ОШИБКА кадра: vkWaitForFences " + std::to_string(waitResult)); return JNI_FALSE; }
+    float viewportAspect;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    std::vector<DrawBatch> drawBatches;
+    const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
+    if (updatedVertices.size() > 256u * 2048u) {
+        setStatus("ОШИБКА кадра: превышена ёмкость vertex buffer до acquire");
+        return JNI_FALSE;
+    }
+    void* mappedVertices = nullptr;
+    if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0,
+                        sizeof(Vertex) * updatedVertices.size(), 0, &mappedVertices))) {
+        setStatus("ОШИБКА кадра: vkMapMemory vertex buffer");
+        return JNI_FALSE;
+    }
+    std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
+    vkUnmapMemory(renderer.device, renderer.vertexMemory);
     uint32_t index = 0;
     VkResult acquire = vkAcquireNextImageKHR(renderer.device, renderer.swapchain, 100000000ULL, renderer.acquired, VK_NULL_HANDLE, &index);
     if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -881,16 +897,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
     if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
-    // High-contrast diagnostic clear, independent of the triangle shaders.
-    float viewportAspect;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
-    std::vector<DrawBatch> drawBatches;
-    const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
-    void* mappedVertices = nullptr;
-    if (updatedVertices.size() > 256u * 2048u) return JNI_FALSE;
-    if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
-    std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
-    vkUnmapMemory(renderer.device, renderer.vertexMemory);
+    // Vertex data and texture uploads are prepared before acquiring a swapchain image.
     VkClearValue clears[2]{}; clears[0].color = {{0.42f, 0.68f, 0.88f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
