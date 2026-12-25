@@ -101,6 +101,8 @@ void destroySwapchain(Renderer& r) {
 
 
 struct Vertex { float position[3]; float color[3]; float uvData[3]; };
+// Contiguous per-object ranges are the foundation for binding one material/texture per draw.
+struct DrawBatch { uint32_t firstVertex=0; uint32_t vertexCount=0; int objectId=-1; bool textured=false; };
 float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
 float g_cameraX=0.0f,g_cameraY=0.0f,g_cameraZ=0.0f;
 std::mutex g_cameraMutex;
@@ -180,7 +182,7 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
         for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}    }
     return triangles;
 }
-std::vector<Vertex> cubeVertices(float viewportAspect) {
+std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* drawBatches = nullptr) {
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
     const float contactColors[6][3]={{0.22f,0.95f,0.34f},{0.08f,0.42f,0.15f},{0.16f,0.78f,0.27f},{0.06f,0.34f,0.12f},{0.19f,0.88f,0.31f},{0.05f,0.27f,0.10f}};
     struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;};
@@ -200,6 +202,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
         }return result;
     };
     for(const auto& object:objects){
+        const uint32_t objectFirstVertex = static_cast<uint32_t>(out.size());
         const auto primitiveMesh = object.customMesh.empty() ? buildPrimitiveMesh(object.meshType) : std::vector<MeshTriangle>{};
         const auto& mesh = object.customMesh.empty() ? primitiveMesh : object.customMesh;
         for(size_t ti=0;ti<mesh.size();++ti){
@@ -238,6 +241,14 @@ std::vector<Vertex> cubeVertices(float viewportAspect) {
                     out.push_back(v);
                 }
             }
+        }
+        const uint32_t objectVertexCount = static_cast<uint32_t>(out.size()) - objectFirstVertex;
+        if (drawBatches != nullptr && objectVertexCount > 0) {
+            const bool textured = object.textureWidth > 0 && object.textureHeight > 0 &&
+                object.textureRgba && object.textureRgba->size() ==
+                    static_cast<size_t>(object.textureWidth) * static_cast<size_t>(object.textureHeight) * 4u &&
+                object.customHasUvs;
+            drawBatches->push_back({objectFirstVertex, objectVertexCount, object.id, textured});
         }
     }
     return out;
@@ -619,7 +630,8 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     // High-contrast diagnostic clear, independent of the triangle shaders.
     float viewportAspect;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
-    const auto updatedVertices = cubeVertices(viewportAspect);
+    std::vector<DrawBatch> drawBatches;
+    const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
     void* mappedVertices = nullptr;
     if (updatedVertices.size() > 256u * 2048u) return JNI_FALSE;
     if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
@@ -634,8 +646,11 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
     const VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
-    const uint32_t cubeVertexCount = static_cast<uint32_t>(updatedVertices.size());
-    vkCmdDraw(cmd, cubeVertexCount, 1, 0, 0);
+    // Keep each object's vertices in a contiguous range. This preserves the current
+    // single-pipeline appearance while enabling per-material descriptor binding next.
+    for (const DrawBatch& batch : drawBatches) {
+        vkCmdDraw(cmd, batch.vertexCount, 1, batch.firstVertex, 0);
+    }
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
