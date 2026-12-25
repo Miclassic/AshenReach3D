@@ -15,6 +15,20 @@ import java.net.InetAddress
 object WebResearch {
     data class Result(val title: String, val url: String, val snippet: String)
 
+    /** Detects explicit requests that require public-web research. */
+    internal fun shouldResearch(prompt: String): Boolean {
+        val text = prompt.lowercase().replace('ё', 'е')
+        val intents = listOf(
+            "найди", "поищи", "поиск", "в интернете", "на сайтах", "открой сайт",
+            "изучи сайт", "исследуй", "сравни", "актуальн", "последние данные",
+            "источники", "ссылки", "прочитай", "прочти", "перейди на сайт",
+            "зайди на сайт", "посети сайт", "проверь сайт", "что пишут",
+            "страниц", "стать", "документац", "публикац", "новост", "информац",
+            "найти информацию", "сведения о"
+        )
+        return intents.any { text.contains(it) }
+    }
+
     fun search(query: String, limit: Int = 5): List<Result> {
         val clean = query.trim().take(240)
         if (clean.length < 2) return emptyList()
