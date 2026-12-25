@@ -680,7 +680,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val uri = data?.data ?: return
         val target = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
         try {
-            val source = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: throw IllegalStateException("Не удалось открыть изображение")
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth < 1 || bounds.outHeight < 1) throw IllegalStateException("Файл не является поддерживаемым изображением")
+            var sampleSize = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 256) sampleSize *= 2
+            val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+            val source = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOptions) } ?: throw IllegalStateException("Не удалось открыть изображение")
             val scale = minOf(1f, 128f / maxOf(source.width, source.height).toFloat())
             val width = maxOf(1, (source.width * scale).toInt())
             val height = maxOf(1, (source.height * scale).toInt())
