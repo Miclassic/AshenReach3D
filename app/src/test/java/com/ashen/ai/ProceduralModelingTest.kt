@@ -69,10 +69,28 @@ class ProceduralModelingTest {
         assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
         val report = MeshQualityAnalyzer.inspect(mesh)
         assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.boundaryEdges)
         assertEquals(0, report.nonManifoldEdges)
         assertTrue(report.surfaceArea > 0f)
         assertEquals(-0.25f, report.boundsMin[1], 1e-4f)
         assertEquals(0.25f, report.boundsMax[1], 1e-4f)
+    }
+
+    @Test fun roundedBoxWeldsHardFaceAndUvSeamVerticesForTopology() {
+        val mesh = ProceduralMeshFactory.roundedBox("closed rounded box", 1.2f, 0.8f, 1.0f, 0.08f, 5)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.degenerateTriangles)
+    }
+
+    @Test fun closedExtrusionHasNoBoundaryEdgesDespiteSplitFaceVertices() {
+        val mesh = ProceduralMeshFactory.extrude(
+            "closed extrusion", listOf(-0.5f to -0.3f, 0.5f to -0.3f, 0.5f to 0.3f, -0.5f to 0.3f), 0.1f
+        )
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
     }
 
     @Test fun torusBuildsRoundedClosedTrim() {
