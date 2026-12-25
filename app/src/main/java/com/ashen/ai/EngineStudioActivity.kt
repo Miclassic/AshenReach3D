@@ -1293,7 +1293,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
 
         val newIds = created.map { it.id }.toSet()
-        sceneObjects.filter { ProceduralRoomDemo.isLampPart(it.name) && it.id !in newIds }.toList().forEach { old ->
+        val oldLampIds = ProceduralRoomDemo.lampObjectIds(sceneObjects.map { it.id to it.name }) - newIds
+        sceneObjects.filter { it.id in oldLampIds }.toList().forEach { old ->
             runCatching { NativeEngineBridge.nativeRemoveObject(old.id) }
             sceneObjects.remove(old)
         }
