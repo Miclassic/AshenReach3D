@@ -13,7 +13,7 @@ class SceneContextDiagnosticsTest {
             .put("name", "Suspicious floating oval")
             .put("positions", JSONArray(listOf(-1.0, -0.2, -0.5, 1.0, 0.2, 0.5, 0.0, 0.0, 0.0)))
             .put("indices", JSONArray(listOf(0, 1, 2)))
-            .put("normals", JSONArray(listOf(0.0, 1.0, 0.0).repeat(3)))
+            .put("normals", JSONArray(List(3) { listOf(0.0, 1.0, 0.0) }.flatten()))
             .put("uvs", JSONArray(listOf(0.0, 0.0, 1.0, 1.0, 0.5, 0.5)))
         val item = JSONObject()
             .put("id", 47).put("name", "Black oval")
