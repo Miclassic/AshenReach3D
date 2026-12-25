@@ -321,6 +321,75 @@ class MainActivity : Activity() {
             scenePrefs.edit().remove("last_apply_report").remove("last_apply_at").apply()
             addMessage("Ashen AI", applyReport)
         }
+        val pendingReview = scenePrefs.getBoolean("pending_visual_review", false)
+        val viewportEncoded = scenePrefs.getString("last_viewport_review_image", null)
+        if (pendingReview && !viewportEncoded.isNullOrBlank()) {
+            val referenceEncoded = scenePrefs.getString("visual_review_reference", null)
+            val reviewDescription = scenePrefs.getString("visual_review_prompt", "Созданная сцена")
+            scenePrefs.edit()
+                .remove("pending_visual_review")
+                .remove("last_viewport_review_image")
+                .remove("visual_review_reference")
+                .remove("visual_review_prompt")
+                .apply()
+            try {
+                val viewportBytes = Base64.decode(viewportEncoded, Base64.DEFAULT)
+                val viewport = BitmapFactory.decodeByteArray(viewportBytes, 0, viewportBytes.size)
+                    ?: throw IllegalStateException("Не удалось прочитать кадр viewport")
+                val reference = referenceEncoded?.let { encoded ->
+                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+                val composite = buildVisualReviewImage(reference, viewport)
+                if (reference != null) reference.recycle()
+                if (composite !== viewport) viewport.recycle()
+                visualCapture = composite
+                input.setText(
+                    "Проведи визуальную проверку сцены ASHEN ENGINE по реальному кадру и фото-референсу. " +
+                    "Исходное описание: $reviewDescription. " +
+                    "В отчёте перечисли, что совпадает, что не совпадает и что нельзя достоверно оценить. " +
+                    "Не утверждай, что исправил сцену: предложи конкретную правку, если она нужна."
+                )
+                sendRequest()
+            } catch (error: Throwable) {
+                addMessage("Ashen AI", "Не удалось выполнить автоматическую визуальную проверку: ${error.message ?: "ошибка чтения кадра"}.")
+            }
+        } else if (pendingReview) {
+            val reviewError = scenePrefs.getString("last_viewport_review_error", null)
+            if (reviewError != null) {
+                scenePrefs.edit().remove("pending_visual_review").remove("last_viewport_review_error")
+                    .remove("visual_review_reference").remove("visual_review_prompt").apply()
+                addMessage("Ashen AI", "Сборка применена, но визуальная проверка не выполнена: $reviewError")
+            }
+        }
+    }
+
+    /** Places the reference and the real viewport side by side for one vision request. */
+    private fun buildVisualReviewImage(reference: Bitmap?, viewport: Bitmap): Bitmap {
+        if (reference == null) return viewport
+        fun fit(source: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
+            val scale = minOf(maxWidth.toFloat() / source.width, maxHeight.toFloat() / source.height, 1f)
+            return if (scale < 1f) Bitmap.createScaledBitmap(
+                source, (source.width * scale).toInt().coerceAtLeast(1),
+                (source.height * scale).toInt().coerceAtLeast(1), true
+            ) else source
+        }
+        val left = fit(reference, 560, 760)
+        val right = fit(viewport, 560, 760)
+        val header = 42
+        val result = Bitmap.createBitmap(left.width + right.width, maxOf(left.height, right.height) + header, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(result)
+        canvas.drawColor(Color.rgb(24, 28, 34))
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 22f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText("REFERENCE", 12f, 29f, paint)
+        canvas.drawText("ASHEN VIEWPORT", left.width + 12f, 29f, paint)
+        canvas.drawBitmap(left, 0f, header.toFloat(), null)
+        canvas.drawBitmap(right, left.width.toFloat(), header.toFloat(), null)
+        if (left !== reference) left.recycle()
+        if (right !== viewport) right.recycle()
+        return result
     }
 
     private fun styledAshenText(source: String): CharSequence {
@@ -645,11 +714,12 @@ class MainActivity : Activity() {
                 }
                 val referenceBitmap = if (imageForRequest == null && directImageBitmap == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnail(references.first()) else null
                 val imageForModel = imageForRequest ?: directImageBitmap ?: referenceBitmap
+                var reviewImageBase64: String? = null
                 val userMessage = JSONObject().put("role", "user")
                 val agentMemory = AgentMemory(this@MainActivity)
                 val memoryContext = try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
                 val sceneContext = currentSceneContext(prompt)
-                val visualInstruction = if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else ""
+                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ASHEN ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else ""
                 val userContent = boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
@@ -657,6 +727,7 @@ class MainActivity : Activity() {
                     val bytes = ByteArrayOutputStream()
                     scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes)
                     val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                    reviewImageBase64 = encoded
                     val parts = JSONArray()
                         .put(JSONObject().put("type", "text").put("text", userContent + when {
                             imageForRequest != null -> "\n\nЭто изображение экрана пользователя. Описывай только видимое."
@@ -690,6 +761,14 @@ class MainActivity : Activity() {
                 val historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 val sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
+                if (sceneActions.length() > 0) {
+                    val reviewEditor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                        .putBoolean("pending_visual_review", true)
+                        .putString("visual_review_prompt", prompt)
+                    if (reviewImageBase64 != null) reviewEditor.putString("visual_review_reference", reviewImageBase64)
+                    else reviewEditor.remove("visual_review_reference")
+                    reviewEditor.apply()
+                }
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
