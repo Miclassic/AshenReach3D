@@ -680,18 +680,27 @@ class MainActivity : Activity() {
                 val details = parsed.optString("details", "")
                 val important = parsed.optString("important", "")
                 val watch = parsed.optString("watch", "")
-                val historyReply = buildString { append(reply); if (details.isNotBlank()) append("\\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 val sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
+                val historyReply = if (sceneActions.length() > 0) {
+                    "Команды для сцены подготовлены; применение и геометрические проверки ещё не подтверждены движком."
+                } else buildString { append(reply); if (details.isNotBlank()) append("\\n").append(details) }
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
                     pending = actions
                     saveConversationTurn(prompt, historyReply)
-                    addAshenMessage(reply, details, important, watch, imageForRequest)
                     if (sceneActions.length() > 0) {
+                        addAshenMessage(
+                            "Подготовила изменения сцены. Передаю команды движку для применения.",
+                            "Результат будет подтверждён после обработки команд. Визуальная проверка не выполнена.",
+                            "Применение ещё не подтверждено",
+                            "Проверь итоговую геометрию в Studio."
+                        )
                         status.text = "ASHEN ENGINE · применяю изменения сцены"
                         startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java).putExtra("ashen_scene_actions", sceneActions.toString()))
+                    } else {
+                        addAshenMessage(reply, details, important, watch, imageForRequest)
                     }
                     if (pending.length() > 0) showPlanActions() else if (sceneActions.length() == 0) status.text = "Ожидаю следующую команду"
                 }
