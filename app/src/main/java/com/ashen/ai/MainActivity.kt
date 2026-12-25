@@ -900,4 +900,5 @@ class MainActivity : Activity() {
                 prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "openai/gpt-oss-120b" }).putString("github_token", githubToken.text.toString().trim()).apply()
                 status.text = if (key.text.isNotBlank()) "Ключ Groq сохранён на устройстве" else "Добавь ключ Groq для подключения ИИ"
             }.setNegativeButton("Отмена", null).show()
-    }}
+    }
+}
