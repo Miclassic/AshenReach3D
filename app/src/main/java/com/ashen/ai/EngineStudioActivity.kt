@@ -618,82 +618,112 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         intent.getStringExtra("ashen_scene_actions")?.let { applyAgentActions(it) }
     }
 
+    private fun addAgentPrimitive(meshType: Int, requestedName: String): Boolean {
+        if (sceneObjects.size >= 256) return false
+        val id = nextObjectId++
+        val index = sceneObjects.size
+        val spacing = 1.05f
+        val x = (((index % 5) - 2) * spacing).coerceIn(-5f, 5f)
+        val y = if (meshType == 3) -0.58f else 0f
+        val z = if (meshType == 3) 0f else ((((index / 5) % 5) - 2) * spacing).coerceIn(-5f, 5f)
+        val scale = if (meshType == 3) 4.0f else 0.42f
+        val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, meshType) } catch (_: Throwable) { false }
+        if (!created) return false
+        val defaultName = "${primitiveName(meshType)} ${sceneObjects.count { it.meshType == meshType } + 1}"
+        val name = requestedName.trim().take(40).ifBlank { defaultName }
+        sceneObjects.add(StudioObject(id, name, x, y, z, 0f, 0f, 0f, scale, meshType))
+        activeObjectId = id
+        return true
+    }
+
     private fun applyAgentActions(raw: String) {
+        val before = captureEditState()
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
+            require(actions.length() <= 64) { "В одном плане допускается не более 64 операций" }
             beginEdit()
             var applied = 0
+            var skipped = 0
+            val notes = mutableListOf<String>()
             for (i in 0 until actions.length()) {
-                val action = actions.optJSONObject(i) ?: continue
-                when (action.optString("type")) {
+                val action = actions.optJSONObject(i)
+                if (action == null) { skipped++; continue }
+                val didApply = when (action.optString("type")) {
                     "add_object" -> {
                         val mesh = when (action.optString("mesh_type").lowercase()) {
                             "sphere" -> 1
                             "cylinder" -> 2
                             "plane" -> 3
-                            else -> 0
+                            "cube", "" -> 0
+                            else -> -1
                         }
-                        val before = sceneObjects.size
-                        addPrimitive(mesh)
-                        if (sceneObjects.size > before) {
-                            val created = sceneObjects.last()
-                            if (action.optString("name").isNotBlank()) created.name = action.optString("name").take(40)
-                            activeObjectId = created.id
-                            applied++
-                        }
+                        if (mesh < 0) false else addAgentPrimitive(mesh, action.optString("name"))
                     }
                     "transform_object" -> {
-                        val target = findAgentTarget(action.optString("target")) ?: continue
-                        if (action.has("x")) target.x = action.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-50f,50f)
-                        if (action.has("y")) target.y = action.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-50f,50f)
-                        if (action.has("z")) target.z = action.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-50f,50f)
-                        if (action.has("rotation_x")) target.rotationX = action.optDouble("rotation_x",target.rotationX.toDouble()).toFloat()
-                        if (action.has("rotation_y")) target.rotationY = action.optDouble("rotation_y",target.rotationY.toDouble()).toFloat()
-                        if (action.has("rotation_z")) target.rotationZ = action.optDouble("rotation_z",target.rotationZ.toDouble()).toFloat()
-                        if (action.has("scale")) target.scale = action.optDouble("scale",target.scale.toDouble()).toFloat().coerceIn(0.1f,8f)
-                        activeObjectId = target.id
-                        applied++
+                        val target = findAgentTarget(action.optString("target"))
+                        if (target == null) false else {
+                            if (action.has("x")) target.x = action.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-5f, 5f)
+                            if (action.has("y")) target.y = action.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-5f, 5f)
+                            if (action.has("z")) target.z = action.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-5f, 5f)
+                            if (action.has("rotation_x")) target.rotationX = action.optDouble("rotation_x", target.rotationX.toDouble()).toFloat()
+                            if (action.has("rotation_y")) target.rotationY = action.optDouble("rotation_y", target.rotationY.toDouble()).toFloat()
+                            if (action.has("rotation_z")) target.rotationZ = action.optDouble("rotation_z", target.rotationZ.toDouble()).toFloat()
+                            if (action.has("scale")) target.scale = action.optDouble("scale", target.scale.toDouble()).toFloat().coerceIn(0.1f, 4f)
+                            activeObjectId = target.id
+                            true
+                        }
                     }
                     "select_object" -> {
-                        val target = findAgentTarget(action.optString("target")) ?: continue
-                        activeObjectId = target.id
-                        applied++
+                        val target = findAgentTarget(action.optString("target"))
+                        if (target == null) false else { activeObjectId = target.id; true }
                     }
                     "rename_object" -> {
-                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        val target = findAgentTarget(action.optString("target"))
                         val name = action.optString("name").trim().take(40)
-                        if (name.isNotBlank()) { target.name = name; applied++ }
+                        if (target == null || name.isBlank() ||
+                            sceneObjects.any { it.id != target.id && it.name.equals(name, ignoreCase = true) }) false
+                        else { target.name = name; true }
                     }
                     "delete_object" -> {
-                        val target = findAgentTarget(action.optString("target")) ?: continue
-                        if (sceneObjects.size > 1) {
+                        val target = findAgentTarget(action.optString("target"))
+                        if (target == null || target.id == 1 || target.id == 2 || sceneObjects.size <= 1) false
+                        else {
                             NativeEngineBridge.nativeRemoveObject(target.id)
                             sceneObjects.remove(target)
                             if (activeObjectId == target.id) activeObjectId = sceneObjects.firstOrNull()?.id
-                            applied++
+                            true
                         }
                     }
                     "set_camera" -> {
-                        if (action.has("yaw")) cameraYaw = action.optDouble("yaw",cameraYaw.toDouble()).toFloat()
-                        if (action.has("pitch")) cameraPitch = action.optDouble("pitch",cameraPitch.toDouble()).toFloat().coerceIn(-1.35f,1.35f)
-                        if (action.has("zoom")) cameraZoom = action.optDouble("zoom",cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8f)
-                        applied++
+                        if (action.has("yaw")) cameraYaw = action.optDouble("yaw", cameraYaw.toDouble()).toFloat()
+                        if (action.has("pitch")) cameraPitch = action.optDouble("pitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
+                        if (action.has("zoom")) cameraZoom = action.optDouble("zoom", cameraZoom.toDouble()).toFloat().coerceIn(0.15f, 8f)
+                        true
                     }
+                    else -> false
+                }
+                if (didApply) applied++ else {
+                    skipped++
+                    notes.add("Операция ${i + 1} пропущена: объект не найден или параметры недопустимы")
                 }
             }
             sceneObjects.forEach { obj ->
-                NativeEngineBridge.nativeSetObjectTransform(obj.id,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale)
+                NativeEngineBridge.nativeSetObjectTransform(obj.id, obj.x, obj.y, obj.z, obj.rotationX, obj.rotationY, obj.rotationZ, obj.scale)
             }
-            NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
+            NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
             refreshObjectPicker()
             activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
             endEdit()
-            android.widget.Toast.makeText(this, "Аша применила изменений: $applied", android.widget.Toast.LENGTH_SHORT).show()
+            saveScene()
+            val report = "Аша выполнила $applied из ${actions.length()} операций. Объектов в сцене: ${sceneObjects.size}."
+            val detail = if (notes.isEmpty()) report else report + "\\n" + notes.take(4).joinToString("\\n")
+            android.widget.Toast.makeText(this, detail, android.widget.Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             editStartState = null
-            android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
+            applyEditState(before)
+            android.widget.Toast.makeText(this, "План отменён, сцена восстановлена: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
