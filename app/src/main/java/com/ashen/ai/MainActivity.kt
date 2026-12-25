@@ -485,7 +485,7 @@ class MainActivity : Activity() {
         val imageForRequest = visualCapture
 
         // Handle app + text-entry requests locally, without relying on the model.
-        val composeMatch = if (analysisOnly) null else Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
+        val composeMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
         if (composeMatch != null) {
             val appName = composeMatch.groupValues[1].trim()
             val messageText = composeMatch.groupValues[2].trim().removeSurrounding("«", "»").removeSurrounding("\"").removeSurrounding("'")
@@ -503,7 +503,7 @@ class MainActivity : Activity() {
 
         // Handle simple app-launch commands locally; do not rely on the language model
         // to know Android package IDs.
-        val launchMatch = if (analysisOnly) null else Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s*[.!?]*$""").find(prompt)
+        val launchMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s*[.!?]*$""").find(prompt)
         if (launchMatch != null) {
             val appName = launchMatch.groupValues[1].trim()
                 .removeSuffix(" на телефоне").removeSuffix(" на смартфоне").trim()
