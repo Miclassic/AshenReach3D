@@ -60,6 +60,7 @@ data class MeshData(
         if (this@MeshData.indices.any { it < 0 || it >= vertexCount }) add("An index is outside the vertex range")
         if (normals.isNotEmpty() && normals.size != positions.size) add("Normals must be empty or contain one xyz normal per vertex")
         if (normals.any { !it.isFinite() }) add("Normals contain a non-finite value")
+        if (normals.size == positions.size && normals.chunked(3).any { n -> n[0] * n[0] + n[1] * n[1] + n[2] * n[2] <= 1e-12f }) add("Normals must not contain a zero-length vector")
         if (uvs.isNotEmpty() && uvs.size != vertexCount * 2) add("UVs must be empty or contain one uv pair per vertex")
         if (uvs.any { !it.isFinite() }) add("UVs contain a non-finite value")
         if (materialCount < 1) add("At least one material slot is required")
