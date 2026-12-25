@@ -325,7 +325,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                     obj.rotationZ+=twist
                                     obj.scale=(obj.scale*distance/lastPinchDistance).coerceIn(0.10f,4.0f)
                                     lastPinchAngle=angle;lastPinchCenterX=cx;lastPinchCenterY=cy
-                                    pushObjectTransform()
+                                    pushObjectTransform(showContactHighlight = true)
                                 }
                             }
                             lastPinchDistance=distance
@@ -359,7 +359,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                             3 -> obj.z += moveZ
                                             else -> { obj.x += moveX; obj.y += moveY; obj.z += moveZ }
                                         }
-                                        pushObjectTransform()
+                                        pushObjectTransform(showContactHighlight = true)
                                     }
                                 }
                                 lastTouchX=x;lastTouchY=y
@@ -380,10 +380,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
                             if(id>=0)selectSceneObject(id)
                         }
+                        try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
                         endEdit()
                         activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
                     }
-                    MotionEvent.ACTION_CANCEL -> {endEdit();activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true}
+                    MotionEvent.ACTION_CANCEL -> {
+                        try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
+                        endEdit();activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
+                    }
                     else -> true
                 }
             }
@@ -1378,7 +1382,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
                     transformSliders[3].progress = (selected.scale * 100f - 10f).toInt().coerceIn(0, 390)
                 }
-                try { NativeEngineBridge.nativeSetContactObject(contactObjectId(selected)) } catch (_: Throwable) {}
+                try { NativeEngineBridge.nativeSetContactObject(if (showContactHighlight) contactObjectId(selected) else -1) } catch (_: Throwable) {}
             } ?: run {
                 try { NativeEngineBridge.nativeSetActiveObject(-1); NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
             }
@@ -1463,7 +1467,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
             transformSliders[3].progress = (selected.scale * 100f - 10f).toInt().coerceIn(0, 390)
         }
-        pushObjectTransform()
+        try {
+            NativeEngineBridge.nativeSetObjectTransform(
+                selected.id, selected.x, selected.y, selected.z,
+                selected.rotationX, selected.rotationY, selected.rotationZ, selected.scale
+            )
+            // Contact highlighting is transient feedback for an active drag only.
+            NativeEngineBridge.nativeSetContactObject(-1)
+        } catch (_: Throwable) {}
     }
 
     private fun clearObjectSelection() {
@@ -1586,7 +1597,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun pushObjectTransform() {
+    private fun pushObjectTransform(showContactHighlight: Boolean = false) {
         val selected = sceneObjects.firstOrNull { it.id==activeObjectId } ?: return
         resolveSceneCollisions(selected)
         try {
