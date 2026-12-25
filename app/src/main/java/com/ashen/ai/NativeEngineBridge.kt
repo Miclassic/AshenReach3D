@@ -20,7 +20,7 @@ object NativeEngineBridge {
     external fun nativeClearScene()
     external fun nativeAddObject(objectId: Int, x: Float, y: Float, z: Float, scale: Float, meshType: Int): Boolean
     external fun nativeRemoveObject(objectId: Int)
-    external fun nativeSetObjectMesh(objectId: Int, positions: FloatArray, indices: IntArray, normals: FloatArray): Boolean
+    external fun nativeSetObjectMesh(objectId: Int, positions: FloatArray, indices: IntArray, normals: FloatArray, uvs: FloatArray): Boolean
     external fun nativeGetStatus(): String
     external fun nativeDestroySurface()
 
