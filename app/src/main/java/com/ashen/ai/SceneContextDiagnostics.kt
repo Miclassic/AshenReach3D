@@ -61,17 +61,22 @@ internal object SceneContextDiagnostics {
             val estimatedBytes = (encodedTexture.length.toLong() * 3L) / 4L - padding
             val textureState = when {
                 textureWidth <= 0 || textureHeight <= 0 || encodedTexture.isBlank() -> "нет сохранённой текстуры"
-                expectedBytes == estimatedBytes || expectedBytes == estimatedBytes - 1L || expectedBytes == estimatedBytes - 2L ->
+                expectedBytes == estimatedBytes ->
                     "данные RGBA присутствуют; размер " + textureWidth + "x" + textureHeight
                 else -> "текстурные данные есть, но длина не совпадает с ожидаемыми RGBA-байтами"
             }
             out.append("; texture=").append(textureState)
+            val textureSummary = textureColorSummary(encodedTexture, expectedBytes)
+            if (textureSummary.isNotBlank()) out.append("; textureColors=").append(textureSummary)
 
             // StudioObject has no material/materialId/materialSlots field. The native renderer
             // currently chooses built-in face colors by object state, meshType and object id.
             out.append("; materialAssignment=НЕ ХРАНИТСЯ В StudioObject")
+            val texturedCustomMesh = textureState.startsWith("данные RGBA") &&
+                mesh != null && (uvs?.length() ?: 0) > 0
             out.append("; renderMaterialRule=").append(
                 when {
+                    texturedCustomMesh -> "сохранённая RGBA-текстура через UV; отдельный PBR-материал не назначается"
                     meshType == 3 -> "встроенный цвет пола (meshType=3)"
                     id == 2 -> "встроенный цвет солнца (id=2)"
                     else -> "встроенные серые цвета граней; возможна подсветка выделения/контакта"
@@ -91,6 +96,33 @@ internal object SceneContextDiagnostics {
                 "Для визуального вывода требуется реальный снимок viewport."
         )
         return out.toString()
+    }
+
+    private fun textureColorSummary(encoded: String, expectedBytes: Long): String {
+        if (encoded.isBlank() || expectedBytes <= 0L) return ""
+        return try {
+            val rgba = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+            if (rgba.size.toLong() != expectedBytes) return "RGBA-размер не совпадает"
+            val colors = HashMap<Long, Int>()
+            var offset = 0
+            while (offset + 3 < rgba.size) {
+                val key = (rgba[offset].toLong() and 0xffL shl 24) or
+                    (rgba[offset + 1].toLong() and 0xffL shl 16) or
+                    (rgba[offset + 2].toLong() and 0xffL shl 8) or
+                    (rgba[offset + 3].toLong() and 0xffL)
+                colors[key] = (colors[key] ?: 0) + 1
+                offset += 4
+            }
+            val top = colors.entries.sortedByDescending { it.value }.take(4).joinToString(",") { entry ->
+                val key = entry.key
+                String.format(java.util.Locale.US, "#%02X%02X%02X%02X×%d",
+                    ((key ushr 24) and 0xff).toInt(), ((key ushr 16) and 0xff).toInt(),
+                    ((key ushr 8) and 0xff).toInt(), (key and 0xff).toInt(), entry.value)
+            }
+            "уникальных цветов=${colors.size}; самые частые: $top"
+        } catch (_: Throwable) {
+            "не удалось декодировать RGBA для диагностики"
+        }
     }
 
     private fun primitiveName(meshType: Int): String = when (meshType) {
