@@ -63,7 +63,7 @@ object ProceduralMeshFactory {
         return uvMesh
     }
 
-    private data class Vec3(val x: Float, val y: Float, val z: Float) {
+    data class Vec3(val x: Float, val y: Float, val z: Float) {
         operator fun plus(b: Vec3) = Vec3(x+b.x,y+b.y,z+b.z)
         operator fun minus(b: Vec3) = Vec3(x-b.x,y-b.y,z-b.z)
         operator fun times(s: Float) = Vec3(x*s,y*s,z*s)
@@ -170,6 +170,11 @@ object ProceduralMeshFactory {
         val half=depth/2f; val count=points.size
         for(z in listOf(-half,half)) points.forEach { (x,y)-> positions.addAll(listOf(x,y,z)) }
         for(i in 1 until count-1) indices.addAll(listOf(0,i+1,i, count,count+i,count+i+1))
+        // Cap UVs correspond to the first 2*N vertices.
+        val minX=points.minOf{it.first}; val maxX=points.maxOf{it.first}
+        val minY=points.minOf{it.second}; val maxY=points.maxOf{it.second}
+        repeat(2){ points.forEach{(x,y)->uvs.add((x-minX)/(maxX-minX).coerceAtLeast(1e-6f));uvs.add((y-minY)/(maxY-minY).coerceAtLeast(1e-6f))} }
+        // Side vertices are independent UV islands, avoiding cap/side interpolation.
         for(i in 0 until count){
             val j=(i+1)%count; val base=positions.size/3
             val (ax,ay)=points[i]; val (bx,by)=points[j]
@@ -177,10 +182,6 @@ object ProceduralMeshFactory {
             uvs.addAll(listOf(0f,0f,1f,0f,0f,1f,1f,1f))
             indices.addAll(listOf(base,base+1,base+2,base+1,base+3,base+2))
         }
-        // Cap UVs use normalized polygon bounds; side UVs are per-edge islands.
-        val minX=points.minOf{it.first}; val maxX=points.maxOf{it.first}
-        val minY=points.minOf{it.second}; val maxY=points.maxOf{it.second}
-        repeat(2){ side -> points.forEach{(x,y)->uvs.add((x-minX)/(maxX-minX).coerceAtLeast(1e-6f));uvs.add((y-minY)/(maxY-minY).coerceAtLeast(1e-6f))} }
         return withComputedNormals(MeshData(name=name,positions=positions,indices=indices,uvs=uvs),false)
     }
 
