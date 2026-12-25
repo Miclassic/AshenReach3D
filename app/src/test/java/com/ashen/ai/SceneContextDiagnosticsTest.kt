@@ -55,12 +55,14 @@ class SceneContextDiagnosticsTest {
         assertTrue(result.contains("localSize=(20.0000,0.0000,20.0000)"))
         assertTrue(result.contains("texture=нет сохранённой текстуры"))
         assertTrue(result.contains("встроенный цвет пола"))
+        assertTrue(result.contains("worldYRange=(-0.5800,-0.5800)"))
         assertFalse(result.contains("material=Ground"))
     }
 
     @Test fun missingNameDoesNotMeanMissingVisualArtifact() {
         val result = SceneContextDiagnostics.format(emptyList(), totalObjectCount = 0)
         assertTrue(result.contains("geometryClass основан только на AABB"))
+        assertTrue(result.contains("ПРЕДУПРЕЖДЕНИЕ: в сохранённой сцене нет встроенного ground-plane"))
         assertTrue(result.contains("Отсутствие объекта с названием «овал» НЕ означает"))
         assertTrue(result.contains("артефактом рендеринга"))
         assertTrue(result.contains("не отвечай просто «объект не найден»"))
