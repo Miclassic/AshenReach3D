@@ -626,11 +626,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         if (positionsJson.length() > 65536 * 3 || indicesJson.length() > 32768) return null
         val positions = (0 until positionsJson.length()).map { positionsJson.optDouble(it, Double.NaN).toFloat() }
         val indices = (0 until indicesJson.length()).map { indicesJson.optInt(it, -1) }
+        val normalsJson = raw.optJSONArray("normals")
+        val normals = if (normalsJson == null) emptyList() else
+            (0 until normalsJson.length()).map { normalsJson.optDouble(it, Double.NaN).toFloat() }
         val mesh = MeshData(
             id = raw.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
             name = raw.optString("name", "Custom mesh"),
             positions = positions,
-            indices = indices
+            indices = indices,
+            normals = normals
         )
         return mesh.takeIf { it.validate().isEmpty() }
     }
@@ -638,7 +642,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun uploadMesh(obj: StudioObject): Boolean {
         val mesh = obj.meshData ?: return true
         return try {
-            NativeEngineBridge.nativeSetObjectMesh(obj.id, mesh.positions.toFloatArray(), mesh.indices.toIntArray())
+            NativeEngineBridge.nativeSetObjectMesh(obj.id, mesh.positions.toFloatArray(), mesh.indices.toIntArray(), mesh.normals.toFloatArray())
         } catch (_: Throwable) { false }
     }
 
@@ -675,7 +679,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         val mesh = MeshData(
                             name = action.optString("name", "Custom mesh").take(80),
                             positions = (0 until positionsJson.length()).map { positionsJson.optDouble(it, Double.NaN).toFloat() },
-                            indices = (0 until indicesJson.length()).map { indicesJson.optInt(it, -1) }
+                            indices = (0 until indicesJson.length()).map { indicesJson.optInt(it, -1) },
+                            normals = action.optJSONArray("normals")?.let { values ->
+                                (0 until values.length()).map { values.optDouble(it, Double.NaN).toFloat() }
+                            } ?: emptyList()
                         )
                         if (mesh.validate().isNotEmpty()) continue
                         val previous = target.meshData
@@ -1038,7 +1045,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                      .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
                     .put("meshType", obj.meshType).apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
-                            .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)))
+                            .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)))
                     } })
             }
             root.put("objects", objects)
@@ -1084,7 +1091,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
                 .put("meshType", obj.meshType).apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
-                            .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)))
+                            .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)))
                     } })
         }
         return root.put("objects", objects).toString()
