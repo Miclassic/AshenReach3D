@@ -879,6 +879,10 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     }
     std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
     vkUnmapMemory(renderer.device, renderer.vertexMemory);
+    if (!syncGpuTextures(renderer)) {
+        setStatus("ОШИБКА: не удалось синхронизировать GPU-текстуры");
+        return JNI_FALSE;
+    }
     uint32_t index = 0;
     VkResult acquire = vkAcquireNextImageKHR(renderer.device, renderer.swapchain, 100000000ULL, renderer.acquired, VK_NULL_HANDLE, &index);
     if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -887,10 +891,6 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) { setStatus("ОШИБКА кадра: vkAcquireNextImageKHR " + std::to_string(acquire)); return JNI_FALSE; }
     VkResult resetFenceResult = vkResetFences(renderer.device, 1, &renderer.fence);
     if (!ok(resetFenceResult)) { setStatus("ОШИБКА кадра: vkResetFences " + std::to_string(resetFenceResult)); return JNI_FALSE; }
-    if (!syncGpuTextures(renderer)) {
-        setStatus("ОШИБКА: не удалось синхронизировать GPU-текстуры");
-        return JNI_FALSE;
-    }
     VkCommandBuffer cmd = renderer.commands[index];
     VkResult resetCommandResult = vkResetCommandBuffer(cmd, 0);
     if (!ok(resetCommandResult)) { setStatus("ОШИБКА кадра: vkResetCommandBuffer " + std::to_string(resetCommandResult)); return JNI_FALSE; }
