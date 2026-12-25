@@ -1240,7 +1240,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
 
         val createdIds = created.map { it.id }.toSet()
-        sceneObjects.filter { it.id != 1 && it.id != 2 && it.id !in createdIds }.toList().forEach { old ->
+        sceneObjects.filter { it.id != 2 && it.id !in createdIds }.toList().forEach { old ->
             runCatching { NativeEngineBridge.nativeRemoveObject(old.id) }
             sceneObjects.remove(old)
         }
