@@ -31,11 +31,11 @@ object ReferenceResearch {
     fun searchForCreation(prompt: String, limit: Int = 6): List<Reference> {
         val text = prompt.lowercase().replace('ё', 'е')
         val terms = listOf(
-            "room interior" to listOf("комнат", "интерьер"),
             "dark wooden desk" to listOf("стол"),
             "gaming chair" to listOf("игров", "кресл", "стул"),
             "vintage typewriter" to listOf("печатн", "машинк"),
             "green desk lamp" to listOf("ламп", "абажур"),
+            "room interior" to listOf("комнат", "интерьер"),
             "computer keyboard" to listOf("клавиатур"),
             "computer mouse" to listOf("мыш"),
             "computer monitor" to listOf("монитор")
@@ -43,7 +43,7 @@ object ReferenceResearch {
         if (terms.isEmpty()) return search(prompt, limit)
         val results = LinkedHashMap<String, Reference>()
         for (term in terms.take(5)) {
-            for (reference in search(term, 2)) {
+            for (reference in search(term, 1)) {
                 results.putIfAbsent(reference.imageUrl, reference)
                 if (results.size >= limit.coerceIn(1, 8)) return results.values.toList()
             }
@@ -59,8 +59,10 @@ object ReferenceResearch {
         val canvas = android.graphics.Canvas(sheet)
         canvas.drawColor(android.graphics.Color.rgb(28, 31, 36))
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        var downloadedCount = 0
         selected.forEachIndexed { index, reference ->
             val source = try { downloadThumbnail(reference) } catch (_: Exception) { null } ?: return@forEachIndexed
+            downloadedCount++
             val cellX = (index % 2) * 256
             val cellY = (index / 2) * 256
             val scale = minOf(232f / source.width, 206f / source.height, 1f)
@@ -79,6 +81,7 @@ object ReferenceResearch {
             if (resized !== source) resized.recycle()
             source.recycle()
         }
+        if (downloadedCount == 0) { sheet.recycle(); return null }
         return sheet
     }
 
