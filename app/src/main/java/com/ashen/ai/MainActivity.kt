@@ -545,7 +545,7 @@ class MainActivity : Activity() {
                     scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes)
                     val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
                     val parts = JSONArray()
-                        .put(JSONObject().put("type", "text").put("text", userContent + "\n\nВНИМАНИЕ: изображение — реальный экран пользователя. Сначала опиши только читаемые визуальные факты. Различай реальные свечи, индикаторные линии и вручную нарисованные пользователем уровни/зоны. Не считай нарисованную линию подтверждённым сигналом. Если число нечёткое, так и скажи."))
+                        .put(JSONObject().put("type", "text").put("text", userContent + "\n\nВНИМАНИЕ: изображение — содержимое экрана пользователя. Опиши только действительно видимые элементы и текст. Различай наблюдаемые факты и предположения. Если фрагмент неразборчив, прямо укажи это."))
                         .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
                     userMessage.put("content", parts)
                     if (scaled !== imageForRequest) scaled.recycle()
