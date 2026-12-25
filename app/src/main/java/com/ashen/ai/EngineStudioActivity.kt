@@ -778,6 +778,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             } ?: emptyList()
                         )
                         if (mesh.validate().isNotEmpty()) continue
+                        val quality = try { MeshQualityAnalyzer.inspect(mesh) } catch (_: Throwable) { continue }
+                        if (quality.degenerateTriangles > 0 || quality.nonManifoldEdges > 0) continue
                         val previous = target.meshData
                         target.meshData = mesh
                         if (uploadMesh(target)) applied++ else target.meshData = previous
@@ -830,7 +832,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
             endEdit()
             try { AgentMemory(this).recordSuccessfulSceneActions(actions, applied) } catch (_: Exception) { /* Learning must not interrupt scene editing. */ }
-            android.widget.Toast.makeText(this, "Аша применила изменений: $applied", android.widget.Toast.LENGTH_SHORT).show()
+            val resultMessage = if (applied == actions.length()) {
+                "Все команды применены: $applied"
+            } else {
+                "Применено $applied из ${actions.length()}. Остальные команды отклонены проверками или не поддерживаются."
+            }
+            android.widget.Toast.makeText(this, resultMessage, android.widget.Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             editStartState = null
             android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
