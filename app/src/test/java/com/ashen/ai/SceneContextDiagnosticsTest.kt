@@ -124,6 +124,51 @@ class SceneContextDiagnosticsTest {
         assertTrue(result.contains("indexIntegrity=FAIL_OR_NOT_AVAILABLE"))
     }
 
+    @Test fun compactPromptKeepsAllFifteenObjectsAndPerMeshValidation() {
+        val objects = (1..15).map { id ->
+            val mesh = SceneMeshSnapshot(
+                id = "mesh-$id", name = "Chair part $id",
+                vertexCount = 8, triangleCount = 12,
+                normalValueCount = 24, uvValueCount = 16,
+                boundsMin = listOf(-0.5, -0.5, -0.5),
+                boundsMax = listOf(0.5, 0.5, 0.5),
+                validationIssues = emptyList(),
+                qualitySummary = "degenerateTriangles=0; boundaryEdges=0; nonManifoldEdges=0; surfaceArea=6.0; usable=true",
+                indexValueCount = 36
+            )
+            SceneObjectSnapshot(
+                id = id, name = "Chair part $id",
+                x = 0.0, y = 0.0, z = 0.0,
+                rotationX = 0.0, rotationY = 0.0, rotationZ = 0.0,
+                scale = 1.0, meshType = 0, mesh = mesh,
+                textureWidth = 0, textureHeight = 0, textureRgbaBase64 = ""
+            )
+        }
+
+        val result = SceneContextDiagnostics.formatCompact(objects, totalObjectCount = 15)
+
+        (1..15).forEach { id -> assertTrue("missing object $id", result.contains("#$id Chair part $id")) }
+        assertTrue(result.contains("objects=15; listed=15"))
+        assertTrue(result.contains("index=PASS topology=PASS"))
+        assertTrue(result.contains("nonManifoldEdges=0"))
+        assertFalse(result.contains("OMITTED="))
+    }
+
+    @Test fun compactPromptExplicitlyReportsObjectsOutsideItsBudget() {
+        val objects = (1..15).map { id ->
+            SceneObjectSnapshot(
+                id = id, name = "Long object name ".repeat(5),
+                x = 0.0, y = 0.0, z = 0.0,
+                rotationX = 0.0, rotationY = 0.0, rotationZ = 0.0,
+                scale = 1.0, meshType = 0, mesh = null,
+                textureWidth = 0, textureHeight = 0, textureRgbaBase64 = ""
+            )
+        }
+        val result = SceneContextDiagnostics.formatCompact(objects, totalObjectCount = 15, maxChars = 500)
+        assertTrue(result.contains("OMITTED="))
+        assertTrue(result.contains("NOT checked by the model"))
+    }
+
     @Test fun reportsMeshQualityAfterStructuralValidationPasses() {
         val mesh = ProceduralMeshFactory.roundedBox("Valid box", 1f, 1f, 1f, 0f, 1)
         val snapshot = SceneMeshSnapshot(
