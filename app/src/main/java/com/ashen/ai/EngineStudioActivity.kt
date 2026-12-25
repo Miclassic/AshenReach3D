@@ -723,6 +723,92 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { false }
     }
 
+    /**
+     * Frames the complete set of objects created by one agent request.
+     * Bounds are calculated from custom mesh vertices and transformed using
+     * the same XYZ rotation order as the native renderer.
+     */
+    private fun focusCameraOnCreatedObjects(objects: List<StudioObject>) {
+        data class Sphere(val x: Float, val y: Float, val z: Float, val radius: Float)
+        val spheres = mutableListOf<Sphere>()
+        for (obj in objects.filter { it.id != 1 && it.id != 2 && it.meshType != 3 }) {
+            val positions = obj.meshData?.positions
+            var minX = -1f; var minY = -1f; var minZ = -1f
+            var maxX = 1f; var maxY = 1f; var maxZ = 1f
+            if (positions != null && positions.size >= 3) {
+                minX = Float.POSITIVE_INFINITY; minY = Float.POSITIVE_INFINITY; minZ = Float.POSITIVE_INFINITY
+                maxX = Float.NEGATIVE_INFINITY; maxY = Float.NEGATIVE_INFINITY; maxZ = Float.NEGATIVE_INFINITY
+                var i = 0
+                while (i + 2 < positions.size) {
+                    val x = positions[i]; val y = positions[i + 1]; val z = positions[i + 2]
+                    if (x.isFinite() && y.isFinite() && z.isFinite()) {
+                        minX = minOf(minX, x); minY = minOf(minY, y); minZ = minOf(minZ, z)
+                        maxX = maxOf(maxX, x); maxY = maxOf(maxY, y); maxZ = maxOf(maxZ, z)
+                    }
+                    i += 3
+                }
+                if (!minX.isFinite() || !minY.isFinite() || !minZ.isFinite()) continue
+            }
+            val localX = (minX + maxX) * 0.5f
+            val localY = (minY + maxY) * 0.5f
+            val localZ = (minZ + maxZ) * 0.5f
+            var localRadius = 0f
+            if (positions != null && positions.size >= 3) {
+                var i = 0
+                while (i + 2 < positions.size) {
+                    val dx = positions[i] - localX
+                    val dy = positions[i + 1] - localY
+                    val dz = positions[i + 2] - localZ
+                    if (dx.isFinite() && dy.isFinite() && dz.isFinite()) {
+                        localRadius = maxOf(localRadius, sqrt(dx * dx + dy * dy + dz * dz))
+                    }
+                    i += 3
+                }
+            } else {
+                localRadius = sqrt(3f)
+            }
+            val px = localX * obj.scale
+            val py = localY * obj.scale
+            val pz = localZ * obj.scale
+            val cx = kotlin.math.cos(obj.rotationX); val sx = kotlin.math.sin(obj.rotationX)
+            val cy = kotlin.math.cos(obj.rotationY); val sy = kotlin.math.sin(obj.rotationY)
+            val cz = kotlin.math.cos(obj.rotationZ); val sz = kotlin.math.sin(obj.rotationZ)
+            val y1 = py * cx - pz * sx
+            val z1 = py * sx + pz * cx
+            val x2 = px * cy + z1 * sy
+            val z2 = -px * sy + z1 * cy
+            spheres.add(Sphere(
+                x2 * cz - y1 * sz + obj.x,
+                x2 * sz + y1 * cz + obj.y,
+                z2 + obj.z,
+                maxOf(0.05f, localRadius * obj.scale)
+            ))
+        }
+        if (spheres.isEmpty()) return
+        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+        spheres.forEach { sphere ->
+            minX = minOf(minX, sphere.x - sphere.radius); maxX = maxOf(maxX, sphere.x + sphere.radius)
+            minY = minOf(minY, sphere.y - sphere.radius); maxY = maxOf(maxY, sphere.y + sphere.radius)
+            minZ = minOf(minZ, sphere.z - sphere.radius); maxZ = maxOf(maxZ, sphere.z + sphere.radius)
+        }
+        cameraX = (minX + maxX) * 0.5f
+        cameraY = (minY + maxY) * 0.5f
+        cameraZ = (minZ + maxZ) * 0.5f
+        val radius = maxOf(0.12f, sqrt(
+            (maxX - minX) * (maxX - minX) +
+            (maxY - minY) * (maxY - minY) +
+            (maxZ - minZ) * (maxZ - minZ)
+        ) * 0.5f)
+        val aspect = if (::surfaceView.isInitialized && surfaceView.height > 0)
+            (surfaceView.width.toFloat() / surfaceView.height.toFloat()).coerceIn(0.35f, 3f) else 1f
+        val limitingAspect = minOf(1f, aspect)
+        val requiredDepth = radius + (1.55f * radius) / (0.72f * limitingAspect)
+        cameraZoom = (4.2f / requiredDepth).coerceIn(0.15f, 8f)
+        NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
+        NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
+    }
+
     private fun applyAgentActions(raw: String) {
         try {
             val actions = JSONArray(raw)
@@ -739,6 +825,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     android.widget.Toast.LENGTH_LONG
                 ).show()
                 return
+            }
+            val objectIdsBeforeRequest = sceneObjects.map { it.id }.toSet()
+            val hasExplicitCameraAction = (0 until actions.length()).any {
+                actions.optJSONObject(it)?.optString("type") == "set_camera"
             }
             beginEdit()
             var applied = 0
@@ -863,7 +953,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             sceneObjects.forEach { obj ->
                 NativeEngineBridge.nativeSetObjectTransform(obj.id,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale)
             }
+            if (!hasExplicitCameraAction) {
+                val newlyCreated = sceneObjects.filter { it.id !in objectIdsBeforeRequest }
+                if (newlyCreated.isNotEmpty()) focusCameraOnCreatedObjects(newlyCreated)
+            }
             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
+            NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
             NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
             refreshObjectPicker()
             activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
