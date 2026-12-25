@@ -845,7 +845,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val resultMessage = if (applied == actions.length() && (0 until actions.length()).any {
                     actions.optJSONObject(it)?.optString("type") == "create_chair"
                 }) {
-                "Кресло создано: 14 отдельных редактируемых деталей."
+                "Техническая сборка применена: 14 редактируемых деталей. Визуальная проверка не выполнена."
             } else if (applied == actions.length()) {
                 "Все команды применены: $applied"
             } else {
