@@ -115,11 +115,11 @@ internal object SceneContextDiagnostics {
         savedAtEpochMs: Long = 0L,
         maxChars: Int = 5_500
     ): String {
-        val out = StringBuilder("ASHEN SCENE QA (saved snapshot; not a render screenshot)\\n")
+        val out = StringBuilder("ASHEN SCENE QA (saved snapshot; not a render screenshot)\n")
         out.append("objects=").append(totalObjectCount)
             .append("; listed=").append(objects.size)
             .append("; savedAt=").append(if (savedAtEpochMs > 0L) savedAtEpochMs else "unknown")
-            .append('\\n')
+            .append('\n')
         var listed = 0
         for (item in objects) {
             val mesh = item.mesh
@@ -150,17 +150,17 @@ internal object SceneContextDiagnostics {
                     }
                 }
             }
-            val separator = if (listed == 0) "" else "\\n"
+            val separator = if (listed == 0) "" else "\n"
             if (out.length + separator.length + line.length + 260 > maxChars) break
             out.append(separator).append(line)
             listed++
         }
         if (listed < totalObjectCount) {
-            out.append("\\nOMITTED=").append(totalObjectCount - listed)
+            out.append("\nOMITTED=").append(totalObjectCount - listed)
                 .append(" (prompt budget; these objects were NOT checked by the model)")
         }
-        out.append("\\nPASS means MeshData.validate accepted saved arrays; it does not prove visual quality or correct shape.")
-        out.append("\\nBoundary edges may be valid for open surfaces. No visual/render validation is available from this snapshot.")
+        out.append("\nPASS means MeshData.validate accepted saved arrays; it does not prove visual quality or correct shape.")
+        out.append("\nBoundary edges may be valid for open surfaces. No visual/render validation is available from this snapshot.")
         return out.toString()
     }
 
