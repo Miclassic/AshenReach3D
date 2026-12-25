@@ -1234,7 +1234,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     parseMeshData(item),
                     item.optInt("textureWidth", 0).coerceIn(0,128),
                     item.optInt("textureHeight", 0).coerceIn(0,128),
-                    try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 256*256*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
+                    try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
                 ))
             }
             sceneObjects.clear()
