@@ -6,7 +6,7 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 70000
+MAX_TOTAL = 18000
 ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
@@ -60,6 +60,64 @@ def context_files(paths, task):
         ranked.append((score, p, lines))
     ranked.sort(key=lambda item: (-item[0], item[1]))
     files, total, index = {}, 0, []
+    if cpp_task:
+        # Native lifetime audits need all Vulkan create/destroy/allocate/free/bind
+        # sites, but not the entire translation unit or unrelated Kotlin files.
+        native = [(score, p, lines) for score, p, lines in ranked
+                  if p.endswith((".cpp", ".h"))]
+        for score, p, lines in native:
+            index.append({"path": p, "lines": len(lines), "relevance": score})
+        resource_api = re.compile(
+            r"\\b(vk(Create|Destroy|Allocate|Free|Bind)|destroy[A-Z]\\w*|"
+            r"create[A-Z]\\w*|init[A-Z]\\w*|cleanup[A-Z]\\w*)"
+        )
+        for score, p, lines in native:
+            hits = [i for i, line in enumerate(lines) if resource_api.search(line)]
+            spans = []
+            # Include renderer handle declarations plus every resource lifecycle
+            # call with nearby control flow for failure-path analysis.
+            if lines:
+                spans.append((0, min(len(lines), 55)))
+            for hit in hits:
+                a, b = max(0, hit - 2), min(len(lines), hit + 3)
+                if spans and a <= spans[-1][1] + 2:
+                    spans[-1] = (spans[-1][0], max(spans[-1][1], b))
+                else:
+                    spans.append((a, b))
+            chunks = [
+                f"--- lifecycle context lines {start+1}-{end} ---\\n" +
+                "\\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
+                for start, end in spans
+            ]
+            excerpt = "\\n\\n".join(chunks)
+            if len(excerpt) > MAX_TOTAL:
+                # Tighten surrounding context while retaining every matching
+                # API call and all renderer handle declarations.
+                spans = []
+                if lines:
+                    spans.append((0, min(len(lines), 52)))
+                for hit in hits:
+                    a, b = max(0, hit - 1), min(len(lines), hit + 2)
+                    if spans and a <= spans[-1][1] + 1:
+                        spans[-1] = (spans[-1][0], max(spans[-1][1], b))
+                    else:
+                        spans.append((a, b))
+                chunks = [
+                    f"--- lifecycle context lines {start+1}-{end} ---\\n" +
+                    "\\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
+                    for start, end in spans
+                ]
+                excerpt = "\\n\\n".join(chunks)
+            if len(excerpt) > MAX_TOTAL:
+                raise RuntimeError(
+                    f"Vulkan lifecycle index for {p} is {len(excerpt)} chars, "
+                    f"above safe context budget {MAX_TOTAL}; no request sent."
+                )
+            if excerpt.strip():
+                files[p] = excerpt
+                total += len(excerpt)
+                break
+        return files, index[:8]
     for score, p, lines in ranked:
         index.append({"path": p, "lines": len(lines), "relevance": score})
         if len(files) >= 4 or total >= MAX_TOTAL:
@@ -113,7 +171,7 @@ def ask(messages):
     # Avoid Groq's constrained JSON mode: gpt-oss can fail its JSON decoder
     # on long unified diffs even when the model can produce the requested patch.
     payload = json.dumps({"model": MODEL, "temperature": 0.1,
-        "max_completion_tokens": 8192, "messages": messages}).encode()
+        "max_completion_tokens": 2048, "messages": messages}).encode()
     req = urllib.request.Request(API, data=payload, headers={
         "Authorization":"Bearer "+os.environ["GROQ_API_KEY"],
         "Content-Type":"application/json",
@@ -210,7 +268,7 @@ def main():
         [{"path": p, "chars": len(v)} for p, v in files.items()]))
     system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer.
 Return only a valid Git unified diff. Do not return JSON, Markdown fences, prose, or apply_patch wrappers. For every file, emit "diff --git a/PATH b/PATH", then "--- a/PATH" and "+++ b/PATH". EVERY hunk header MUST have numeric ranges in exact Git format, such as "@@ -612,7 +612,9 @@"; a bare "@@" or "@@ ..." is invalid. Calculate old line numbers from the supplied numbered excerpts and calculate old/new line counts exactly from the hunk body. Hunk body lines must begin with one space (context), "+" (addition), or "-" (deletion). Do not escape Kotlin quotes with backslashes unless the source itself contains a backslash. Include enough unchanged context for git apply to locate the change. Never truncate the diff. If insufficient context to produce exact ranges, return an empty response.
-Use only provided source text. Any block marked COMPLETE FILE contains the entire file with original 1-based line numbers; for those files, inspect all creation, use, and destruction sites before proposing a resource-lifetime fix. Other blocks are partial excerpts with original line numbers. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
+Use only provided source text. For Vulkan lifecycle tasks, the context is a compact lifecycle index: it includes renderer handle declarations and every matching create/destroy/allocate/free/bind call with nearby numbered lines. Inspect all indexed sites together, and state uncertainty if a call site is absent. Other blocks are partial excerpts with original line numbers. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
 You may edit only app/src/main/java/, app/src/main/cpp/, app/src/main/shaders/, and root app/build.gradle.kts, build.gradle.kts, settings.gradle.kts, gradle.properties. The native C++ engine in this repository is app/src/main/cpp/native_engine.cpp; use only paths actually listed in the supplied source index. Do not assume that external-looking paths such as src/renderer/Material.cpp exist. For C++/Vulkan tasks, prioritize the native .cpp/.h excerpts and preserve Vulkan handle lifetime rules: destroy bound resources before freeing their bound memory.
 Never edit workflows, secrets, signing, permissions, dependencies unless essential and explained. No downloads, obfuscated code, telemetry, credential access, destructive commands, or network exfiltration.
 Do not include secrets. Max 8 changed files. If insufficient context, return an empty patch and explain.
