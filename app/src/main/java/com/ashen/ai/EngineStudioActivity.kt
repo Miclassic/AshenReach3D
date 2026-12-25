@@ -744,14 +744,24 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             applied++
                         }
                     }
+                    "create_chair" -> {
+                        if (createStandardChair()) applied++
+                    }
                     "procedural_mesh" -> {
                         if (sceneObjects.size >= 256) continue
                         val mesh = try { ProceduralMeshFactory.fromAction(action) } catch (_: Throwable) { continue }
                         val id = nextObjectId++
-                        val created = try { NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0) } catch (_: Throwable) { false }
+                        val x = action.optDouble("x", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val y = action.optDouble("y", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val z = action.optDouble("z", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val scale = action.optDouble("scale", 1.0).toFloat().coerceIn(0.1f, 4f)
+                        val rotationX = action.optDouble("rotation_x", 0.0).toFloat()
+                        val rotationY = action.optDouble("rotation_y", 0.0).toFloat()
+                        val rotationZ = action.optDouble("rotation_z", 0.0).toFloat()
+                        val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, 0) } catch (_: Throwable) { false }
                         if (!created) continue
-                        val obj = StudioObject(id, action.optString("name", mesh.name).take(40), 0f, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0, mesh)
+                        val obj = StudioObject(id, action.optString("name", mesh.name).take(40), x, y, z,
+                            rotationX, rotationY, rotationZ, scale, 0, mesh)
                         sceneObjects.add(obj)
                         if (uploadMesh(obj)) {
                             activeObjectId = id
@@ -832,7 +842,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
             endEdit()
             try { AgentMemory(this).recordSuccessfulSceneActions(actions, applied) } catch (_: Exception) { /* Learning must not interrupt scene editing. */ }
-            val resultMessage = if (applied == actions.length()) {
+            val resultMessage = if (applied == actions.length() && (0 until actions.length()).any {
+                    actions.optJSONObject(it)?.optString("type") == "create_chair"
+                }) {
+                "Кресло создано: 14 отдельных редактируемых деталей."
+            } else if (applied == actions.length()) {
                 "Все команды применены: $applied"
             } else {
                 "Применено $applied из ${actions.length()}. Остальные команды отклонены проверками или не поддерживаются."
@@ -844,6 +858,65 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /**
+     * Creates a known-good, proportioned chair assembly in one atomic scene operation.
+     * Existing user geometry is kept until every new mesh has uploaded successfully;
+     * on success only the environment floor and sun are retained from the old scene.
+     */
+    private fun createStandardChair(): Boolean {
+        val parts = try { ProceduralFurnitureFactory.modernChair() } catch (_: Throwable) { return false }
+        if (parts.isEmpty() || sceneObjects.size - 2 + parts.size > 256) return false
+        if (parts.any { part ->
+                part.mesh.validate().isNotEmpty() ||
+                    runCatching { MeshQualityAnalyzer.inspect(part.mesh) }
+                        .getOrNull()?.let { it.degenerateTriangles > 0 || it.nonManifoldEdges > 0 } != false
+            }) return false
+
+        val created = mutableListOf<StudioObject>()
+        try {
+            for (part in parts) {
+                val id = nextObjectId++
+                val nativeCreated = NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0)
+                if (!nativeCreated) throw IllegalStateException("Не удалось создать ${part.name}")
+                val obj = StudioObject(
+                    id, part.name, part.x, part.y, part.z,
+                    part.rotationX, part.rotationY, part.rotationZ, 1f, 0, part.mesh
+                )
+                sceneObjects.add(obj)
+                created.add(obj)
+                if (!uploadMesh(obj)) throw IllegalStateException("Не удалось загрузить сетку ${part.name}")
+                NativeEngineBridge.nativeSetObjectTransform(
+                    id, part.x, part.y, part.z, part.rotationX, part.rotationY, part.rotationZ, 1f
+                )
+            }
+        } catch (_: Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            return false
+        }
+
+        val createdIds = created.map { it.id }.toSet()
+        val previousObjects = sceneObjects.filter { it.id != 1 && it.id != 2 && it.id !in createdIds }
+        previousObjects.forEach { obj ->
+            runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+            sceneObjects.remove(obj)
+        }
+        activeObjectId = created.firstOrNull { it.name.contains("мягкое сиденье", ignoreCase = true) }?.id
+            ?: created.first().id
+        cameraYaw = 0.55f
+        cameraPitch = 0.28f
+        cameraZoom = 1.35f
+        cameraX = 0f
+        cameraY = 0f
+        cameraZ = 0f
+        NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
+        NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
+        refreshObjectPicker()
+        activeObjectId?.let { selectSceneObject(it) }
+        return true
+    }
     private fun findAgentTarget(query: String): StudioObject? {
         val q = query.trim()
         if (q.isEmpty()) return sceneObjects.firstOrNull { it.id == activeObjectId }
