@@ -554,7 +554,7 @@ class MainActivity : Activity() {
         // Include diagnostic scene data for visual symptoms and asset questions, not only
         // prompts that literally contain the word "scene".
         val sceneRelated = Regex(
-            "(?iu)(сцен|объект|трансформац|кресл|модел|геометр|проверк|овал|шахмат|материал|текстур|подуш|спинк|меш|mesh|\\bid\\s*[=:])"
+            "(?iu)(сцен|объект|трансформац|кресл|клавиатур|клавиш|компьютер|ноутбук|мыш|монитор|стол|устройств|предмет|модел|геометр|проверк|овал|шахмат|материал|текстур|подуш|спинк|меш|mesh|\\bid\\s*[=:])"
         ).containsMatchIn(prompt)
         if (!sceneRelated) return ""
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null)
@@ -680,7 +680,7 @@ class MainActivity : Activity() {
                 val details = parsed.optString("details", "")
                 val important = parsed.optString("important", "")
                 val watch = parsed.optString("watch", "")
-                val historyReply = buildString { append(reply); if (details.isNotBlank()) append("\\n").append(details) }
+                val historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 val sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
                 runOnUiThread {
