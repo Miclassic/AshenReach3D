@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.graphics.Canvas
@@ -217,8 +218,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 android.app.AlertDialog.Builder(this@EngineStudioActivity)
                     .setTitle("ASHEN ENGINE Studio")
                     .setMessage(status.text.toString())
-                    .setPositiveButton("ОК", null)
-                    .show()
+                    .setPositiveButton("ОК", null)                    .show()
             }
         }
         header.addView(more, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -437,8 +437,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
         val toolsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(0xff303030.toInt(), 18)
-            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(0xff303030.toInt(), 18)            setPadding(dp(13), dp(12), dp(13), dp(12))
         }
         toolsPanel.addView(label("Перетаскивай объект по экрану · двумя пальцами — вращение и масштаб", 10f, 0xffaaaaaa.toInt()).apply {
             setPadding(0, 0, 0, dp(3))
@@ -657,8 +656,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val uvsJson = raw.optJSONArray("uvs")
         val uvs = if (uvsJson == null) emptyList() else
             (0 until uvsJson.length()).map { uvsJson.optDouble(it, Double.NaN).toFloat() }
-        val mesh = MeshData(
-            id = raw.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+        val mesh = MeshData(            id = raw.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
             name = raw.optString("name", "Custom mesh"),
             positions = positions,
             indices = indices,
@@ -877,8 +875,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         cameraX += strafe*cy - forward*sy*cp
                         cameraY += -forward*sp
                         cameraZ += -strafe*sy - forward*cy*cp
-                        try {
-                            NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
+                        try {                            NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
                             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
                         } catch (_:Throwable) {}
                     }
@@ -1097,8 +1094,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             if (root.optInt("version", 1) < 2) {
                 if (sceneObjects.none { it.id == 1 }) sceneObjects.add(0,
                     StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3))
-                if (sceneObjects.none { it.id == 2 }) sceneObjects.add(
-                    StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1))
+                if (sceneObjects.none { it.id == 2 }) sceneObjects.add(                    StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1))
             }
             nextObjectId = (sceneObjects.maxOfOrNull { it.id } ?: 103) + 1
             activeObjectId = root.optInt("selectedObjectId", 102).takeIf { id -> sceneObjects.any { it.id == id } }
@@ -1317,8 +1313,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val next = redoHistory.removeAt(redoHistory.lastIndex)
         undoHistory.add(current)
         applyEditState(next)
-        updateHistoryControls()
-    }
+        updateHistoryControls()    }
 
     private fun selectedSceneObject() = sceneObjects.first { it.id == activeObjectId }
 
