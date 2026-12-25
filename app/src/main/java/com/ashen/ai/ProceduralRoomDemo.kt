@@ -1,0 +1,134 @@
+package com.ashen.ai
+
+import java.util.UUID
+
+/**
+ * Deterministic room-demo assemblies. Every component is a separate editable mesh object.
+ * Coordinates are authored against the Studio floor at y=-0.58.
+ */
+object ProceduralRoomDemo {
+    data class Part(
+        val name: String,
+        val x: Float,
+        val y: Float,
+        val z: Float,
+        val mesh: MeshData,
+        val material: String,
+        val emissive: Boolean = false
+    )
+
+    fun roomScene(): List<Part> = buildList {
+        // Three-sided room and wood floor.
+        add(box("Комната · деревянный пол", 0f, -0.535f, -0.55f, 5.4f, 0.07f, 4.8f, "wood"))
+        add(box("Комната · задняя стена", 0f, 0.98f, -2.92f, 5.4f, 3.0f, 0.10f, "wall"))
+        add(box("Комната · левая стена", -2.65f, 0.98f, -0.55f, 0.10f, 3.0f, 4.8f, "wall"))
+        add(box("Комната · правая стена", 2.65f, 0.98f, -0.55f, 0.10f, 3.0f, 4.8f, "wall"))
+
+        // Dark wooden desk with a patterned top, apron and four legs.
+        add(box("Стол · столешница", 0.20f, 0.19f, -0.35f, 2.05f, 0.13f, 1.12f, "wood"))
+        add(box("Стол · передняя царга", 0.20f, -0.005f, 0.15f, 1.82f, 0.22f, 0.08f, "wood"))
+        add(box("Стол · задняя царга", 0.20f, -0.005f, -0.85f, 1.82f, 0.22f, 0.08f, "wood"))
+        for (x in listOf(-0.68f, 1.08f)) for (z in listOf(-0.78f, 0.08f)) {
+            add(box("Стол · ножка", x, -0.165f, z, 0.12f, 0.70f, 0.12f, "wood"))
+        }
+        // Inlaid ornamental strips across the front and rear edges.
+        for (x in -8..8) {
+            add(box("Стол · инкрустация", 0.20f + x * 0.105f, 0.258f, 0.215f, 0.055f, 0.008f, 0.018f, "brass"))
+        }
+
+        // Gaming chair: tall back, head cushion, seat, side bolsters, arms and base.
+        add(box("Игровой стул · высокая спинка", -1.62f, 0.70f, 0.78f, 0.88f, 1.22f, 0.20f, "fabric"))
+        add(box("Игровой стул · подголовник", -1.62f, 1.30f, 0.88f, 0.52f, 0.28f, 0.22f, "fabric"))
+        add(box("Игровой стул · сиденье", -1.62f, 0.02f, 0.25f, 0.94f, 0.20f, 0.86f, "fabric"))
+        add(box("Игровой стул · левый боковой валик", -2.00f, 0.68f, 0.78f, 0.14f, 0.96f, 0.23f, "fabric"))
+        add(box("Игровой стул · правый боковой валик", -1.24f, 0.68f, 0.78f, 0.14f, 0.96f, 0.23f, "fabric"))
+        add(box("Игровой стул · левая подушка сиденья", -1.98f, 0.14f, 0.25f, 0.14f, 0.20f, 0.74f, "fabric"))
+        add(box("Игровой стул · правая подушка сиденья", -1.26f, 0.14f, 0.25f, 0.14f, 0.20f, 0.74f, "fabric"))
+        add(box("Игровой стул · левая опора", -2.15f, 0.32f, 0.25f, 0.10f, 0.42f, 0.10f, "metal"))
+        add(box("Игровой стул · правая опора", -1.09f, 0.32f, 0.25f, 0.10f, 0.42f, 0.10f, "metal"))
+        add(box("Игровой стул · центральная стойка", -1.62f, -0.20f, 0.25f, 0.13f, 0.42f, 0.13f, "metal"))
+        add(box("Игровой стул · крестовина", -1.62f, -0.43f, 0.25f, 0.72f, 0.07f, 0.72f, "metal"))
+        for (x in listOf(-1.91f, -1.33f)) for (z in listOf(-0.04f, 0.54f)) {
+            add(box("Игровой стул · ролик", x, -0.49f, z, 0.14f, 0.10f, 0.14f, "metal"))
+        }
+
+        // Mechanical typewriter: housing, sloped front panel, carriage and individual round-ish keys.
+        add(box("Печатная машинка · корпус", -0.25f, 0.36f, -0.38f, 0.88f, 0.25f, 0.58f, "metal"))
+        add(box("Печатная машинка · верхняя крышка", -0.25f, 0.50f, -0.46f, 0.82f, 0.06f, 0.50f, "metal"))
+        add(box("Печатная машинка · каретка", -0.25f, 0.59f, -0.61f, 0.96f, 0.09f, 0.10f, "metal"))
+        add(box("Печатная машинка · вал", -0.25f, 0.64f, -0.61f, 0.78f, 0.07f, 0.07f, "ivory"))
+        for (row in 0..2) for (column in 0..9) {
+            val x = -0.25f + (column - 4.5f) * 0.073f
+            val z = -0.17f - row * 0.105f
+            add(box("Печатная машинка · клавиша", x, 0.505f, z, 0.052f, 0.035f, 0.052f, "ivory"))
+        }
+        add(box("Печатная машинка · клавиша пробела", -0.25f, 0.505f, 0.17f, 0.32f, 0.035f, 0.052f, "ivory"))
+        add(box("Печатная машинка · левая ручка каретки", -0.77f, 0.60f, -0.61f, 0.08f, 0.12f, 0.08f, "brass"))
+        add(box("Печатная машинка · правая ручка каретки", 0.27f, 0.60f, -0.61f, 0.08f, 0.12f, 0.08f, "brass"))
+
+        addAll(lamp())
+    }
+
+    /** Replacement design: warm ivory shade and brass details; only this named group is replaced. */
+    fun redesignedLamp(): List<Part> = lamp(creamShade = true)
+
+    fun lamp(creamShade: Boolean = false): List<Part> {
+        val shadeMaterial = if (creamShade) "cream" else "green"
+        val prefix = "Настольная лампа · "
+        return listOf(
+            box(prefix + "тяжёлое основание", 0.92f, 0.315f, -0.42f, 0.38f, 0.075f, 0.34f, "brass"),
+            box(prefix + "нижняя окантовка", 0.92f, 0.36f, -0.42f, 0.32f, 0.018f, 0.29f, "metal"),
+            box(prefix + "стойка", 0.92f, 0.56f, -0.42f, 0.055f, 0.39f, 0.055f, "brass"),
+            box(prefix + "шарнир", 0.92f, 0.75f, -0.42f, 0.12f, 0.12f, 0.12f, "brass"),
+            box(prefix + "абажур", 0.92f, 0.91f, -0.42f, 0.46f, 0.30f, 0.40f, shadeMaterial, emissive = true),
+            box(prefix + "внутренний рассеиватель", 0.92f, 0.755f, -0.42f, 0.30f, 0.025f, 0.27f, "glow", emissive = true)
+        )
+    }
+
+    fun isLampPart(name: String): Boolean = name.startsWith("Настольная лампа · ")
+
+    private fun box(
+        name: String, x: Float, y: Float, z: Float,
+        width: Float, height: Float, depth: Float,
+        material: String, emissive: Boolean = false
+    ): Part {
+        val hx = width * 0.5f; val hy = height * 0.5f; val hz = depth * 0.5f
+        val faces = listOf(
+            Face(floatArrayOf(-hx,-hy,hz, hx,-hy,hz, hx,hy,hz, -hx,hy,hz), 0f,0f,1f),
+            Face(floatArrayOf(hx,-hy,-hz, -hx,-hy,-hz, -hx,hy,-hz, hx,hy,-hz), 0f,0f,-1f),
+            Face(floatArrayOf(hx,-hy,hz, hx,-hy,-hz, hx,hy,-hz, hx,hy,hz), 1f,0f,0f),
+            Face(floatArrayOf(-hx,-hy,-hz, -hx,-hy,hz, -hx,hy,hz, -hx,hy,-hz), -1f,0f,0f),
+            Face(floatArrayOf(-hx,hy,hz, hx,hy,hz, hx,hy,-hz, -hx,hy,-hz), 0f,1f,0f),
+            Face(floatArrayOf(-hx,-hy,-hz, hx,-hy,-hz, hx,-hy,hz, -hx,-hy,hz), 0f,-1f,0f)
+        )
+        val positions = mutableListOf<Float>()
+        val normals = mutableListOf<Float>()
+        val uvs = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        val faceUvs = floatArrayOf(0f,0f, 1f,0f, 1f,1f, 0f,1f)
+        faces.forEachIndexed { faceIndex, face ->
+            for (v in 0 until 4) {
+                positions += face.vertices[v*3] ; positions += face.vertices[v*3+1] ; positions += face.vertices[v*3+2]
+                normals += face.nx ; normals += face.ny ; normals += face.nz
+                uvs += faceUvs[v*2] ; uvs += faceUvs[v*2+1]
+            }
+            val base = faceIndex * 4
+            indices += base; indices += base+1; indices += base+2
+            indices += base; indices += base+2; indices += base+3
+        }
+        val mesh = MeshData(
+            id = UUID.randomUUID().toString(),
+            name = name,
+            positions = positions,
+            indices = indices,
+            normals = normals,
+            uvs = uvs
+        )
+        return Part(name, x, y, z, mesh, material, emissive)
+    }
+
+    private data class Face(
+        val vertices: FloatArray,
+        val nx: Float, val ny: Float, val nz: Float
+    )
+}
