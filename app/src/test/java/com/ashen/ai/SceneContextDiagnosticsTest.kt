@@ -121,6 +121,7 @@ class SceneContextDiagnosticsTest {
         assertTrue(result.contains("topologyValidation=FAIL"))
         assertTrue(result.contains("An index is outside the vertex range"))
         assertTrue(result.contains("not run (structural validation failed)"))
+        assertTrue(result.contains("indexIntegrity=FAIL_OR_NOT_AVAILABLE"))
     }
 
     @Test fun reportsMeshQualityAfterStructuralValidationPasses() {
@@ -144,7 +145,11 @@ class SceneContextDiagnosticsTest {
             ))
         )
 
+        assertTrue(result.contains("indexValues=${mesh.indices.size}"))
+        assertTrue(result.contains("indexArrayState=PRESENT"))
+        assertTrue(result.contains("indexIntegrity=PASS"))
         assertTrue(result.contains("topologyValidation=PASS"))
+        assertTrue(result.contains("Не утверждай, что индексы отсутствуют"))
         assertTrue(result.contains("meshQuality={"))
         assertTrue(result.contains("nonManifoldEdges=0"))
     }
