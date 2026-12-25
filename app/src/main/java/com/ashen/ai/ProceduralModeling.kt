@@ -158,20 +158,20 @@ object ProceduralMeshFactory {
         val firstRing = 1
         for (side in 0 until sides) {
             val a = firstRing + side
-            indices.addAll(listOf(0, a, a + 1))
+            indices.addAll(listOf(0, a + 1, a))
         }
         for (ring in 0 until vertical - 2) {
             val rowA = firstRing + ring * (sides + 1)
             val rowB = rowA + sides + 1
             for (side in 0 until sides) {
                 val a = rowA + side; val b = rowB + side
-                indices.addAll(listOf(a, b, a + 1, a + 1, b, b + 1))
+                indices.addAll(listOf(a, a + 1, b, a + 1, b + 1, b))
             }
         }
         val lastRing = firstRing + (vertical - 2) * (sides + 1)
         for (side in 0 until sides) {
             val a = lastRing + side
-            indices.addAll(listOf(bottomIndex, a + 1, a))
+            indices.addAll(listOf(bottomIndex, a, a + 1))
         }
         return withComputedNormals(MeshData(name = name, positions = positions, indices = indices, uvs = uvs), true)
     }
