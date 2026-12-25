@@ -190,7 +190,23 @@ def ask(messages):
         raise RuntimeError(f"Groq API HTTP {e.code} for model '{MODEL}': {detail}") from e
     except urllib.error.URLError as e:
         raise RuntimeError(f"Could not reach Groq API: {e.reason}") from e
-    content=data["choices"][0]["message"]["content"].strip()
+    choice = (data.get("choices") or [{}])[0]
+    message = choice.get("message") or {}
+    raw_content = message.get("content") or ""
+    content = raw_content.strip() if isinstance(raw_content, str) else ""
+    if not content:
+        # Distinguish an actual empty model response from truncation, refusal,
+        # or a provider-side response shape change. Do not dump hidden reasoning.
+        usage = data.get("usage") or {}
+        details = {
+            "finish_reason": choice.get("finish_reason"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "refusal": message.get("refusal"),
+            "has_tool_calls": bool(message.get("tool_calls")),
+        }
+        raise RuntimeError("Groq returned empty message content: " +
+                           json.dumps(details, ensure_ascii=False))
     # The model returns a raw unified diff, avoiding fragile JSON escaping of
     # multiline patches and allowing us to reject truncated/non-diff output.
     content = re.sub(r"^```(?:diff|patch)?\s*|\s*```$", "", content,
