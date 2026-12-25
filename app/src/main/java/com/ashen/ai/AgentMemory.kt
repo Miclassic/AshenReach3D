@@ -144,6 +144,36 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
         }
     }
 
+
+    /** Records only tool operations that Studio actually applied in full, not subjective model quality. */
+    fun recordSuccessfulSceneActions(actions: JSONArray, appliedCount: Int) {
+        if (actions.length() == 0 || appliedCount != actions.length()) return
+        val supported = setOf("add_object", "procedural_mesh", "set_mesh", "transform_object", "select_object", "rename_object", "delete_object", "set_camera")
+        val facts = LinkedHashSet<String>()
+        for (i in 0 until actions.length()) {
+            val action = actions.optJSONObject(i) ?: return
+            val type = action.optString("type")
+            if (type !in supported) return
+            val shape = action.optString("shape").takeIf { type == "procedural_mesh" && it.isNotBlank() }
+            facts.add(if (shape != null) "$type/$shape" else type)
+        }
+        val db = writableDatabase
+        facts.forEach { operation ->
+            val content = "В текущей версии ASHEN ENGINE Studio полностью и без ошибки применил операцию $operation. Это подтверждает рабочий формат вызова, но не подтверждает художественное качество или точность результата."
+            val normalized = content.lowercase(Locale.ROOT).replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ").trim()
+            val values = ContentValues().apply {
+                put("category", "execution")
+                put("content", content)
+                put("normalized", normalized)
+                put("sources", "Фактический результат EngineStudioActivity: все действия плана применены")
+                put("confidence", 1.0)
+                put("status", "verified")
+                put("created_at", System.currentTimeMillis())
+            }
+            db.insertWithOnConflict("knowledge", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+    }
+
     fun candidates(): List<Entry> {
         val result = mutableListOf<Entry>()
         readableDatabase.rawQuery(
