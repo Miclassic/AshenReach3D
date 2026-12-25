@@ -38,10 +38,10 @@ object ProceduralFurnitureFactory {
         // Front legs stop at the underside of the seat; rear uprights continue into the back.
         part("Кресло · передняя левая ножка",
             ProceduralMeshFactory.roundedBox("Передняя левая ножка", 0.095f, 0.74f, 0.095f, 0.025f, 4),
-            -0.47f, -0.21f, 0.405f, 0f, 0f, -0.035f),
+            -0.47f, -0.21f, 0.405f),
         part("Кресло · передняя правая ножка",
             ProceduralMeshFactory.roundedBox("Передняя правая ножка", 0.095f, 0.74f, 0.095f, 0.025f, 4),
-            0.47f, -0.21f, 0.405f, 0f, 0f, 0.035f),
+            0.47f, -0.21f, 0.405f),
         part("Кресло · задняя левая стойка",
             ProceduralMeshFactory.roundedBox("Задняя левая стойка", 0.09f, 1.98f, 0.10f, 0.022f, 4),
             -0.50f, 0.41f, -0.405f),
