@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -47,7 +49,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val id: Int, var name: String,
         var x: Float, var y: Float, var z: Float, var rotationX: Float, var rotationY: Float, var rotationZ: Float, var scale: Float,
         var meshType: Int = 0,
-        var meshData: MeshData? = null
+        var meshData: MeshData? = null,
+        var textureWidth: Int = 0,
+        var textureHeight: Int = 0,
+        var textureRgba: ByteArray = ByteArray(0)
     )
     private val sceneObjects = mutableListOf(
         StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
@@ -491,6 +496,24 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(addPrimitiveButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
+        val textureButton = label("▧ Назначить изображение-текстуру", 12f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff356b70.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                if (activeObjectId == null) {
+                    android.widget.Toast.makeText(this@EngineStudioActivity, "Сначала выбери объект", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/*"
+                    }
+                    startActivityForResult(pick, 7401)
+                }
+            }
+        }
+        toolsPanel.addView(textureButton, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(4) })
+
         val deleteObjectButton = label("− Удалить выбранный", 12f, 0xffffb4a9.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff493331.toInt(), 10)
@@ -641,6 +664,45 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             uvs = uvs
         )
         return mesh.takeIf { it.validate().isEmpty() }
+    }
+
+    private fun uploadTexture(obj: StudioObject): Boolean {
+        if (obj.textureRgba.isEmpty()) return true
+        return try { NativeEngineBridge.nativeSetObjectTexture(obj.id, obj.textureWidth, obj.textureHeight, obj.textureRgba) }
+        catch (_: Throwable) { false }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 7401 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val target = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
+        try {
+            val source = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: throw IllegalStateException("Не удалось открыть изображение")
+            val scale = minOf(1f, 256f / maxOf(source.width, source.height).toFloat())
+            val width = maxOf(1, (source.width * scale).toInt())
+            val height = maxOf(1, (source.height * scale).toInt())
+            val bitmap = if (width != source.width || height != source.height) Bitmap.createScaledBitmap(source, width, height, true) else source
+            val pixels = IntArray(width * height)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            val rgba = ByteArray(width * height * 4)
+            for (i in pixels.indices) {
+                val color = pixels[i]; val offset = i * 4
+                rgba[offset] = (color shr 16).toByte(); rgba[offset + 1] = (color shr 8).toByte()
+                rgba[offset + 2] = color.toByte(); rgba[offset + 3] = (color ushr 24).toByte()
+            }
+            beginEdit()
+            target.textureWidth = width; target.textureHeight = height; target.textureRgba = rgba
+            val uploaded = uploadTexture(target)
+            if (bitmap !== source) bitmap.recycle()
+            source.recycle()
+            if (!uploaded) throw IllegalStateException("Native renderer отклонил текстуру")
+            saveScene(); endEdit()
+            android.widget.Toast.makeText(this, "Текстура назначена (${width}×${height})", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (error: Throwable) {
+            endEdit()
+            android.widget.Toast.makeText(this, "Не удалось назначить текстуру: ${error.message ?: "ошибка"}", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun uploadMesh(obj: StudioObject): Boolean {
@@ -1016,7 +1078,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         item.optDouble("rotationZ", 0.0).toFloat(),
                         item.optDouble("scale", 0.5).toFloat().coerceIn(0.10f, 4.0f),
                         item.optInt("meshType", 0).coerceIn(0, 3),
-                        parseMeshData(item)
+                        parseMeshData(item),
+                        item.optInt("textureWidth", 0).coerceIn(0,256),
+                        item.optInt("textureHeight", 0).coerceIn(0,256),
+                        try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 256*256*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
                     ))
                 }
             }
@@ -1050,7 +1115,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                     .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
                      .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
-                    .put("meshType", obj.meshType).apply { obj.meshData?.let { mesh ->
+                    .put("meshType", obj.meshType)
+                    .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
+                    .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
+                    .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
                     } })
@@ -1074,6 +1142,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 if (obj.meshData != null && !uploadMesh(obj)) {
                     throw IllegalStateException("Не удалось передать сетку объекта ${obj.name} в native renderer")
                 }
+                if (obj.textureRgba.isNotEmpty() && !uploadTexture(obj)) throw IllegalStateException("Не удалось передать текстуру объекта ${obj.name}")
             }
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
@@ -1096,7 +1165,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("id", obj.id).put("name", obj.name).put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                 .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
                 .put("rotationZ", obj.rotationZ.toDouble()).put("scale", obj.scale.toDouble())
-                .put("meshType", obj.meshType).apply { obj.meshData?.let { mesh ->
+                .put("meshType", obj.meshType)
+                .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
+                .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
+                .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
                     } })
@@ -1151,7 +1223,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     item.optDouble("rotationZ", 0.0).toFloat(),
                     item.optDouble("scale", 0.5).toFloat(),
                     item.optInt("meshType", 0).coerceIn(0, 3),
-                    parseMeshData(item)
+                    parseMeshData(item),
+                    item.optInt("textureWidth", 0).coerceIn(0,256),
+                    item.optInt("textureHeight", 0).coerceIn(0,256),
+                    try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 256*256*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
                 ))
             }
             sceneObjects.clear()
