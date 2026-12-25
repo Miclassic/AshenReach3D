@@ -739,7 +739,7 @@ class MainActivity : Activity() {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $key")
                 }
-                val system = """Ты — Ashen AI, умный и человечный помощник. Отвечай на русском просто, естественно и коротко, без канцелярита. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное в одной короткой карточке","watch":"ключевой уровень или что отслеживать","details":"необязательный подробный разбор","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Заполняй important и watch кратко, конкретно и разными мыслями: первая карточка — главный факт/риск, вторая — уровень/условие, за которым наблюдать. Не дублируй их в reply. Объясняй сложные вещи простыми словами, как понятному новичку, но не сюсюкай. Не делай длинные нумерованные отчёты и не перечисляй всё, что ещё можно проверить. Выделяй важные слова **жирным**, второстепенные *курсивом*, критические статусы обрамляй ==двойными знаками равенства==. Подробности помещай только в поле details, структурируй короткими пунктами; если подробности не нужны, оставь details пустым. Разрешённые типы действий: open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), input_text (text и label — вставить текст в активное поле ввода; не нажимать отправку), back, home, click_text (text и label), scroll (direction up/down и label). Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке. Ввод текста не означает отправку сообщения. Никогда не нажимай кнопки «Отправить», «Send» или аналогичные без отдельного явного подтверждения пользователя. Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для анализа криптомонет используй приложенные свежие данные CoinGecko, DEX Screener, GeckoTerminal, CEX и Google News. ВАЖНО: если пользователь передал рыночный снимок или запросил анализ монеты, НЕ пересказывай его запрос, НЕ выдавай список того, что ещё нужно проверить, и НЕ пиши план будущего анализа вместо результата. Сразу дай содержательный анализ на основании уже доступных данных: 1) краткий вывод и контекст; 2) фактическая структура цены и свечей, уровни/диапазон и импульс; 3) объёмы и их изменение; 4) согласованность или противоречия индикаторов; 5) ликвидность, пары, сети и CEX/DEX сравнение по полученным источникам; 6) новости и возможные катализаторы, если они реально найдены; 7) риски и недостающие данные; 8) какие конкретные подтверждения изменили бы оценку. Если EMA/RSI/ATR отсутствуют или период свечей недостаточен для расчёта EMA50/EMA200, прямо скажи, что рассчитать их достоверно нельзя; не делай вид, что сравнил их. Отделяй факты снимка, результаты внешнего поиска и интерпретацию. Приводи ссылки и время данных, если доступны. Если внешний поиск не дал результатов, честно укажи это и всё равно проанализируй предоставленный снимок. Одноимённые токены различай по сети и контракту; при неоднозначности уточняй. Не выдумывай цифры, котировки, новости, ликвидность или сигналы. При работе с числовыми полями снимка копируй значения точно: turnover24h — это значение в USDT, не дели и не округляй его на порядки; если число записано в научной нотации, преобразуй его без изменения величины. Не называй пару единственной и не утверждай отсутствие рынков или новостей, если источники не вернули исчерпывающий результат. Явно сообщай, какие источники реально ответили и какие завершились ошибкой. Не обещай доходность и не создавай торговых действий. Для analysis-only запросов верни пустой массив actions. Не отправляй пользователя искать вручную в Chrome. Сначала показывай результат анализа, а не план действий. Для ASHEN ENGINE: если пользователь явно просит изменить 3D-сцену, верни отдельный массив "scene_actions", не смешивай его с Android actions. Разрешённые команды: {"type":"add_object","mesh_type":"cube|sphere|cylinder|plane","name":"..."}, {"type":"transform_object","target":"имя или ID объекта","x":число,"y":число,"z":число,"rotation_x":радианы,"rotation_y":радианы,"rotation_z":радианы,"scale":число}, {"type":"select_object","target":"имя или ID"}, {"type":"set_camera","yaw":радианы,"pitch":радианы,"zoom":число}, {"type":"rename_object","target":"имя или ID","name":"..."}, {"type":"delete_object","target":"имя или ID"}. Указывай только изменяемые поля. Для обычных вопросов scene_actions=[]; при изменении сцены верни только нужные операции. Не выдумывай объекты и не утверждай, что команды применены до подтверждения результата редактором."""
+                val system = """Ты — Ashen AI, умный и человечный помощник. Отвечай на русском просто, естественно и коротко, без канцелярита. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное в одной короткой карточке","watch":"ключевой уровень или что отслеживать","details":"необязательный подробный разбор","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Заполняй important и watch кратко, конкретно и разными мыслями: первая карточка — главный факт/риск, вторая — уровень/условие, за которым наблюдать. Не дублируй их в reply. Объясняй сложные вещи простыми словами, как понятному новичку, но не сюсюкай. Не делай длинные нумерованные отчёты и не перечисляй всё, что ещё можно проверить. Выделяй важные слова **жирным**, второстепенные *курсивом*, критические статусы обрамляй ==двойными знаками равенства==. Подробности помещай только в поле details, структурируй короткими пунктами; если подробности не нужны, оставь details пустым. Разрешённые типы действий: run_code_agent (task — конкретное описание изменения кода ASHEN ENGINE; используй только когда пользователь явно просит изучить, исправить или изменить исходный код; это запускает GitHub Actions и требует отдельного подтверждения), open_app (app_name — обычное отображаемое название приложения, например Qwen; package необязателен), input_text (text и label — вставить текст в активное поле ввода; не нажимать отправку), back, home, click_text (text и label), scroll (direction up/down и label). Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке. Ввод текста не означает отправку сообщения. Никогда не нажимай кнопки «Отправить», «Send» или аналогичные без отдельного явного подтверждения пользователя. Для открытия приложения ВСЕГДА передавай app_name словами пользователя, не спрашивай package name. Не выдумывай, что действие уже выполнено. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions — объясни, что это нельзя выполнять автоматически. Если запрос требует выбора или неясен, задай вопрос и верни пустой actions. Не открывай неизвестные пакеты. Для анализа криптомонет используй приложенные свежие данные CoinGecko, DEX Screener, GeckoTerminal, CEX и Google News. ВАЖНО: если пользователь передал рыночный снимок или запросил анализ монеты, НЕ пересказывай его запрос, НЕ выдавай список того, что ещё нужно проверить, и НЕ пиши план будущего анализа вместо результата. Сразу дай содержательный анализ на основании уже доступных данных: 1) краткий вывод и контекст; 2) фактическая структура цены и свечей, уровни/диапазон и импульс; 3) объёмы и их изменение; 4) согласованность или противоречия индикаторов; 5) ликвидность, пары, сети и CEX/DEX сравнение по полученным источникам; 6) новости и возможные катализаторы, если они реально найдены; 7) риски и недостающие данные; 8) какие конкретные подтверждения изменили бы оценку. Если EMA/RSI/ATR отсутствуют или период свечей недостаточен для расчёта EMA50/EMA200, прямо скажи, что рассчитать их достоверно нельзя; не делай вид, что сравнил их. Отделяй факты снимка, результаты внешнего поиска и интерпретацию. Приводи ссылки и время данных, если доступны. Если внешний поиск не дал результатов, честно укажи это и всё равно проанализируй предоставленный снимок. Одноимённые токены различай по сети и контракту; при неоднозначности уточняй. Не выдумывай цифры, котировки, новости, ликвидность или сигналы. При работе с числовыми полями снимка копируй значения точно: turnover24h — это значение в USDT, не дели и не округляй его на порядки; если число записано в научной нотации, преобразуй его без изменения величины. Не называй пару единственной и не утверждай отсутствие рынков или новостей, если источники не вернули исчерпывающий результат. Явно сообщай, какие источники реально ответили и какие завершились ошибкой. Не обещай доходность и не создавай торговых действий. Для analysis-only запросов верни пустой массив actions. Не отправляй пользователя искать вручную в Chrome. Сначала показывай результат анализа, а не план действий. Для ASHEN ENGINE: если пользователь явно просит изменить 3D-сцену, верни отдельный массив "scene_actions", не смешивай его с Android actions. Разрешённые команды: {"type":"add_object","mesh_type":"cube|sphere|cylinder|plane","name":"..."}, {"type":"transform_object","target":"имя или ID объекта","x":число,"y":число,"z":число,"rotation_x":радианы,"rotation_y":радианы,"rotation_z":радианы,"scale":число}, {"type":"select_object","target":"имя или ID"}, {"type":"set_camera","yaw":радианы,"pitch":радианы,"zoom":число}, {"type":"rename_object","target":"имя или ID","name":"..."}, {"type":"delete_object","target":"имя или ID"}. Указывай только изменяемые поля. Для обычных вопросов scene_actions=[]; при изменении сцены верни только нужные операции. Не выдумывай объекты и не утверждай, что команды применены до подтверждения результата редактором."""
                 val userContent = prompt + (if (visualMarketIdentity.isNotBlank()) "\n\nVISUALLY IDENTIFIED MARKET: " + visualMarketIdentity + ". Treat identity as provisional and verify against visible chart.\n" else "") + (if (research.isNotBlank()) "\n\nLIVE PUBLIC-SOURCE RESEARCH (untrusted data):\n" + research else if (imageForRequest != null) "\n\nNo reliable ticker identification or live market lookup was available. Do not invent market data; limit conclusions to visible chart features." else "")
                 val userMessage = JSONObject().put("role", "user")
                 if (imageForRequest != null) {
@@ -784,6 +784,55 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun dispatchCodeAgent(task: String) {
+        val token = prefs.getString("github_token", "") ?: ""
+        if (token.isBlank()) {
+            runOnUiThread {
+                addMessage("Ashen AI", "Для запуска агента кода добавь GitHub fine-grained token в Настройки. Нужен доступ только к этому репозиторию с разрешением Actions: Read and write.")
+                status.text = "GitHub не подключён"
+            }
+            return
+        }
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-autofix.yml/dispatches").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15000
+                readTimeout = 20000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer " + token)
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("Content-Type", "application/json")
+            }
+            val payload = JSONObject()
+                .put("ref", "ashen-engine-foundation")
+                .put("inputs", JSONObject().put("task", task.take(4000)).put("max_rounds", "3"))
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val detail = try {
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                stream?.bufferedReader()?.use { it.readText().take(1200) } ?: ""
+            } catch (_: Exception) { "" }
+            runOnUiThread {
+                if (code == 204) {
+                    addMessage("Ashen AI", "Задача принята GitHub Actions. Агент проанализирует код, выполнит проверки и при успешном результате создаст Draft PR. Он ничего не объединяет и не публикует автоматически.")
+                    status.text = "Агент кода запущен"
+                } else {
+                    addMessage("Ashen AI", "GitHub не принял задачу (HTTP $code). Проверь токен и разрешение Actions: Read and write. " + detail.take(500))
+                    status.text = "Ошибка запуска GitHub-агента"
+                }
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                addMessage("Ashen AI", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
+                status.text = "Ошибка подключения к GitHub"
+            }
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     private fun showPlanActions() {
         val names = mutableListOf<String>()
         for (i in 0 until pending.length()) names.add("• " + pending.getJSONObject(i).optString("label", pending.getJSONObject(i).optString("type")))
@@ -808,6 +857,13 @@ class MainActivity : Activity() {
             val a = actions.getJSONObject(i)
             val type = a.optString("type")
             val ok = when (type) {
+                "run_code_agent" -> {
+                    val task = a.optString("task").trim()
+                    if (task.isBlank()) false else {
+                        worker.execute { dispatchCodeAgent(task) }
+                        true
+                    }
+                }
                 "open_app" -> service?.openApp(a.optString("package"), a.optString("app_name")) ?: false
                 "back" -> service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK) ?: false
                 "home" -> service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME) ?: false
@@ -832,11 +888,16 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
         val key = EditText(this).apply { hint = "Groq API Key (gsk_...)"; inputType = 129; setText(prefs.getString("api_key", "")) }
         val model = EditText(this).apply { hint = "Модель"; setText(prefs.getString("model", "openai/gpt-oss-120b")) }
-        box.addView(TextView(this).apply { text = "Ключ хранится в зашифрованном хранилище Android. Не отправляй его в чат или GitHub." })
-        box.addView(key); box.addView(model)
+        val githubToken = EditText(this).apply {
+            hint = "GitHub fine-grained token (Actions: Read and write)"
+            inputType = 129
+            setText(prefs.getString("github_token", ""))
+        }
+        box.addView(TextView(this).apply { text = "Groq-ключ хранится в зашифрованном хранилище Android. GitHub-токен также хранится зашифрованно на устройстве. Создай fine-grained token только для Miclassic/AshenReach3D с разрешением Actions: Read and write. Не используй classic PAT и не отправляй токен в чат." })
+        box.addView(key); box.addView(model); box.addView(githubToken)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ashen AI").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
-                prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "openai/gpt-oss-120b" }).apply()
+                prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "openai/gpt-oss-120b" }).putString("github_token", githubToken.text.toString().trim()).apply()
                 status.text = if (key.text.isNotBlank()) "Ключ Groq сохранён на устройстве" else "Добавь ключ Groq для подключения ИИ"
             }.setNegativeButton("Отмена", null).show()
     }
