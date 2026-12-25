@@ -57,6 +57,9 @@ object ProceduralMeshFactory {
         val uvMesh = if (refined.uvs.isEmpty()) withCylindricalUv(refined) else refined
         val errors = uvMesh.validate()
         require(errors.isEmpty()) { errors.joinToString("; ") }
+        val quality = MeshQualityAnalyzer.inspect(uvMesh)
+        require(quality.degenerateTriangles == 0) { "Generated mesh contains ${quality.degenerateTriangles} degenerate triangles" }
+        require(quality.nonManifoldEdges == 0) { "Generated mesh contains non-manifold edges" }
         require(uvMesh.vertexCount <= MAX_VERTICES && uvMesh.indices.size <= MAX_INDICES) {
             "Mesh exceeds editor limits (65,536 vertices / 32,768 indices)"
         }
