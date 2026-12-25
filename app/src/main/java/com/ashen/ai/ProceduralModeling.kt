@@ -24,6 +24,21 @@ object ProceduralMeshFactory {
                 action.optDouble("bevel", if (type == "box") 0.0 else 0.08).toFloat(),
                 action.optInt("segments", 3)
             )
+            "ellipsoid" -> ellipsoid(
+                name,
+                action.optDouble("radius_x", action.optDouble("width", 1.0) / 2.0).toFloat(),
+                action.optDouble("radius_y", action.optDouble("height", 1.0) / 2.0).toFloat(),
+                action.optDouble("radius_z", action.optDouble("depth", 1.0) / 2.0).toFloat(),
+                action.optInt("segments", 32),
+                action.optInt("rings", 16)
+            )
+            "torus" -> torus(
+                name,
+                action.optDouble("major_radius", 0.5).toFloat(),
+                action.optDouble("minor_radius", 0.12).toFloat(),
+                action.optInt("segments", 32),
+                action.optInt("tube_segments", 12)
+            )
             "lathe" -> {
                 val profile = action.optJSONArray("profile") ?: error("lathe requires profile [[radius,y], ...]")
                 val points = (0 until profile.length()).map { i ->
@@ -116,6 +131,75 @@ object ProceduralMeshFactory {
         }
         val mesh=MeshData(name=name,positions=positions,indices=indices,uvs=uvs)
         return withComputedNormals(mesh, smooth = b>1e-6f)
+    }
+
+    /** Smooth closed ellipsoid surface with explicit pole fans and a continuous UV layout. */
+    fun ellipsoid(name: String, radiusX: Float, radiusY: Float, radiusZ: Float, segments: Int, rings: Int): MeshData {
+        require(listOf(radiusX, radiusY, radiusZ).all { it.isFinite() && it > 1e-4f })
+        val sides = segments.coerceIn(8, 96)
+        val vertical = rings.coerceIn(4, 48)
+        val positions = mutableListOf<Float>()
+        val uvs = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        // Single vertices at the poles prevent zero-area triangles.
+        positions.addAll(listOf(0f, radiusY, 0f)); uvs.add(0.5f); uvs.add(0f)
+        for (ring in 1 until vertical) {
+            val latitude = PI.toFloat() * 0.5f - PI.toFloat() * ring / vertical
+            val y = radiusY * sin(latitude)
+            val radial = cos(latitude)
+            for (side in 0..sides) {
+                val longitude = 2f * PI.toFloat() * side / sides
+                positions.addAll(listOf(radiusX * radial * cos(longitude), y, radiusZ * radial * sin(longitude)))
+                uvs.add(side.toFloat() / sides); uvs.add(ring.toFloat() / vertical)
+            }
+        }
+        val bottomIndex = positions.size / 3
+        positions.addAll(listOf(0f, -radiusY, 0f)); uvs.add(0.5f); uvs.add(1f)
+        val firstRing = 1
+        for (side in 0 until sides) {
+            val a = firstRing + side
+            indices.addAll(listOf(0, a, a + 1))
+        }
+        for (ring in 0 until vertical - 2) {
+            val rowA = firstRing + ring * (sides + 1)
+            val rowB = rowA + sides + 1
+            for (side in 0 until sides) {
+                val a = rowA + side; val b = rowB + side
+                indices.addAll(listOf(a, b, a + 1, a + 1, b, b + 1))
+            }
+        }
+        val lastRing = firstRing + (vertical - 2) * (sides + 1)
+        for (side in 0 until sides) {
+            val a = lastRing + side
+            indices.addAll(listOf(bottomIndex, a + 1, a))
+        }
+        return withComputedNormals(MeshData(name = name, positions = positions, indices = indices, uvs = uvs), true)
+    }
+
+    /** Closed torus surface; useful for rings, rounded trim and tubular furniture details. */
+    fun torus(name: String, majorRadius: Float, minorRadius: Float, segments: Int, tubeSegments: Int): MeshData {
+        require(majorRadius.isFinite() && minorRadius.isFinite() && majorRadius > minorRadius && minorRadius > 1e-4f)
+        val around = segments.coerceIn(8, 96)
+        val tube = tubeSegments.coerceIn(6, 48)
+        val positions = mutableListOf<Float>()
+        val uvs = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        for (i in 0..around) {
+            val u = 2f * PI.toFloat() * i / around
+            for (j in 0..tube) {
+                val v = 2f * PI.toFloat() * j / tube
+                val radial = majorRadius + minorRadius * cos(v)
+                positions.addAll(listOf(radial * cos(u), minorRadius * sin(v), radial * sin(u)))
+                uvs.add(i.toFloat() / around); uvs.add(j.toFloat() / tube)
+            }
+        }
+        for (i in 0 until around) for (j in 0 until tube) {
+            val a = i * (tube + 1) + j
+            val b = a + tube + 1
+            // Winding is outward from the torus surface.
+            indices.addAll(listOf(a, a + 1, b, a + 1, b + 1, b))
+        }
+        return withComputedNormals(MeshData(name = name, positions = positions, indices = indices, uvs = uvs), true)
     }
 
     /** Revolves a radius/height profile around Y; suitable for turned legs, knobs and feet. */
