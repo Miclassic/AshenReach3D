@@ -503,6 +503,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setOnClickListener {
                 if (activeObjectId == null) {
                     android.widget.Toast.makeText(this@EngineStudioActivity, "Сначала выбери объект", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (selectedSceneObject().meshData?.uvs.isNullOrEmpty()) {
+                    android.widget.Toast.makeText(this@EngineStudioActivity, "Для изображения нужна произвольная сетка с UV-развёрткой", android.widget.Toast.LENGTH_LONG).show()
                 } else {
                     val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -679,7 +681,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val target = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
         try {
             val source = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: throw IllegalStateException("Не удалось открыть изображение")
-            val scale = minOf(1f, 256f / maxOf(source.width, source.height).toFloat())
+            val scale = minOf(1f, 128f / maxOf(source.width, source.height).toFloat())
             val width = maxOf(1, (source.width * scale).toInt())
             val height = maxOf(1, (source.height * scale).toInt())
             val bitmap = if (width != source.width || height != source.height) Bitmap.createScaledBitmap(source, width, height, true) else source
@@ -1079,9 +1081,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         item.optDouble("scale", 0.5).toFloat().coerceIn(0.10f, 4.0f),
                         item.optInt("meshType", 0).coerceIn(0, 3),
                         parseMeshData(item),
-                        item.optInt("textureWidth", 0).coerceIn(0,256),
-                        item.optInt("textureHeight", 0).coerceIn(0,256),
-                        try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 256*256*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
+                        item.optInt("textureWidth", 0).coerceIn(0,128),
+                        item.optInt("textureHeight", 0).coerceIn(0,128),
+                        try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
                     ))
                 }
             }
@@ -1224,8 +1226,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     item.optDouble("scale", 0.5).toFloat(),
                     item.optInt("meshType", 0).coerceIn(0, 3),
                     parseMeshData(item),
-                    item.optInt("textureWidth", 0).coerceIn(0,256),
-                    item.optInt("textureHeight", 0).coerceIn(0,256),
+                    item.optInt("textureWidth", 0).coerceIn(0,128),
+                    item.optInt("textureHeight", 0).coerceIn(0,128),
                     try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 256*256*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
                 ))
             }
