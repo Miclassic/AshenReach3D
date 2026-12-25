@@ -485,13 +485,13 @@ class MainActivity : Activity() {
         val sceneRelated = Regex("(?iu)(сцен|объект|трансформац|кресл|модел|геометр|проверк)").containsMatchIn(prompt)
         if (!sceneRelated) return ""
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null)
-            ?: return "\\n\\nСОСТОЯНИЕ СЦЕНЫ: сохранённый снимок сцены отсутствует. Не выдумывай список объектов или их координаты."
+            ?: return "\n\nСОСТОЯНИЕ СЦЕНЫ: сохранённый снимок сцены отсутствует. Не выдумывай список объектов или их координаты."
         return try {
             val root = JSONObject(raw)
             val objects = root.optJSONArray("objects") ?: JSONArray()
-            val result = StringBuilder("\\n\\nСОХРАНЁННОЕ СОСТОЯНИЕ СЦЕНЫ ASHEN ENGINE (не является визуальным снимком рендера):")
-            result.append("\\nОбъектов: ").append(objects.length())
-            result.append("\\nФормат трансформаций: position=(x,y,z), rotation=(rotationX,rotationY,rotationZ) в радианах, scale=uniform.")
+            val result = StringBuilder("\n\nСОХРАНЁННОЕ СОСТОЯНИЕ СЦЕНЫ ASHEN ENGINE (не является визуальным снимком рендера):")
+            result.append("\nОбъектов: ").append(objects.length())
+            result.append("\nФормат трансформаций: position=(x,y,z), rotation=(rotationX,rotationY,rotationZ) в радианах, scale=uniform.")
             for (index in 0 until minOf(objects.length(), 120)) {
                 val item = objects.optJSONObject(index) ?: continue
                 val mesh = item.optJSONObject("meshData")
@@ -499,7 +499,7 @@ class MainActivity : Activity() {
                 val indices = mesh?.optJSONArray("indices")
                 val normals = mesh?.optJSONArray("normals")
                 val uvs = mesh?.optJSONArray("uvs")
-                result.append("\\n- id=").append(item.optInt("id", -1))
+                result.append("\n- id=").append(item.optInt("id", -1))
                     .append("; name=").append(item.optString("name", "Без имени"))
                     .append("; position=(").append(item.optDouble("x", 0.0)).append(",")
                     .append(item.optDouble("y", 0.0)).append(",").append(item.optDouble("z", 0.0)).append(")")
@@ -514,11 +514,11 @@ class MainActivity : Activity() {
                         .append("; uvs=").append(uvs?.length() ?: 0)
                 }
             }
-            if (objects.length() > 120) result.append("\\n... список ограничен первыми 120 объектами.")
-            result.append("\\nИспользуй эти данные для анализа имён, количества объектов и сохранённых трансформаций. Они не доказывают визуальное положение, отсутствие пересечений или качество рендера. Если нужны несохранённые изменения, запроси обновление снимка; не делай предположений.")
+            if (objects.length() > 120) result.append("\n... список ограничен первыми 120 объектами.")
+            result.append("\nИспользуй эти данные для анализа имён, количества объектов и сохранённых трансформаций. Они не доказывают визуальное положение, отсутствие пересечений или качество рендера. Если нужны несохранённые изменения, запроси обновление снимка; не делай предположений.")
             result.toString()
         } catch (_: Exception) {
-            "\\n\\nСОСТОЯНИЕ СЦЕНЫ: сохранённые данные прочитать не удалось. Не выдумывай список объектов или их трансформации."
+            "\n\nСОСТОЯНИЕ СЦЕНЫ: сохранённые данные прочитать не удалось. Не выдумывай список объектов или их трансформации."
         }
     }
 
