@@ -148,7 +148,18 @@ struct ObjectTransform {
 };
 struct MeshCorner { std::array<float, 3> position{}; std::array<float, 3> normal{}; std::array<float, 2> uv{}; };
 using MeshTriangle = std::array<MeshCorner, 3>;
-struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; bool customHasUvs=false; int textureWidth=0; int textureHeight=0; std::shared_ptr<const std::vector<uint8_t>> textureRgba; };
+struct SceneObject {
+    int id;
+    ObjectTransform transform;
+    int meshType=0;
+    std::vector<MeshTriangle> customMesh;
+    bool customHasUvs=false;
+    int textureWidth=0;
+    int textureHeight=0;
+    std::shared_ptr<const std::vector<uint8_t>> textureRgba;
+    std::array<float,3> emissionColor{0.0f,0.0f,0.0f};
+    float emissionStrength=0.0f;
+};
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
     {1, {0.0f,-0.58f,0.0f,0.0f,0.0f,0.0f,20.0f}, 3},
@@ -159,6 +170,11 @@ std::vector<SceneObject> g_sceneObjects = {
 };
 int g_selectedObjectId = 102;
 int g_contactObjectId = -1;
+// One local lamp light for the room demo. Access is protected by g_sceneMutex.
+bool g_pointLightEnabled = false;
+float g_pointLightX=0.0f,g_pointLightY=0.0f,g_pointLightZ=0.0f;
+std::array<float,3> g_pointLightColor{1.0f,0.78f,0.48f};
+float g_pointLightIntensity=0.0f;
 
 struct CachedObjectTransform {
     float cx, sx, cy, sy, cz, sz, scale;
@@ -279,7 +295,9 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
         for(size_t ti=0;ti<mesh.size();++ti){
             std::vector<CameraVertex> polygon;polygon.reserve(5);
             for(const auto& vertex:mesh[ti]){
-                float x,y,z;transformObjectPointCached(vertex.position.data(),objectTransform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
+                float x,y,z;transformObjectPointCached(vertex.position.data(),objectTransform,x,y,z);
+                const float worldX=x,worldY=y,worldZ=z;
+                x-=cameraX;y-=cameraY;z-=cameraZ;
                 const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
                 const bool hasTexture = object.textureWidth > 0 && object.textureHeight > 0 &&
                     object.textureRgba && object.textureRgba->size() ==
@@ -300,10 +318,22 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
                     const float diffuse=std::max(0.0f,point.normal[0]*0.35f+point.normal[1]*0.82f+point.normal[2]*0.45f);
                     const float customLighting=0.22f+0.78f*diffuse;
+                    float localLamp=0.0f;
+                    if(g_pointLightEnabled && g_pointLightIntensity>0.0f) {
+                        const float lx=g_pointLightX-worldX,ly=g_pointLightY-worldY,lz=g_pointLightZ-worldZ;
+                        const float distance=std::sqrt(lx*lx+ly*ly+lz*lz);
+                        if(distance>1e-4f && distance<3.2f) {
+                            const float lambert=std::max(0.0f,(nx*lx+ny*ly+nz*lz)/distance);
+                            const float attenuation=1.0f-distance/3.2f;
+                            localLamp=g_pointLightIntensity*lambert*attenuation*attenuation;
+                        }
+                    }
                     for(int ch=0;ch<3;++ch){
                         const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
                         const float selectionBoost=contact?1.0f:boost;
-                        v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:customLighting);
+                        const float diffuseWithLamp=customLighting+localLamp*g_pointLightColor[static_cast<size_t>(ch)];
+                        v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:diffuseWithLamp)
+                            + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
                     }
                     out.push_back(v);
                 }
@@ -1142,6 +1172,38 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject
     if (found == g_sceneObjects.end()) return JNI_FALSE;
     found->textureWidth = width; found->textureHeight = height; found->textureRgba = std::make_shared<const std::vector<uint8_t>>(std::move(pixels));
     return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, jint objectId,
+        jfloat red, jfloat green, jfloat blue, jfloat intensity) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found == g_sceneObjects.end()) return;
+    found->emissionColor = {
+        std::clamp(static_cast<float>(red), 0.0f, 1.0f),
+        std::clamp(static_cast<float>(green), 0.0f, 1.0f),
+        std::clamp(static_cast<float>(blue), 0.0f, 1.0f)
+    };
+    found->emissionStrength = std::clamp(static_cast<float>(intensity), 0.0f, 4.0f);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
+        jfloat x, jfloat y, jfloat z, jfloat red, jfloat green, jfloat blue,
+        jfloat intensity, jboolean enabled) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    g_pointLightX = std::clamp(static_cast<float>(x), -5.0f, 5.0f);
+    g_pointLightY = std::clamp(static_cast<float>(y), -5.0f, 5.0f);
+    g_pointLightZ = std::clamp(static_cast<float>(z), -5.0f, 5.0f);
+    g_pointLightColor = {
+        std::clamp(static_cast<float>(red), 0.0f, 1.0f),
+        std::clamp(static_cast<float>(green), 0.0f, 1.0f),
+        std::clamp(static_cast<float>(blue), 0.0f, 1.0f)
+    };
+    g_pointLightIntensity = std::clamp(static_cast<float>(intensity), 0.0f, 4.0f);
+    g_pointLightEnabled = enabled == JNI_TRUE && g_pointLightIntensity > 0.0f;
 }
 
 extern "C" JNIEXPORT void JNICALL
