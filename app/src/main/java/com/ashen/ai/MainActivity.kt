@@ -482,7 +482,7 @@ class MainActivity : Activity() {
 
         // Handle simple app-launch commands locally; do not rely on the language model
         // to know Android package IDs.
-        val launchMatch = if (analysisOnly) null else Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s*[.!?]*$""").find(prompt)
+        val launchMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s*[.!?]*$""").find(prompt)
         if (launchMatch != null) {
             val appName = launchMatch.groupValues[1].trim()
                 .removeSuffix(" на телефоне").removeSuffix(" на смартфоне").trim()
