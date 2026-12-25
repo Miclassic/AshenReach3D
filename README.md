@@ -123,4 +123,16 @@ This milestone transports and preserves UV coordinates; it does **not** yet samp
 
 The Studio now has a touch-first image picker for the selected custom mesh. Images are downscaled to a maximum of 128×128 RGBA pixels, stored with the local scene and undo/redo snapshots, and transferred to the native scene through JNI. For custom meshes with UVs, the current CPU viewport builder samples the image at each emitted mesh corner and sends those sampled colors through the existing vertex-color buffer. UV-less meshes and objects without an assigned image retain their previous appearance.
 
-This is an intentionally limited first preview: it is **not yet Vulkan image/sampler texture sampling**. Sampling occurs on the CPU at mesh vertices, so texture detail depends on mesh tessellation and can look blurred or blocky on coarse meshes. No mipmaps, GPU texture resources, material slots, texture filtering, or PBR maps are implemented. The next renderer milestone should move this asset to a Vulkan sampled image and descriptor-backed material binding.
+This was the initial CPU-side preview milestone. It is superseded by the Vulkan GPU texture milestone below: the editor still imports images at up to 128×128 RGBA, but the native renderer now uploads the pixels to a Vulkan image and samples them in the fragment shader.
+
+
+## Vulkan GPU texture sampling milestone
+
+- Each textured custom-mesh object is uploaded to its own `VK_FORMAT_R8G8B8A8_UNORM` image through a host-visible staging buffer and `vkCmdCopyBufferToImage`.
+- Explicit image barriers transition the image from undefined to transfer destination and then shader-read-only layout.
+- A Vulkan sampler and combined-image-sampler descriptor set are created per object; the viewport binds the matching descriptor set for each object draw batch.
+- The fragment shader samples the image using interpolated UV coordinates. CPU-side per-vertex image sampling has been removed.
+- A 1×1 white fallback image is bound for objects without an assigned texture, keeping the descriptor valid for every draw.
+- Texture resources are cached by scene object and source image identity, and released when the assigned image or scene object changes.
+
+Current limits: imported images remain capped at 128×128; one base-color image per object; one mip level; no mipmap generation, anisotropic filtering, PBR material evaluation, normal/roughness/metallic maps, or Asha texture-assignment action. The renderer path is implemented in source and Android CI validates compilation and SPIR-V; on-device visual and Vulkan validation-layer testing is still required.
