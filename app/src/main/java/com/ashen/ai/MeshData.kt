@@ -56,8 +56,8 @@ data class MeshData(
         if (name.isBlank()) add("Mesh name must not be blank")
         if (positions.isEmpty() || positions.size % 3 != 0) add("Positions must contain xyz triples")
         if (positions.any { !it.isFinite() }) add("Positions contain a non-finite value")
-        if (indices.isEmpty() || indices.size % 3 != 0) add("Indices must contain complete triangles")
-        if (indices.any { it < 0 || it >= vertexCount }) add("An index is outside the vertex range")
+        if (this@MeshData.indices.isEmpty() || this@MeshData.indices.size % 3 != 0) add("Indices must contain complete triangles")
+        if (this@MeshData.indices.any { it < 0 || it >= vertexCount }) add("An index is outside the vertex range")
         if (normals.isNotEmpty() && normals.size != positions.size) add("Normals must be empty or contain one xyz normal per vertex")
         if (normals.any { !it.isFinite() }) add("Normals contain a non-finite value")
         if (uvs.isNotEmpty() && uvs.size != vertexCount * 2) add("UVs must be empty or contain one uv pair per vertex")
@@ -69,7 +69,7 @@ data class MeshData(
         if (triangleMaterialSlots.any { it !in 0 until materialCount }) add("A triangle references an unknown material slot")
         submeshes.forEachIndexed { index, submesh ->
             if (submesh.firstIndex < 0 || submesh.indexCount <= 0 ||
-                submesh.firstIndex + submesh.indexCount > indices.size || submesh.indexCount % 3 != 0) {
+                submesh.firstIndex + submesh.indexCount > this@MeshData.indices.size || submesh.indexCount % 3 != 0) {
                 add("Submesh $index has an invalid index range")
             }
             if (submesh.materialSlot !in 0 until materialCount) add("Submesh $index references an unknown material slot")
