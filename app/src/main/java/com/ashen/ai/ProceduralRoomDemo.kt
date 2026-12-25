@@ -29,7 +29,7 @@ object ProceduralRoomDemo {
         add(box("Стол · передняя царга", 0.20f, -0.005f, 0.15f, 1.82f, 0.22f, 0.08f, "wood"))
         add(box("Стол · задняя царга", 0.20f, -0.005f, -0.85f, 1.82f, 0.22f, 0.08f, "wood"))
         for (x in listOf(-0.68f, 1.08f)) for (z in listOf(-0.78f, 0.08f)) {
-            add(box("Стол · ножка", x, -0.165f, z, 0.12f, 0.70f, 0.12f, "wood"))
+            add(box("Стол · ножка", x, -0.15f, z, 0.12f, 0.70f, 0.12f, "wood"))
         }
         // Inlaid ornamental strips across the front and rear edges.
         for (x in -8..8) {
@@ -47,9 +47,9 @@ object ProceduralRoomDemo {
         add(box("Игровой стул · левая опора", -2.15f, 0.32f, 0.25f, 0.10f, 0.42f, 0.10f, "metal"))
         add(box("Игровой стул · правая опора", -1.09f, 0.32f, 0.25f, 0.10f, 0.42f, 0.10f, "metal"))
         add(box("Игровой стул · центральная стойка", -1.62f, -0.20f, 0.25f, 0.13f, 0.42f, 0.13f, "metal"))
-        add(box("Игровой стул · крестовина", -1.62f, -0.43f, 0.25f, 0.72f, 0.07f, 0.72f, "metal"))
+        add(box("Игровой стул · крестовина", -1.62f, -0.39f, 0.25f, 0.72f, 0.07f, 0.72f, "metal"))
         for (x in listOf(-1.91f, -1.33f)) for (z in listOf(-0.04f, 0.54f)) {
-            add(box("Игровой стул · ролик", x, -0.49f, z, 0.14f, 0.10f, 0.14f, "metal"))
+            add(box("Игровой стул · ролик", x, -0.45f, z, 0.14f, 0.10f, 0.14f, "metal"))
         }
 
         // Mechanical typewriter: housing, sloped front panel, carriage and individual round-ish keys.
@@ -76,7 +76,7 @@ object ProceduralRoomDemo {
         val shadeMaterial = if (creamShade) "cream" else "green"
         val prefix = "Настольная лампа · "
         return listOf(
-            box(prefix + "тяжёлое основание", 0.92f, 0.315f, -0.42f, 0.38f, 0.075f, 0.34f, "brass"),
+            box(prefix + "тяжёлое основание", 0.92f, 0.2925f, -0.42f, 0.38f, 0.075f, 0.34f, "brass"),
             box(prefix + "нижняя окантовка", 0.92f, 0.36f, -0.42f, 0.32f, 0.018f, 0.29f, "metal"),
             box(prefix + "стойка", 0.92f, 0.56f, -0.42f, 0.055f, 0.39f, 0.055f, "brass"),
             box(prefix + "шарнир", 0.92f, 0.75f, -0.42f, 0.12f, 0.12f, 0.12f, "brass"),
