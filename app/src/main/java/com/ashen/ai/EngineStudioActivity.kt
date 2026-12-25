@@ -864,6 +864,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     "create_chair" -> {
                         if (createStandardChair()) applied++
                     }
+                    "create_keyboard" -> {
+                        if (createStandardKeyboard()) applied++
+                    }
                     "procedural_mesh" -> {
                         if (sceneObjects.size >= 256) continue
                         val mesh = try { ProceduralMeshFactory.fromAction(action) } catch (_: Throwable) { continue }
@@ -964,16 +967,23 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
             endEdit()
             try { AgentMemory(this).recordSuccessfulSceneActions(actions, applied) } catch (_: Exception) { /* Learning must not interrupt scene editing. */ }
-            val resultMessage = if (applied == actions.length() && (0 until actions.length()).any {
-                    actions.optJSONObject(it)?.optString("type") == "create_chair"
-                }) {
-                "Техническая сборка применена: 14 редактируемых деталей. Визуальная проверка не выполнена."
+            val isAssembly = (0 until actions.length()).any {
+                val type = actions.optJSONObject(it)?.optString("type")
+                type == "create_chair" || type == "create_keyboard"
+            }
+            val createdIds = sceneObjects.filter { it.id !in objectIdsBeforeRequest }.map { it.id }.toSet()
+            val resultMessage = if (applied == actions.length() && isAssembly) {
+                "Техническая сборка применена: ${createdIds.size} редактируемых деталей. Визуальная проверка не выполнена."
             } else if (applied == actions.length()) {
                 "Все команды применены: $applied"
             } else {
                 "Применено $applied из ${actions.length()}. Остальные команды отклонены проверками или не поддерживаются."
             }
             android.widget.Toast.makeText(this, resultMessage, android.widget.Toast.LENGTH_LONG).show()
+            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                .putString("last_apply_report", resultMessage)
+                .putLong("last_apply_at", System.currentTimeMillis())
+                .apply()
         } catch (e: Exception) {
             editStartState = null
             android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
@@ -1069,6 +1079,79 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         activeObjectId?.let { selectSceneObject(it) }
         return true
     }
+    /**
+     * Creates a deterministic keyboard with 64 independent keycaps, one spacebar and a case.
+     * As with the chair builder, old model geometry is replaced only after every new mesh uploads.
+     */
+    private fun createStandardKeyboard(): Boolean {
+        val parts = try { ProceduralKeyboard.standardKeyboard() } catch (_: Throwable) { return false }
+        if (parts.size != 66 || parts.size + 2 > 256) return false
+        if (parts.any { part ->
+                part.mesh.validate().isNotEmpty() ||
+                    runCatching { MeshQualityAnalyzer.inspect(part.mesh) }
+                        .getOrNull()?.let { it.degenerateTriangles > 0 || it.nonManifoldEdges > 0 } != false
+            }) return false
+
+        val created = mutableListOf<StudioObject>()
+        try {
+            for (part in parts) {
+                val id = nextObjectId++
+                val nativeCreated = NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0)
+                if (!nativeCreated) throw IllegalStateException("Не удалось создать ${part.name}")
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, 0f, 0f, 0f, 1f, 0, part.mesh)
+                sceneObjects.add(obj)
+                created.add(obj)
+                if (!uploadMesh(obj)) throw IllegalStateException("Не удалось загрузить сетку ${part.name}")
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, 0f, 0f, 0f, 1f)
+            }
+        } catch (_: Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            return false
+        }
+
+        if (sceneObjects.none { it.id == 1 && it.meshType == 3 }) {
+            sceneObjects.firstOrNull { it.id == 1 }?.let { obsolete ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(1) }
+                sceneObjects.remove(obsolete)
+            }
+            val groundCreated = try {
+                NativeEngineBridge.nativeAddObject(1, 0f, -0.58f, 0f, 0.7f, 3)
+            } catch (_: Throwable) { false }
+            if (!groundCreated) {
+                created.forEach { obj ->
+                    runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                    sceneObjects.remove(obj)
+                }
+                return false
+            }
+            sceneObjects.add(StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3))
+        }
+        val ground = sceneObjects.firstOrNull { it.id == 1 && it.meshType == 3 }
+        if (ground != null) {
+            ground.x = 0f; ground.y = -0.58f; ground.z = 0f
+            ground.rotationX = 0f; ground.rotationY = 0f; ground.rotationZ = 0f
+            ground.scale = 0.7f
+            runCatching {
+                NativeEngineBridge.nativeSetObjectTransform(ground.id, ground.x, ground.y, ground.z,
+                    ground.rotationX, ground.rotationY, ground.rotationZ, ground.scale)
+            }
+        }
+
+        val createdIds = created.map { it.id }.toSet()
+        val previousObjects = sceneObjects.filter { it.id != 1 && it.id != 2 && it.id !in createdIds }
+        previousObjects.forEach { obj ->
+            runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+            sceneObjects.remove(obj)
+        }
+        activeObjectId = created.firstOrNull { it.name == "Корпус клавиатуры" }?.id ?: created.first().id
+        refreshObjectPicker()
+        activeObjectId?.let { selectSceneObject(it) }
+        return true
+    }
+
     private fun findAgentTarget(query: String): StudioObject? {
         val q = query.trim()
         if (q.isEmpty()) return sceneObjects.firstOrNull { it.id == activeObjectId }
