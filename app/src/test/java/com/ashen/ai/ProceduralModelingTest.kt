@@ -95,6 +95,26 @@ class ProceduralModelingTest {
         assertTrue(mesh.validate().any { it.contains("degenerate") })
     }
 
+    @Test fun deterministicChairHasCompleteEditablePartsWithValidMeshes() {
+        val parts = ProceduralFurnitureFactory.modernChair()
+        assertEquals(14, parts.size)
+        assertTrue(parts.any { it.name.contains("сиденье", ignoreCase = true) })
+        assertTrue(parts.any { it.name.contains("спинка", ignoreCase = true) })
+        assertTrue(parts.count { it.name.contains("подлокотник", ignoreCase = true) } >= 2)
+        assertTrue(parts.count { it.name.contains("ножка", ignoreCase = true) } >= 2)
+        parts.forEach { part ->
+            assertTrue(part.name + ": " + part.mesh.validate(), part.mesh.validate().isEmpty())
+            val quality = MeshQualityAnalyzer.inspect(part.mesh)
+            assertEquals(part.name, 0, quality.degenerateTriangles)
+            assertEquals(part.name, 0, quality.nonManifoldEdges)
+            assertTrue(part.mesh.positions.all { it in -2.0f..2.0f })
+            assertTrue(listOf(part.x, part.y, part.z).all { it in -2.0f..2.0f })
+        }
+        val worldMinY = parts.minOf { part -> part.mesh.positions.chunked(3).minOf { it[1] } + part.y }
+        val worldMaxY = parts.maxOf { part -> part.mesh.positions.chunked(3).maxOf { it[1] } + part.y }
+        assertTrue(worldMinY <= -0.55f)
+        assertTrue(worldMaxY >= 1.5f)
+    }
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)
