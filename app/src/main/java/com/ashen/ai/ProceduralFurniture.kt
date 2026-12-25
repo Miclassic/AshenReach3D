@@ -26,14 +26,14 @@ object ProceduralFurnitureFactory {
             ProceduralMeshFactory.roundedBox("Каркас сиденья", 1.18f, 0.16f, 1.08f, 0.055f, 5),
             0f, 0.24f, 0f),
         part("Кресло · мягкое сиденье",
-            ProceduralMeshFactory.ellipsoid("Мягкое сиденье", 0.60f, 0.16f, 0.55f, 40, 20),
-            0f, 0.39f, 0.015f),
+            ProceduralMeshFactory.roundedBox("Мягкое сиденье", 1.08f, 0.20f, 0.92f, 0.09f, 8),
+            0f, 0.40f, 0.025f),
         part("Кресло · задняя панель",
             ProceduralMeshFactory.roundedBox("Задняя панель", 1.12f, 1.22f, 0.13f, 0.055f, 5),
             0f, 1.035f, -0.48f),
         part("Кресло · мягкая спинка",
-            ProceduralMeshFactory.ellipsoid("Мягкая спинка", 0.535f, 0.57f, 0.145f, 40, 24),
-            0f, 1.055f, -0.365f),
+            ProceduralMeshFactory.roundedBox("Мягкая спинка", 1.00f, 1.10f, 0.20f, 0.095f, 8),
+            0f, 1.055f, -0.355f),
 
         // Front legs stop at the underside of the seat; rear uprights continue into the back.
         part("Кресло · передняя левая ножка",
@@ -51,10 +51,10 @@ object ProceduralFurnitureFactory {
 
         // Two padded armrests and four short supports; no floating decorative strips.
         part("Кресло · левый подлокотник",
-            ProceduralMeshFactory.roundedBox("Левый подлокотник", 0.15f, 0.13f, 0.94f, 0.055f, 5),
+            ProceduralMeshFactory.roundedBox("Левый подлокотник", 0.17f, 0.15f, 0.92f, 0.065f, 6),
             -0.625f, 0.70f, -0.005f),
         part("Кресло · правый подлокотник",
-            ProceduralMeshFactory.roundedBox("Правый подлокотник", 0.15f, 0.13f, 0.94f, 0.055f, 5),
+            ProceduralMeshFactory.roundedBox("Правый подлокотник", 0.17f, 0.15f, 0.92f, 0.065f, 6),
             0.625f, 0.70f, -0.005f),
         part("Кресло · левая передняя опора подлокотника",
             ProceduralMeshFactory.roundedBox("Левая передняя опора", 0.075f, 0.43f, 0.075f, 0.018f, 4),
