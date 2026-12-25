@@ -160,7 +160,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
         val db = writableDatabase
         facts.forEach { operation ->
             val content = "В текущей версии ASHEN ENGINE Studio полностью и без ошибки применил операцию $operation. Это подтверждает рабочий формат вызова, но не подтверждает художественное качество или точность результата."
-            val normalized = content.lowercase(Locale.ROOT).replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ").trim()
+            val normalized = content.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
             val values = ContentValues().apply {
                 put("category", "execution")
                 put("content", content)
