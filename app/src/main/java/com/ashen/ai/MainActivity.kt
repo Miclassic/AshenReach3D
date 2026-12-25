@@ -629,7 +629,7 @@ class MainActivity : Activity() {
         // Include diagnostic scene data for visual symptoms and asset questions, not only
         // prompts that literally contain the word "scene".
         val sceneRelated = Regex(
-            "(?iu)(сцен|объект|трансформац|кресл|клавиатур|клавиш|компьютер|ноутбук|мыш|монитор|стол|устройств|предмет|модел|геометр|проверк|овал|шахмат|материал|текстур|подуш|спинк|меш|mesh|\\bid\\s*[=:])"
+            "(?iu)(сцен|объект|трансформац|кресл|клавиатур|клавиш|компьютер|ноутбук|мыш|монитор|стол|ламп|абажур|комнат|интерьер|печатн|машинк|стул|устройств|предмет|модел|геометр|проверк|овал|шахмат|материал|текстур|подуш|спинк|меш|mesh|\\bid\\s*[=:])"
         ).containsMatchIn(prompt)
         if (!sceneRelated) return ""
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null)
