@@ -847,7 +847,7 @@ class MainActivity : Activity() {
 
     private fun executePending() {
         val service = AgentAccessibilityService.instance
-        if (service == null && pending.length() > 0) {
+        if (service == null && (0 until pending.length()).any { pending.optJSONObject(it)?.optString("type") != "run_code_agent" }) {
             addMessage("Ashen AI", "Сначала включи «Ashen AI» в настройках специальных возможностей Android, затем вернись сюда.")
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return
         }
