@@ -1443,6 +1443,35 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         transformSliders.forEach { it.isEnabled=false }
     }
 
+    /** Half extents in local mesh space; unit primitives retain their native bounds. */
+    private fun localHalfExtents(o: StudioObject): FloatArray {
+        val positions = o.meshData?.positions
+        if (positions != null && positions.size >= 3) {
+            var minX = Float.POSITIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY
+            var minZ = Float.POSITIVE_INFINITY
+            var maxX = Float.NEGATIVE_INFINITY
+            var maxY = Float.NEGATIVE_INFINITY
+            var maxZ = Float.NEGATIVE_INFINITY
+            var i = 0
+            while (i + 2 < positions.size) {
+                val x = positions[i]
+                val y = positions[i + 1]
+                val z = positions[i + 2]
+                minX = minOf(minX, x); minY = minOf(minY, y); minZ = minOf(minZ, z)
+                maxX = maxOf(maxX, x); maxY = maxOf(maxY, y); maxZ = maxOf(maxZ, z)
+                i += 3
+            }
+            if (minX.isFinite() && minY.isFinite() && minZ.isFinite()) {
+                return floatArrayOf((maxX-minX)*0.5f, (maxY-minY)*0.5f, (maxZ-minZ)*0.5f)
+            }
+        }
+        return when (o.meshType) {
+            3 -> floatArrayOf(10f, 0f, 10f) // Studio ground plane
+            else -> floatArrayOf(1f, 1f, 1f)
+        }
+    }
+
     private fun contactObjectId(moving:StudioObject):Int {
         fun axes(o:StudioObject):Array<FloatArray>{
             val cx=kotlin.math.cos(o.rotationX);val sx=kotlin.math.sin(o.rotationX)
@@ -1467,8 +1496,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             for(raw in tests){
                 val len=sqrt(dot(raw,raw));if(len<1e-5f)continue
                 val n=floatArrayOf(raw[0]/len,raw[1]/len,raw[2]/len)
-                val ra=moving.scale*(kotlin.math.abs(dot(n,a[0]))+kotlin.math.abs(dot(n,a[1]))+kotlin.math.abs(dot(n,a[2])))
-                val rb=other.scale*(kotlin.math.abs(dot(n,b[0]))+kotlin.math.abs(dot(n,b[1]))+kotlin.math.abs(dot(n,b[2])))
+                val ea=localHalfExtents(moving);val eb=localHalfExtents(other)
+                val ra=moving.scale*(ea[0]*kotlin.math.abs(dot(n,a[0]))+ea[1]*kotlin.math.abs(dot(n,a[1]))+ea[2]*kotlin.math.abs(dot(n,a[2])))
+                val rb=other.scale*(eb[0]*kotlin.math.abs(dot(n,b[0]))+eb[1]*kotlin.math.abs(dot(n,b[1]))+eb[2]*kotlin.math.abs(dot(n,b[2])))
                 val overlap=ra+rb-kotlin.math.abs(dot(delta,n))
                 minOverlap=minOf(minOverlap,overlap)
                 if(overlap<0f){
@@ -1507,8 +1537,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 for(raw in tests){
                     val len=sqrt(dot(raw,raw));if(len<1e-5f)continue
                     val n=floatArrayOf(raw[0]/len,raw[1]/len,raw[2]/len)
-                    val ra=moving.scale*(kotlin.math.abs(dot(n,a[0]))+kotlin.math.abs(dot(n,a[1]))+kotlin.math.abs(dot(n,a[2])))
-                    val rb=other.scale*(kotlin.math.abs(dot(n,b[0]))+kotlin.math.abs(dot(n,b[1]))+kotlin.math.abs(dot(n,b[2])))
+                    val ea=localHalfExtents(moving);val eb=localHalfExtents(other)
+                    val ra=moving.scale*(ea[0]*kotlin.math.abs(dot(n,a[0]))+ea[1]*kotlin.math.abs(dot(n,a[1]))+ea[2]*kotlin.math.abs(dot(n,a[2])))
+                    val rb=other.scale*(eb[0]*kotlin.math.abs(dot(n,b[0]))+eb[1]*kotlin.math.abs(dot(n,b[1]))+eb[2]*kotlin.math.abs(dot(n,b[2])))
                     val signed=dot(delta,n);val overlap=ra+rb-kotlin.math.abs(signed)
                     if(overlap<=0f){separated=true;break}
                     if(overlap<min){min=overlap;val sign=if(signed>=0f)1f else -1f;best=floatArrayOf(n[0]*sign,n[1]*sign,n[2]*sign)}
