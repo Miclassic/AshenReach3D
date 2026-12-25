@@ -88,6 +88,9 @@ internal object SceneContextDiagnostics {
         out.append("\nsavedAtEpochMs=").append(if (savedAtEpochMs > 0L) savedAtEpochMs.toString() + " (Unix ms)" else "unknown")
         out.append("\nТрансформации: position=(x,y,z), rotation=(rotationX,rotationY,rotationZ) в радианах; scale — единый множитель.")
         out.append("\nГраницы меша ниже указаны в локальных координатах до scale и rotation.")
+        if (objects.none { it.meshType == 3 }) {
+            out.append("\nПРЕДУПРЕЖДЕНИЕ: в сохранённой сцене нет встроенного ground-plane (meshType=3); пол отсутствует как объект сцены.")
+        }
 
         objects.forEach { item ->
             val id = item.id
@@ -105,6 +108,11 @@ internal object SceneContextDiagnostics {
             if (mesh == null) {
                 out.append("; customMesh=нет; builtinPrimitive=").append(primitiveName(meshType))
                 appendPrimitiveBounds(out, meshType)
+                val primitiveMinY = if (meshType == 3) 0.0 else -1.0
+                val primitiveMaxY = if (meshType == 3) 0.0 else 1.0
+                appendWorldYRange(out, item,
+                    listOf(-1.0, primitiveMinY, -1.0),
+                    listOf(1.0, primitiveMaxY, 1.0))
             } else {
                 out.append("; customMeshId=").append(mesh.id)
                     .append("; meshName=\"").append(mesh.name).append("\"")
