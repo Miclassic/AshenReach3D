@@ -57,7 +57,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
             "workflow" to "Надёжный цикл процедурного моделирования: определить размеры и компоненты, построить геометрию, проверить топологию и нормали, назначить UV и материалы, затем оценить результат."
         )
         facts.forEach { (category, content) ->
-            val normalized = content.lowercase(Locale.ROOT).replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ").trim()
+            val normalized = content.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
             val values = ContentValues().apply {
                 put("category", category); put("content", content); put("normalized", normalized)
                 put("sources", "Встроенная проверенная база инженерных принципов")
