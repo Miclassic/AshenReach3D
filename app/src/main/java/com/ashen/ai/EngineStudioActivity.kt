@@ -727,6 +727,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
+            // add_object has no agent-supplied transform and places primitives on a fixed editor grid.
+            // Reject primitive spam atomically so a complex request cannot become scattered cubes.
+            val primitiveAdds = (0 until actions.length()).count {
+                actions.optJSONObject(it)?.optString("type") == "add_object"
+            }
+            if (primitiveAdds > 1) {
+                android.widget.Toast.makeText(
+                    this,
+                    "Изменения не применены: для составного предмета нельзя использовать набор стандартных примитивов. Нужна цельная процедурная геометрия.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                return
+            }
             beginEdit()
             var applied = 0
             for (i in 0 until actions.length()) {
