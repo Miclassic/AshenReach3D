@@ -33,7 +33,7 @@ class SceneContextDiagnosticsTest {
         assertTrue(result.contains("localBoundsMin=(-1.0000,-0.2000,-0.5000)"))
         assertTrue(result.contains("localBoundsMax=(1.0000,0.2000,0.5000)"))
         assertTrue(result.contains("localSize=(2.0000,0.4000,1.0000)"))
-        assertTrue(result.contains("geometryClass=thin-panel-or-flat-plate candidate"))
+        assertTrue(result.contains("geometryClass=thin-plate candidate"))
         assertTrue(result.contains("worldYRange=(2.2000,2.6000)"))
         assertTrue(result.contains("texture=данные RGBA присутствуют; размер 8x8"))
         assertTrue(result.contains("materialAssignment=НЕ ХРАНИТСЯ"))
@@ -65,4 +65,28 @@ class SceneContextDiagnosticsTest {
         assertTrue(result.contains("артефактом рендеринга"))
         assertTrue(result.contains("не отвечай просто «объект не найден»"))
     }
+    @Test fun broadThinFurniturePanelIsNotLabeledAsOval() {
+        val mesh = SceneMeshSnapshot(
+            id = "panel",
+            name = "Seat frame",
+            vertexCount = 8,
+            triangleCount = 12,
+            normalValueCount = 24,
+            uvValueCount = 16,
+            boundsMin = listOf(-0.59, -0.08, -0.54),
+            boundsMax = listOf(0.59, 0.08, 0.54)
+        )
+        val item = SceneObjectSnapshot(
+            id = 150, name = "Seat frame",
+            x = 0.0, y = 0.24, z = 0.0,
+            rotationX = 0.0, rotationY = 0.0, rotationZ = 0.0,
+            scale = 1.0, meshType = 0, mesh = mesh,
+            textureWidth = 0, textureHeight = 0, textureRgbaBase64 = ""
+        )
+        val result = SceneContextDiagnostics.format(listOf(item))
+        assertTrue(result.contains("geometryClass=thin-panel-or-flat-plate candidate"))
+        assertTrue(result.contains("worldYRange=(0.1600,0.3200)"))
+        assertFalse(result.contains("thin-disc-or-flat-oval"))
+    }
+
 }
