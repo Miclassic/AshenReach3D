@@ -19,6 +19,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.Locale
 
 class MainActivity : Activity() {
     private val prefs by lazy { val mk = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(); EncryptedSharedPreferences.create(this, "ashen_ai_secure", mk, EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM) }
@@ -243,6 +244,7 @@ class MainActivity : Activity() {
             menu.add("ASHEN ENGINE Studio").setOnMenuItemClickListener {
                 startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)); true
             }
+            menu.add("Память и обучение").setOnMenuItemClickListener { showAgentMemory(); true }
             menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
             menu.add("Управление экраном").setOnMenuItemClickListener { showAccessibilityHelp(); true }
             menu.add("Статус подключения").setOnMenuItemClickListener {
@@ -535,7 +537,7 @@ class MainActivity : Activity() {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $key")
                 }
-                val system = """Ты — Ashen AI, умный и человечный помощник и оператор ASHEN ENGINE. Отвечай на русском просто, естественно и по делу. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ASHEN ENGINE; добавляй его только если пользователь явно просит изменить исходный код), open_app, input_text, back, home, click_text, scroll. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ASHEN ENGINE, если пользователь явно просит изменить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. Подтверждённые операции: procedural_mesh, add_object (cube, sphere, cylinder, plane), set_mesh, transform_object, select_object, set_camera, rename_object, delete_object. Для произвольной геометрии set_mesh использует target, positions (плоский массив xyz), indices (треугольники, индексы вершин) и необязательные normals (по одному xyz-вектору на вершину) и uvs (по одной паре UV на вершину); если normals отсутствуют, движок вычисляет плоские нормали. Команда procedural_mesh создаёт отдельный редактируемый custom mesh прямо в сцене: shape=rounded_box|beveled_box|box с width/height/depth/bevel/segments; shape=lathe с profile=[[radius,y],...] и segments; shape=sweep с path=[[x,y,z],...] radius и segments; shape=extrude с выпуклым profile=[[x,y],...] и depth. Опциональный subdivide=true выполняет один проход разбиения треугольников. Генератор вычисляет нормали и UV; для мебели строй детали отдельными procedural_mesh объектами, а затем используй transform_object. Лимиты геометрии проверяются до загрузки. Extrude пока принимает только выпуклые профили. UV сохраняются и передаются в native scene data. В Studio можно вручную назначить изображение custom mesh с UV-развёрткой; native Vulkan renderer загружает RGBA-изображение через staging buffer в VkImage и использует sampler + per-object descriptor set для выборки в fragment shader. Размер изображения ограничен 128×128. Пока нет mipmaps, PBR-шейдера и реальной системы назначения PBR-параметров, нескольких texture maps, полноценной системы material assets и команды Asha для назначения текстуры. Не утверждай, что эти функции реализованы. Лимиты — 65536 вершин и 32768 индексов. Передавай только конечные координаты и корректные треугольные индексы. Для составного предмета создавай отдельные объекты-компоненты и задавай им независимые меши, затем расставляй их через transform_object. Не подменяй сложную модель примитивом, если можешь описать геометрию явно. Custom mesh использует направленное освещение по нормалям и базовый vertex-color материал; UV-координаты сохраняются и передаются, но текстуры, UV-шейдинг, PBR и точное выделение по треугольникам ещё не реализованы. Указывай только необходимые поля. Для обычных вопросов scene_actions=[]. Не заявляй о поддержке геометрических или визуальных возможностей, которых ещё нет в движке."""
+                val system = """Ты — Ashen AI, умный и человечный помощник и оператор ASHEN ENGINE. Отвечай на русском просто, естественно и по делу. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ASHEN ENGINE; добавляй его только если пользователь явно просит изменить исходный код), open_app, input_text, back, home, click_text, scroll. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ASHEN ENGINE, если пользователь явно просит изменить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. Подтверждённые операции: procedural_mesh, add_object (cube, sphere, cylinder, plane), set_mesh, transform_object, select_object, set_camera, rename_object, delete_object. Для произвольной геометрии set_mesh использует target, positions (плоский массив xyz), indices (треугольники, индексы вершин) и необязательные normals (по одному xyz-вектору на вершину) и uvs (по одной паре UV на вершину); если normals отсутствуют, движок вычисляет плоские нормали. Команда procedural_mesh создаёт отдельный редактируемый custom mesh прямо в сцене: shape=rounded_box|beveled_box|box с width/height/depth/bevel/segments; shape=lathe с profile=[[radius,y],...] и segments; shape=sweep с path=[[x,y,z],...] radius и segments; shape=extrude с выпуклым profile=[[x,y],...] и depth. Опциональный subdivide=true выполняет один проход разбиения треугольников. Генератор вычисляет нормали и UV; для мебели строй детали отдельными procedural_mesh объектами, а затем используй transform_object. Лимиты геометрии проверяются до загрузки. Extrude пока принимает только выпуклые профили. UV сохраняются и передаются в native scene data. В Studio можно вручную назначить изображение custom mesh с UV-развёрткой; native Vulkan renderer загружает RGBA-изображение через staging buffer в VkImage и использует sampler + per-object descriptor set для выборки в fragment shader. Размер изображения ограничен 128×128. Пока нет mipmaps, PBR-шейдера и реальной системы назначения PBR-параметров, нескольких texture maps, полноценной системы material assets и команды Asha для назначения текстуры. Не утверждай, что эти функции реализованы. Лимиты — 65536 вершин и 32768 индексов. Передавай только конечные координаты и корректные треугольные индексы. Для составного предмета создавай отдельные объекты-компоненты и задавай им независимые меши, затем расставляй их через transform_object. Не подменяй сложную модель примитивом, если можешь описать геометрию явно. Custom mesh использует направленное освещение по нормалям и базовый vertex-color материал; UV-координаты сохраняются и передаются, но текстуры, UV-шейдинг, PBR и точное выделение по треугольникам ещё не реализованы. Указывай только необходимые поля. Для обычных вопросов scene_actions=[]. Не заявляй о поддержке геометрических или визуальных возможностей, которых ещё нет в движке. У тебя есть собственная долговременная память: используй переданные проверенные знания, но не считай их непогрешимыми. Не сохраняй диалоги и мнения пользователя как знания. В JSON дополнительно верни memory_candidates — максимум 5 коротких долговечных технических фактов, только если они подтверждены минимум двумя независимыми источниками из переданного веб-контекста; каждый объект: {"category":"mesh|topology|uv|materials|workflow|general","content":"самостоятельный проверяемый факт","source_urls":["точный URL источника 1","точный URL источника 2"],"confidence":0.0}. Не придумывай URL. Если подходящих фактов нет, верни пустой массив. Groq — внешний учитель и аналитик, а не источник истины: не записывай предположения и ответы без источников в проверенную память."""
                 val wantsReferences = listOf("референс", "референсы", "найди фото", "найди изображение", "поиск изображений", "создай модель", "смоделируй", "3d модель").any { prompt.contains(it, ignoreCase = true) }
                 val wantsWebResearch = WebResearch.shouldResearch(prompt) || wantsReferences
                 val webContext = if (wantsWebResearch) WebResearch.research(prompt) else ""
@@ -544,7 +546,8 @@ class MainActivity : Activity() {
                 val referenceBitmap = if (imageForRequest == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnail(references.first()) else null
                 val imageForModel = imageForRequest ?: referenceBitmap
                 val userMessage = JSONObject().put("role", "user")
-                val userContent = prompt + (if (webContext.isNotBlank()) "\n\n" + webContext else "") + (if (referenceContext.isNotBlank()) "\n\n" + referenceContext else "") + (if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else "")
+                val memoryContext = AgentMemory(this@MainActivity).recall(prompt)
+                val userContent = prompt + (if (memoryContext.isNotBlank()) "\n\n" + memoryContext else "") + (if (webContext.isNotBlank()) "\n\n" + webContext else "") + (if (referenceContext.isNotBlank()) "\n\n" + referenceContext else "") + (if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else "")
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
                     val scaled = if (imageForModel.width > 1440) Bitmap.createScaledBitmap(imageForModel, 1440, (imageForModel.height * 1440f / imageForModel.width).toInt(), true) else imageForModel
@@ -568,6 +571,7 @@ class MainActivity : Activity() {
                 val responseText = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
+                AgentMemory(this@MainActivity).ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext)
                 val reply = parsed.optString("reply", "Готово.")
                 val details = parsed.optString("details", "")
                 val important = parsed.optString("important", "")
@@ -687,6 +691,34 @@ class MainActivity : Activity() {
             addMessage("Ashen AI", (if (ok) "Выполнено: " else "Не удалось выполнить: ") + a.optString("label", type))
         }
         status.text = "Команды обработаны"
+    }
+
+
+    private fun showAgentMemory() {
+        val memory = AgentMemory(this)
+        val candidates = memory.candidates()
+        val summary = "Проверенные знания: ${memory.verifiedCount()}\\nОжидают проверки: ${memory.candidateCount()}\\n\\nАша сохраняет не переписки, а короткие повторно используемые знания. Веб-факты автоматически становятся проверенными только при наличии двух независимых источников; остальные остаются кандидатами."
+        if (candidates.isEmpty()) {
+            android.app.AlertDialog.Builder(this).setTitle("Память и обучение")
+                .setMessage(summary + "\\n\\nСейчас нет новых кандидатов на проверку.")
+                .setPositiveButton("ОК", null).show()
+            return
+        }
+        val labels = candidates.map { "[${it.category}] ${it.content.take(110)}" }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Память Аши")
+            .setMessage(summary + "\\n\\nВыбери кандидат, чтобы подтвердить или отклонить его.")
+            .setItems(labels) { _, which ->
+                val item = candidates[which]
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Проверка знания")
+                    .setMessage(item.content + "\\n\\nИсточники: " + item.sources + "\\nУверенность модели: " + String.format(Locale.US, "%.0f%%", item.confidence * 100))
+                    .setPositiveButton("Подтвердить") { _, _ ->
+                        memory.approve(item.id)
+                        addMessage("Ashen AI", "Знание добавлено в проверенную долговременную память.")
+                    }
+                    .setNegativeButton("Отклонить") { _, _ -> memory.reject(item.id) }
+                    .setNeutralButton("Назад", null).show()
+            }.setPositiveButton("Закрыть", null).show()
     }
 
     private fun showSettings() {
