@@ -865,7 +865,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
      */
     private fun createStandardChair(): Boolean {
         val parts = try { ProceduralFurnitureFactory.modernChair() } catch (_: Throwable) { return false }
-        if (parts.isEmpty() || sceneObjects.size - 2 + parts.size > 256) return false
+        if (parts.isEmpty() || parts.size + 2 > 256) return false
         if (parts.any { part ->
                 part.mesh.validate().isNotEmpty() ||
                     runCatching { MeshQualityAnalyzer.inspect(part.mesh) }
