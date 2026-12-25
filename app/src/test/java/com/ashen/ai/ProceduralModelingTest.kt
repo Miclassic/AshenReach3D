@@ -31,6 +31,19 @@ class ProceduralModelingTest {
         assertEquals(2 * 8 * 6, mesh.indices.size)
     }
 
+    @Test fun smoothSweepInterpolatesCurvedControlPath() {
+        val path = listOf(
+            ProceduralMeshFactory.Vec3(0f, 0f, 0f),
+            ProceduralMeshFactory.Vec3(0.3f, 0.5f, 0f),
+            ProceduralMeshFactory.Vec3(0.8f, 0.7f, 0.2f)
+        )
+        val mesh = ProceduralMeshFactory.smoothSweep("curved arm", path, 0.05f, 8, 4)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(9 * 9, mesh.vertexCount)
+        assertEquals(8 * 8 * 6, mesh.indices.size)
+        assertEquals(0, MeshQualityAnalyzer.inspect(mesh).degenerateTriangles)
+    }
+
     @Test fun convexExtrusionHasCapsAndSides() {
         val mesh = ProceduralMeshFactory.extrude(
             "bracket", listOf(-0.5f to -0.3f, 0.5f to -0.3f, 0.5f to 0.3f, -0.5f to 0.3f), 0.1f
