@@ -46,9 +46,7 @@ def context_files(paths, task):
         except OSError:
             continue
         lowpath = p.lower()
-        searchable = lowpath + "
-" + "
-".join(lines).lower()
+        searchable = lowpath + "\n" + "\n".join(lines).lower()
         score = sum(18 for term in terms if term in lowpath)
         score += min(36, sum(2 for term in terms if term in searchable))
         score += sum(8 for anchor in anchors if anchor in lowpath)
