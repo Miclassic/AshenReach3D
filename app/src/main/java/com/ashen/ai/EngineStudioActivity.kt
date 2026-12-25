@@ -1036,6 +1036,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
                     .putBoolean("pending_visual_review", true).apply()
                 surfaceView.postDelayed({ captureViewportForReview() }, 650L)
+            } else if ((0 until actions.length()).any {
+                    val type = actions.optJSONObject(it)?.optString("type")
+                    type == "create_room_demo" || type == "redesign_lamp"
+                }) {
+                getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                    .putBoolean("pending_visual_review", false)
+                    .remove("visual_review_reference").remove("visual_review_prompt")
+                    .putString("last_viewport_review_error", "Команда не была применена, поэтому визуальная проверка не запускалась.")
+                    .apply()
             }
         } catch (e: Exception) {
             editStartState = null
