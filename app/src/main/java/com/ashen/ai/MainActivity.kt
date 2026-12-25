@@ -704,7 +704,7 @@ class MainActivity : Activity() {
                 val webContext = if (wantsWebResearch) WebResearch.research(prompt) else ""
                 val directImageUrls = if (imageForRequest == null) WebResearch.extractImageUrls(prompt) else emptyList()
                 val directImageBitmap = if (directImageUrls.isNotEmpty()) WebResearch.downloadImage(directImageUrls.first()) else null
-                val references = if (wantsReferences && imageForRequest == null && directImageBitmap == null) try { ReferenceResearch.search(if (wantsReferences) ReferenceResearch.creationSearchQuery(prompt) else prompt) } catch (_: Exception) { emptyList() } else emptyList()
+                val references = if (wantsReferences && imageForRequest == null && directImageBitmap == null) try { if (ReferenceResearch.shouldSearchForCreation(prompt)) ReferenceResearch.searchForCreation(prompt) else ReferenceResearch.search(prompt) } catch (_: Exception) { emptyList() } else emptyList()
                 val referenceContext = when {
                     directImageBitmap != null -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: изображение успешно загружено по прямой HTTPS-ссылке ${directImageUrls.first()} и передано модели для визуального анализа."
                     directImageUrls.isNotEmpty() -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: ссылка обнаружена, но загрузка или декодирование изображения не удались. Не утверждай, что видел изображение. URL: ${directImageUrls.first()}"
@@ -712,7 +712,7 @@ class MainActivity : Activity() {
                     wantsReferences -> "Поиск изображений Wikimedia Commons не вернул проверяемых референсов. Не выдумывай источники."
                     else -> ""
                 }
-                val referenceBitmap = if (imageForRequest == null && directImageBitmap == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnail(references.first()) else null
+                val referenceBitmap = if (imageForRequest == null && directImageBitmap == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnailSheet(references) else null
                 val imageForModel = imageForRequest ?: directImageBitmap ?: referenceBitmap
                 var reviewImageBase64: String? = null
                 val userMessage = JSONObject().put("role", "user")
