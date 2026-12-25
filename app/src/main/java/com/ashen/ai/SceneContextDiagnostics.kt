@@ -37,6 +37,7 @@ internal data class SceneObjectSnapshot(
 internal object SceneContextDiagnostics {
     fun build(root: JSONObject): String {
         val objects = root.optJSONArray("objects") ?: JSONArray()
+        val savedAtEpochMs = root.optLong("savedAtEpochMs", 0L)
         val snapshots = (0 until min(objects.length(), MAX_OBJECTS)).mapNotNull { index ->
             val item = objects.optJSONObject(index) ?: return@mapNotNull null
             val meshJson = item.optJSONObject("meshData")
@@ -70,11 +71,15 @@ internal object SceneContextDiagnostics {
                 textureRgbaBase64 = item.optString("textureRgba", "")
             )
         }
-        return format(snapshots, objects.length())
+        return format(snapshots, objects.length(), savedAtEpochMs)
     }
 
     /** Pure formatter kept separate from Android JSON APIs so it can be unit-tested on the JVM. */
-    fun format(objects: List<SceneObjectSnapshot>, totalObjectCount: Int = objects.size): String {
+    fun format(
+        objects: List<SceneObjectSnapshot>,
+        totalObjectCount: Int = objects.size,
+        savedAtEpochMs: Long = 0L
+    ): String {
         val out = StringBuilder(
             "\n\nСОХРАНЁННАЯ ДИАГНОСТИКА СЦЕНЫ ASHEN ENGINE " +
                 "(это данные сцены, НЕ скриншот и НЕ визуальная проверка рендера):"
@@ -107,7 +112,11 @@ internal object SceneContextDiagnostics {
                     .append("; normalValues=").append(mesh.normalValueCount)
                     .append("; uvValues=").append(mesh.uvValueCount)
                 appendBounds(out, mesh.boundsMin, mesh.boundsMax)
+                out.append("; geometryClass=").append(geometryClass(mesh.boundsMin, mesh.boundsMax))
             }
+            if (mesh == null) out.append("; geometryClass=").append(
+                if (meshType == 1) "sphere/ellipsoid primitive" else primitiveName(meshType) + " primitive"
+            )
 
             val expectedBytes = item.textureWidth.toLong() * item.textureHeight.toLong() * 4L
             val encodedTexture = item.textureRgbaBase64
@@ -143,11 +152,14 @@ internal object SceneContextDiagnostics {
         }
         out.append(
             "\n\nИспользуй ID, имя меша, его локальные границы, размеры, число треугольников, UV и наличие текстуры " +
-                "для поиска конкретного объекта. Если textureColors доступен, используй его как фактические данные RGBA, " +
-                "а не как визуальную оценку рендера. Не называй встроенный цвет отдельным материалом. " +
-                "Если materialAssignment или creationSource помечены как отсутствующие, этих данных действительно нет в текущей модели. " +
-                "Эти сведения не доказывают визуальное положение, отсутствие пересечений или внешний вид рендера. " +
-                "Для визуального вывода требуется реальный снимок viewport."
+                "для анализа ВСЕХ объектов, а не только совпадений по имени. Отсутствие объекта с названием «овал» НЕ означает, " +
+                "что видимого овала нет: он может быть частью меша другого объекта, встроенной сферой/эллипсоидом, " +
+                "текстурой, пересечением геометрии или артефактом рендеринга. Ищи кандидатов по geometryClass, localSize, " +
+                "положению и textureColors; отдельно отмечай текстуры с преобладанием чёрного/белого и частыми переходами. " +
+                "Если отдельного кандидата нет, прямо укажи, что сохранённая геометрия не объясняет видимый артефакт и требуется " +
+                "проверка viewport/native renderer. Не отвечай просто «объект не найден». " +
+                "Не называй встроенный цвет отдельным материалом. Эти сведения не доказывают внешний вид рендера; " +
+                "для визуального вывода требуется реальный снимок viewport."
         )
         return out.toString()
     }
@@ -173,9 +185,47 @@ internal object SceneContextDiagnostics {
                     ((key ushr 24) and 0xff).toInt(), ((key ushr 16) and 0xff).toInt(),
                     ((key ushr 8) and 0xff).toInt(), (key and 0xff).toInt(), entry.value)
             }
-            "уникальных цветов=${colors.size}; самые частые: $top"
+            val total = rgba.size / 4
+            val width = kotlin.math.sqrt(total.toDouble()).toInt().coerceAtLeast(1)
+            var black = 0
+            var white = 0
+            var gray = 0
+            var transitions = 0
+            var previous = -1
+            for (pixel in 0 until total) {
+                val offset = pixel * 4
+                val red = rgba[offset].toInt() and 0xff
+                val green = rgba[offset + 1].toInt() and 0xff
+                val blue = rgba[offset + 2].toInt() and 0xff
+                if (maxOf(red, green, blue) <= 32) black++
+                if (minOf(red, green, blue) >= 223) white++
+                if (maxOf(red, green, blue) - minOf(red, green, blue) <= 12) gray++
+                val luminance = (red * 299 + green * 587 + blue * 114) / 1000
+                val cell = if (luminance < 96) 0 else if (luminance > 160) 1 else 2
+                if (pixel % width != 0 && previous >= 0 && cell != 2 && previous != 2 && cell != previous) transitions++
+                previous = if (cell == 2) -1 else cell
+            }
+            val blackPct = black * 100 / total
+            val whitePct = white * 100 / total
+            val transitionPct = transitions * 100 / maxOf(1, total - width)
+            "уникальных цветов=${colors.size}; black=${blackPct}%; white=${whitePct}%; grayscale=${gray * 100 / total}%; horizontalContrastTransitions=${transitionPct}%; самые частые: $top"
         } catch (_: Throwable) {
             "не удалось декодировать RGBA для диагностики"
+        }
+    }
+
+    private fun geometryClass(min: List<Double>?, max: List<Double>?): String {
+        if (min == null || max == null || min.size != 3 || max.size != 3) return "bounds unavailable"
+        val dims = (0..2).map { max[it] - min[it] }.sorted()
+        val smallest = dims[0]
+        val middle = dims[1]
+        val largest = dims[2]
+        if (largest <= 1e-6) return "degenerate/point-like"
+        return when {
+            smallest / largest <= 0.12 && middle / largest >= 0.35 -> "thin-disc-or-flat-oval candidate"
+            smallest / largest <= 0.30 && middle / largest > 0.65 -> "flattened-ellipsoid candidate"
+            largest / maxOf(smallest, 1e-6) >= 2.5 -> "elongated-bar candidate"
+            else -> "balanced-volume candidate"
         }
     }
 
