@@ -8,6 +8,5 @@ void main() {
     if (uvData.z > 1.5) {
         shadedColor *= texture(materialTexture, uvData.xy).rgb;
     }
-    }
     outColor = vec4(shadedColor, 1.0);
 }
