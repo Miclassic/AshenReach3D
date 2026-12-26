@@ -901,7 +901,7 @@ class MainActivity : Activity() {
                                     is String -> content
                                     is JSONArray -> (0 until content.length()).mapNotNull { index ->
                                         content.optJSONObject(index)?.optString("text")?.takeIf { it.isNotBlank() }
-                                    }.joinToString("\\n")
+                                    }.joinToString("\n")
                                     else -> ""
                                 }.trim()
                                 val contentIsPresent = contentText.isNotBlank()
