@@ -2,34 +2,41 @@ name: Build Ashen AI APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, ashen-engine-foundation, 'ashen/**']
     paths:
       - 'app/**'
       - '*.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/**'
+      - '.github/ashen_agent/**'
   push:
-    branches: [main]
+    branches: [main, ashen-engine-foundation, 'ashen/**']
     paths:
       - 'app/**'
       - '*.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/**'
+      - '.github/ashen_agent/**'
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate autonomous agent Python syntax
+        run: python3 -m py_compile .github/ashen_agent/repair.py .github/ashen_agent/autonomous.py
+      - name: Test autonomous planner response parsing
+        run: python3 -m unittest discover -s .github/ashen_agent -p 'test_*.py' -v
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
       - name: Restore permanent signing key
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           KEYSTORE_BASE64: ${{ secrets.ASHEN_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ASHEN_KEYSTORE_PASSWORD }}
@@ -45,10 +52,30 @@ jobs:
           echo "ASHEN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "ASHEN_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "ASHEN_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Install GLSL compiler and SPIR-V validator
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools
+      - name: Compile and validate Vulkan shaders
+        run: |
+          glslangValidator -V --target-env vulkan1.0 -S vert app/src/main/shaders/triangle.vert -o "$RUNNER_TEMP/triangle.vert.spv"
+          glslangValidator -V --target-env vulkan1.0 -S frag app/src/main/shaders/triangle.frag -o "$RUNNER_TEMP/triangle.frag.spv"
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/triangle.vert.spv"
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/triangle.frag.spv"
+          python3 app/src/main/cpp/embed_shaders.py "$RUNNER_TEMP/triangle.vert.spv" "$RUNNER_TEMP/triangle.frag.spv" app/src/main/cpp/shaders_spv.h
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
       - name: Build signed debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Verify APK contains the native Vulkan engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -l "$APK" > "$RUNNER_TEMP/apk-contents.txt"
+          grep -q 'lib/arm64-v8a/libashen_engine.so' "$RUNNER_TEMP/apk-contents.txt"
+          grep -q 'lib/armeabi-v7a/libashen_engine.so' "$RUNNER_TEMP/apk-contents.txt"
+          echo "Verified native engine libraries for arm64-v8a and armeabi-v7a"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
           name: AshenAI-debug
           path: app/build/outputs/apk/debug/app-debug.apk

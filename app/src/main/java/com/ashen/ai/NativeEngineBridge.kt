@@ -1,0 +1,31 @@
+package com.ashen.ai
+
+import android.view.Surface
+
+/**
+ * JNI boundary for the ASHEN ENGINE Vulkan runtime and Android presentation surface.
+ */
+object NativeEngineBridge {
+    init { System.loadLibrary("ashen_engine") }
+
+    external fun nativeRuntimeInfo(): String
+    external fun nativeCreateSurface(surface: Surface): Boolean
+    external fun nativeRenderFrame(): Boolean
+    external fun nativeSetCamera(yaw: Float, pitch: Float, zoom: Float)
+    external fun nativeSetCameraPosition(x: Float, y: Float, z: Float)
+    external fun nativeSetActiveObject(objectId: Int)
+    external fun nativeSetContactObject(objectId: Int)
+    external fun nativePickObject(ndcX: Float, ndcY: Float): Int
+    external fun nativeSetObjectTransform(objectId: Int, x: Float, y: Float, z: Float, rotationX: Float, rotationY: Float, rotationZ: Float, scale: Float)
+    external fun nativeClearScene()
+    external fun nativeAddObject(objectId: Int, x: Float, y: Float, z: Float, scale: Float, meshType: Int): Boolean
+    external fun nativeRemoveObject(objectId: Int)
+    external fun nativeSetObjectMesh(objectId: Int, positions: FloatArray, indices: IntArray, normals: FloatArray, uvs: FloatArray): Boolean
+    external fun nativeSetObjectTexture(objectId: Int, width: Int, height: Int, rgba: ByteArray): Boolean
+    external fun nativeSetObjectEmission(objectId: Int, red: Float, green: Float, blue: Float, intensity: Float)
+    external fun nativeSetPointLight(x: Float, y: Float, z: Float, red: Float, green: Float, blue: Float, intensity: Float, enabled: Boolean)
+    external fun nativeGetStatus(): String
+    external fun nativeDestroySurface()
+
+    fun runtimeInfo(): String = nativeRuntimeInfo()
+}
