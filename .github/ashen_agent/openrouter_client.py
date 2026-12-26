@@ -8,16 +8,18 @@ import urllib.request
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "recursive/flint-v1.1:free"
 DEFAULT_FALLBACK_MODEL = "particle-ai/particle-1:free"
-DEFAULT_PLANNER_MODEL = "nvidia/nemotron-3-ultra:free"
+# Use the exact catalog slug. The shorter nvidia/nemotron-3-ultra:free
+# identifier is not registered by OpenRouter and causes HTTP 400.
+DEFAULT_PLANNER_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 DEFAULT_PLANNER_FALLBACK_MODEL = "openrouter/free"
 
 
 def _model_chain(purpose="agent"):
     if purpose == "planner":
-        primary = os.getenv("ASHEN_PLANNER_MODEL", DEFAULT_PLANNER_MODEL).strip()
-        fallback = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", DEFAULT_PLANNER_FALLBACK_MODEL).strip()
+        primary = os.getenv("ASHEN_PLANNER_MODEL", "").strip() or DEFAULT_PLANNER_MODEL
+        fallback = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", "").strip() or DEFAULT_PLANNER_FALLBACK_MODEL
     elif purpose == "planner-retry":
-        primary = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", DEFAULT_PLANNER_FALLBACK_MODEL).strip()
+        primary = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", "").strip() or DEFAULT_PLANNER_FALLBACK_MODEL
         fallback = ""
     else:
         primary = os.getenv("ASHEN_AGENT_MODEL", DEFAULT_MODEL).strip()
