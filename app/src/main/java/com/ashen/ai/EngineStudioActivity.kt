@@ -751,6 +751,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 .putString("last_viewport_review_error", "PixelCopy завершился с кодом $result.")
                                 .apply()
                         }
+                    } catch (t: Throwable) {
+                        try {
+                            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                                .putString("last_viewport_review_error", "Ошибка обработки кадра: ${t.javaClass.name}: ${t.message ?: "без подробностей"}")
+                                .apply()
+                        } catch (_: Throwable) { }
                     } finally { bitmap.recycle() }
                 },
                 android.os.Handler(android.os.Looper.getMainLooper())
