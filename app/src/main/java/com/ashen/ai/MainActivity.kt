@@ -40,6 +40,29 @@ class MainActivity : Activity() {
         return if (legacy.startsWith("sk-or-")) legacy else ""
     }
 
+    private fun parseTokenResetAtMillis(value: String?): Long? {
+        if (value.isNullOrBlank()) return null
+        val now = System.currentTimeMillis()
+        val raw = value.trim()
+        raw.toLongOrNull()?.let { number ->
+            return when {
+                number > 1000000000000L -> number
+                number > 1000000000L -> number * 1000L
+                number >= 0L -> now + number * 1000L
+                else -> null
+            }
+        }
+        val duration = Regex("^([0-9]+(?:\\.[0-9]+)?)(ms|s|m|h)$", RegexOption.IGNORE_CASE).matchEntire(raw)
+        if (duration != null) {
+            val amount = duration.groupValues[1].toDoubleOrNull() ?: return null
+            val multiplier = when (duration.groupValues[2].lowercase()) {
+                "ms" -> 1.0; "s" -> 1000.0; "m" -> 60000.0; else -> 3600000.0
+            }
+            return now + (amount * multiplier).toLong().coerceIn(0L, 86400000L)
+        }
+        return try { java.time.Instant.parse(raw).toEpochMilli() } catch (_: Exception) { null }
+    }
+
     private fun parseRetryAfterMillis(value: String?): Long? {
         if (value.isNullOrBlank()) return null
         value.trim().toLongOrNull()?.let { return it.coerceIn(1L, 3600L) * 1000L }
@@ -100,6 +123,7 @@ class MainActivity : Activity() {
     private var eventTone: android.media.ToneGenerator? = null
     private val providerRemainingTokens = mutableMapOf<String, Long>()
     private val providerRemainingObservedAt = mutableMapOf<String, Long>()
+    private val providerRemainingResetAt = mutableMapOf<String, Long>()
     private val providerCooldownUntil = mutableMapOf<String, Long>()
     // Persistent live activity card in the chat stream.
     private var liveActivityCard: LinearLayout? = null
@@ -1082,18 +1106,26 @@ class MainActivity : Activity() {
                         if (provider.first == excludedProvider) return@filter false
                         val cooldown = providerCooldownUntil[provider.first] ?: 0L
                         val observedAt = providerRemainingObservedAt[provider.first] ?: 0L
-                        val remaining = if (now - observedAt <= 60000L) providerRemainingTokens[provider.first] else null
+                        val resetAt = providerRemainingResetAt[provider.first]
+                        val remaining = if (now - observedAt <= 60000L && (resetAt == null || now < resetAt))
+                            providerRemainingTokens[provider.first] else null
                         cooldown <= now && (remaining == null || remaining >= requestedTokens)
                     }.sortedWith(compareByDescending<Triple<String, String, String>> {
                         val observedAt = providerRemainingObservedAt[it.first] ?: 0L
-                        if (now - observedAt <= 60000L) providerRemainingTokens[it.first] ?: -1L else -1L
+                        val resetAt = providerRemainingResetAt[it.first]
+                        if (now - observedAt <= 60000L && (resetAt == null || now < resetAt))
+                            providerRemainingTokens[it.first] ?: -1L else -1L
                     })
                     val failures = mutableListOf<String>()
                     if (eligible.isEmpty()) {
                         val unavailable = if (providers.size == 1) "Настроенный провайдер ${providers.first().first}" else "Оба настроенных провайдера"
                         throw Exception("$unavailable временно недоступны по полученным лимитам или cooldown. Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся.")
                     }
-                    for ((providerName, endpoint, credentialAndModel) in eligible) {
+                    for ((providerIndex, provider) in eligible.withIndex()) {
+                        val (providerName, endpoint, credentialAndModel) = provider
+                        if (providerIndex > 0) {
+                            runOnUiThread { appendLiveActivityLog("ПЕРЕКЛЮЧЕНИЕ", "Предыдущая попытка не удалась. Перехожу на независимого провайдера $providerName.") }
+                        }
                         val separator = credentialAndModel.indexOf('|')
                         val apiKey = credentialAndModel.substring(0, separator)
                         val modelId = credentialAndModel.substring(separator + 1)
@@ -1126,6 +1158,9 @@ class MainActivity : Activity() {
                             if (remainingHeader != null) remainingHeader.toLongOrNull()?.let {
                                 providerRemainingTokens[providerName] = it.coerceAtLeast(0L)
                                 providerRemainingObservedAt[providerName] = System.currentTimeMillis()
+                                val resetHeader = requestConnection.getHeaderField("x-ratelimit-reset-tokens")
+                                    ?: requestConnection.getHeaderField("X-RateLimit-Reset-Tokens")
+                                providerRemainingResetAt[providerName] = parseTokenResetAtMillis(resetHeader) ?: (System.currentTimeMillis() + 60000L)
                             }
                             val responseStream = if (responseCode in 200..299) requestConnection.inputStream else requestConnection.errorStream
                             val responseBody = responseStream?.bufferedReader()?.use { it.readText() } ?: ""
