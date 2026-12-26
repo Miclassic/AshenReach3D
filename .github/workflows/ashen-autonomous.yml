@@ -141,6 +141,14 @@ jobs:
           ASHEN_GOAL: ${{ steps.params.outputs.goal }}
           ASHEN_MAX_TASKS: ${{ steps.params.outputs.max_tasks }}
         run: |
+          python3 - <<'PY'
+          import os
+          providers = ("GROQ_API_KEY", "OPENROUTER_API_KEY")
+          for name in providers:
+              print(name + ": " + ("configured" if os.environ.get(name, "").strip() else "missing"))
+          if not any(os.environ.get(name, "").strip() for name in providers):
+              raise SystemExit("No LLM provider key is available to this GitHub Actions run.")
+          PY
           python3 "$RUNNER_TEMP/ashen-autonomous.py"
 
       - name: Publish accepted changes as a draft pull request
