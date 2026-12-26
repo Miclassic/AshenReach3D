@@ -11,6 +11,9 @@ data class ProviderAttemptRecord(
 
 /** Builds user-facing provider diagnostics only from observed runtime events. */
 object ProviderDiagnosticsFormatter {
+    // Pin the reviewer to a deterministic free instruct model; openrouter/free randomly routes across models.
+    const val INDEPENDENT_REVIEW_MODEL = "google/gemma-4-26b-a4b-it:free"
+
     fun shouldRetryIncompleteReview(attempts: List<ProviderAttemptRecord>): Boolean =
         attempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }
 
