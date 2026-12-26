@@ -239,7 +239,7 @@ def validate_planner_task(candidate):
     if not isinstance(candidate, str):
         raise ValueError("Planner task must be text.")
     task = re.sub(r"\s+", " ", candidate).strip().strip(chr(34) + chr(39) + chr(96))
-    if not 20 <= len(task) <= 900:
+    if not 20 <= len(task) <= 1800:
         raise ValueError("Planner task is outside safe length bounds.")
     return task
 
@@ -303,7 +303,7 @@ Use only real tracked source files, APIs, data structures and dependencies shown
 
 For a feature request, choose the smallest meaningful vertical slice that directly advances that feature, including the relevant production code and tests where appropriate. Inspect the feature-relevant source excerpts and implemented-symbol index before choosing a file. Do not select unrelated cleanup merely because a TODO exists. Avoid broad rewrites and do not repeat completed or rejected/no-op tasks.
 
-Return DONE only when the user's requested goal is already fully implemented with evidence in the source, or no safe implementation path exists using current APIs. If the goal is not fully implemented, return one TASK: with a precise implementation request, exact source path, and affected existing symbol. Do not include reasoning."""
+Return DONE only when the user's requested goal is already fully implemented with evidence in the source, or no safe implementation path exists using current APIs. If the goal is not fully implemented, return one concise TASK: with an exact source path and affected existing symbol. Keep the complete task under 700 characters; omit numbered plans and lengthy explanations because the developer will inspect the source. Do not include reasoning."""
 
 
 def plan(goal, state, completed, skipped=None):
