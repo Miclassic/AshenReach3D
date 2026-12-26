@@ -55,9 +55,9 @@ def focused_symbol_excerpt(path, lines, task):
     # Planner wording commonly places "function" after the signature, e.g.
     # "implement formatReferences(refs: List<Reference>) function in ...".
     # Extract call-shaped identifiers and select the first actual declaration.
-    symbols = re.findall(r"\\b([A-Za-z_][A-Za-z0-9_]*)\\s*\\(", task)
+    symbols = re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", task)
     symbol = next((name for name in symbols
-                   if any(re.search(r"\\bfun\\s+" + re.escape(name) + r"\\s*\\(", line)
+                   if any(re.search(r"\bfun\s+" + re.escape(name) + r"\s*\(", line)
                           for line in lines)), None)
     selected = set()
     for i, line in enumerate(lines):
