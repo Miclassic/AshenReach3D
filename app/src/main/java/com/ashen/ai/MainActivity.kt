@@ -1135,35 +1135,27 @@ runOnUiThread {
         } catch (_: Exception) { 0L }
     }
 
-    private fun githubGetJobLogEvents(jobId: Long, token: String): List<String> {
-        val connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/jobs/$jobId/logs").openConnection() as HttpURLConnection).apply {
+    private fun githubGetProgressEvents(runId: Long): List<String> {
+        val connection = (URL("https://raw.githubusercontent.com/Miclassic/AshenReach3D/ashen-progress/.github/ashen_agent/progress.json").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 12000
-            readTimeout = 20000
+            connectTimeout = 10000
+            readTimeout = 12000
             instanceFollowRedirects = true
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "ASHEN-AI-Progress/1.0")
         }
         try {
-            val code = connection.responseCode
-            if (code !in 200..299) return emptyList()
-            val found = mutableListOf<String>()
-            java.util.zip.ZipInputStream(connection.inputStream).use { zip ->
-                var entry = zip.nextEntry
-                while (entry != null) {
-                    val reader = zip.bufferedReader(Charsets.UTF_8)
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (line.contains("ASHEN_EVENT|")) {
-                            val marker = line.substringAfter("ASHEN_EVENT|").trim()
-                            if (marker.isNotBlank()) found.add(marker.take(280))
-                        }
-                    }
-                    zip.closeEntry()
-                    entry = zip.nextEntry
-                }
+            if (connection.responseCode != 200) return emptyList()
+            val payload = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
+            if (payload.optLong("run_id", -1L) != runId) return emptyList()
+            val events = payload.optJSONArray("events") ?: JSONArray()
+            val result = mutableListOf<String>()
+            for (i in 0 until events.length()) {
+                val item = events.optJSONObject(i) ?: continue
+                val role = item.optString("role")
+                val message = item.optString("message")
+                if (role.isNotBlank() && message.isNotBlank()) result.add("$role|$message")
             }
-            return found.distinct()
+            return result
         } catch (_: Exception) {
             return emptyList()
         } finally { connection.disconnect() }
@@ -1196,32 +1188,28 @@ runOnUiThread {
                     val jobsResponse = githubGetJson("actions/runs/$runId/jobs?per_page=20", token)
                     val jobs = jobsResponse.optJSONArray("jobs") ?: JSONArray()
                     val now = System.currentTimeMillis()
-                    if (now - lastAutonomousLogPoll >= 45000L || jobs.length() > 0 && jobs.optJSONObject(0)?.optString("status") == "completed") {
+                    if (now - lastAutonomousLogPoll >= 15000L) {
                         lastAutonomousLogPoll = now
-                        val jobForLogs = jobs.optJSONObject(0)
-                        val jobId = jobForLogs?.optLong("id", -1L) ?: -1L
-                        if (jobId > 0L) {
-                            val events = githubGetJobLogEvents(jobId, token)
-                            val freshEvents = events.filter { seenAutonomousEvents.add(it) }
-                            if (freshEvents.isNotEmpty()) {
-                                runOnUiThread {
-                                    for (entry in freshEvents) {
-                                        val role = entry.substringBefore("|")
-                                        val message = entry.substringAfter("|", "")
-                                        val label = when (role) {
-                                            "ARCHITECT" -> "Архитектор"
-                                            "DEVELOPER" -> "Разработчик"
-                                            "TESTER" -> "Тестировщик"
-                                            "REVIEWER" -> "Ревьюер"
-                                            "ERROR" -> "Ошибка"
-                                            "DONE" -> "Завершение"
-                                            else -> "Система"
-                                        }
-                                        addMessage("Ход разработки · $label", message)
-                                        if (role == "ERROR") playEventSound("error")
-                                        else if (role == "DONE") playEventSound("success")
-                                        else playEventSound("progress")
+                        val events = githubGetProgressEvents(runId)
+                        val freshEvents = events.filter { seenAutonomousEvents.add(it) }
+                        if (freshEvents.isNotEmpty()) {
+                            runOnUiThread {
+                                for (entry in freshEvents) {
+                                    val role = entry.substringBefore("|")
+                                    val message = entry.substringAfter("|", "")
+                                    val label = when (role) {
+                                        "ARCHITECT" -> "Архитектор"
+                                        "DEVELOPER" -> "Разработчик"
+                                        "TESTER" -> "Тестировщик"
+                                        "REVIEWER" -> "Ревьюер"
+                                        "ERROR" -> "Ошибка"
+                                        "DONE" -> "Завершение"
+                                        else -> "Система"
                                     }
+                                    addMessage("Ход разработки · $label", message)
+                                    if (role == "ERROR") playEventSound("error")
+                                    else if (role == "DONE") playEventSound("success")
+                                    else playEventSound("progress")
                                 }
                             }
                         }
