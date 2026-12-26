@@ -64,6 +64,27 @@
 
 Этап считается готовым не по описанию или ответу модели, а когда код реализован, сборка проходит, функция проверена на устройстве и результат можно повторить.
 
+## User's visual direction and room reconstruction goal
+
+### Multi-photo real-world location capture
+
+A major long-term goal is to let the user send Asha one or, preferably, several photographs of a real location they own or are authorized to capture (for example, their apartment). Asha should reconstruct the **whole environment**, not just one isolated object:
+
+- Understand the room layout and visible architecture: walls, floor, ceiling, doors, windows, openings and major fixed elements.
+- Recognize and classify furniture, appliances, decor and other visible objects; distinguish separate objects and, where useful, their editable component parts.
+- Infer spatial arrangement: object positions, orientation, approximate dimensions, distances, contact with floors/walls, overlaps and occlusion relationships.
+- Combine overlapping views into one coherent room/space, preserving the photographed arrangement as closely as the evidence allows.
+- Rebuild the environment as editable 3D geometry and scene entities, using **ASHEN's own rendering, materials and graphics**, rather than simply placing photographs on flat planes.
+- Keep source photos and reconstruction metadata linked to the scene; identify uncertain or hidden geometry and allow the user to correct objects, dimensions and placement.
+
+The capture flow should guide the user to photograph the whole space from multiple positions with overlapping views, including corners and important objects. A known measurement or depth/AR data, when available, should help establish scale. A few photos cannot reveal every hidden surface or guarantee survey-grade measurements: Asha must expose confidence/estimates and request additional views where needed rather than silently inventing exact geometry. Room-scale reconstruction is a distinct, later milestone beyond the first single-object Image-to-3D vertical slice.
+
+### Graphics north star — Dishonored 1 / Dishonored 2
+
+The user's strongest visual target for ASHEN ENGINE is the distinctive art direction and overall visual feel of **Dishonored** and **Dishonored 2**. The aspiration is to get as close as technically and artistically practical to that kind of stylized, painterly, atmospheric 3D presentation: expressive silhouettes and proportions, deliberately designed architecture and props, rich but controlled colors, hand-crafted surface character, dramatic directional lighting, strong shadow shapes, atmospheric depth and cinematic composition.
+
+This is a **visual direction target**, not a request to copy game assets, textures, characters, levels or proprietary source material. ASHEN should develop its own original assets, shaders, materials and rendering pipeline that evoke the qualities the user loves while remaining recognizably its own style. The renderer must be built and profiled for Android; visual ambition must be balanced with scalable quality settings, LOD, memory, thermals and frame pacing. This is a long-term art/renderer goal, not a capability currently present in the engine.
+
 ## Технические принципы
 
 - Собственное C++ ядро и Vulkan renderer; Android host и touch-first редактор на Kotlin.
