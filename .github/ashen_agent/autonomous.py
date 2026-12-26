@@ -5,6 +5,12 @@ import json, os, re, subprocess, sys, time, urllib.error, urllib.request
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 
+def event(role, message):
+    """Emit concise, factual progress markers for the in-app activity feed."""
+    clean_role = re.sub(r"[^A-Z0-9_]", "_", str(role).upper())[:24]
+    clean_message = re.sub(r"[\\r\\n|]+", " ", str(message)).strip()[:220]
+    print(f"ASHEN_EVENT|{clean_role}|{clean_message}", flush=True)
+
 def run(cmd, check=True, timeout=900, env=None):
     p = subprocess.run(cmd, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=timeout, env=env)
@@ -99,7 +105,9 @@ def main():
         raise RuntimeError("ASHEN_GOAL is empty.")
     limit = max(1,min(4,int(os.environ.get("ASHEN_MAX_TASKS","2"))))
     completed, accepted = [], 0
+    event("SYSTEM", f"Автономная сессия запущена; лимит задач: {limit}.")
     for index in range(limit):
+        event("ARCHITECT", f"Анализирую репозиторий и выбираю задачу {index + 1} из {limit}.")
         try:
             task = plan(goal,snapshot(),completed)
         except Exception as exc:
@@ -109,17 +117,20 @@ def main():
             print("AUTONOMOUS_QUEUE_EMPTY: no further safe task identified.")
             break
         print(f"AUTONOMOUS_TASK_{index+1}: {task}",flush=True)
+        event("ARCHITECT", f"Задача выбрана: {task}")
         base = run(["git","rev-parse","HEAD"])[1].strip()
         env = os.environ.copy()
         env["ASHEN_TASK"] = task
         env["ASHEN_MAX_ROUNDS"] = "2"
         try:
+            event("DEVELOPER", "Начинаю ограниченное изменение исходного кода.")
             code, build = run([sys.executable,".github/ashen_agent/repair.py"],
                               check=False,timeout=1500,env=env)
             if code:
                 print("ENGINEER_STOPPED:\n"+build[-5000:])
                 run(["git","reset","--hard",base])
                 break
+            event("TESTER", "Запускаю Android unit-тесты.")
             code, tests = run(["gradle","--no-daemon","testDebugUnitTest"],
                               check=False,timeout=1200)
             if code:
@@ -149,6 +160,7 @@ def main():
                 print("NO_SOURCE_DIFF: stopping without recording success.")
                 run(["git","reset","--hard",base])
                 break
+            event("REVIEWER", "Независимый ревьюер проверяет diff, сборку и результаты тестов.")
             verdict = review(task,patch,build,tests)
             if not verdict.startswith("APPROVE"):
                 print("REVIEW_REQUESTED_ONE_REPAIR: "+verdict[:1800])
@@ -182,6 +194,7 @@ def main():
                     print("REVIEW_REJECTED_AFTER_REPAIR: "+verdict[:1800])
                     run(["git","reset","--hard",base])
                     break
+            event("REVIEWER", "Независимая проверка одобрила изменения.")
             run(["git","add","app/src/main/java","app/src/main/cpp","app/src/main/shaders",
                  "app/build.gradle.kts","build.gradle.kts","settings.gradle.kts","gradle.properties"])
             code, _ = run(["git","diff","--cached","--quiet"],check=False)
@@ -195,11 +208,13 @@ def main():
             completed.append(task)
             accepted += 1
             print(f"TASK_ACCEPTED_{accepted}: build, unit tests and independent review passed.",flush=True)
+            event("SYSTEM", f"Задача {accepted} принята: сборка, unit-тесты и ревью прошли.")
         except Exception as exc:
             print("TASK_ABORTED: "+str(exc))
             run(["git","reset","--hard",base])
             break
     print(f"AUTONOMOUS_SUMMARY: {accepted} task(s) accepted; no merge or release performed.")
+    event("DONE", f"Сессия завершена. Принято задач: {accepted}. Автослияния и релиза не было.")
 
 if __name__ == "__main__":
     try:
