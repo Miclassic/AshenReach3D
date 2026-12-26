@@ -703,6 +703,15 @@ class MainActivity : Activity() {
         if (prompt.isEmpty()) return
         val imageForRequest = visualCapture
 
+        // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
+        if (imageForRequest == null && AutonomousIntentRouter.shouldDispatch(prompt)) {
+            input.setText("")
+            addMessage("Ты", prompt)
+            status.text = "Передаю задачу автономному агенту…"
+            worker.execute { dispatchAutonomousAgent(prompt, 2) }
+            return
+        }
+
         // Handle app + text-entry requests locally, without relying on the model.
         val composeMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
         if (composeMatch != null) {
