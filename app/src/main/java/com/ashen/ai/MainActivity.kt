@@ -703,6 +703,29 @@ class MainActivity : Activity() {
         if (prompt.isEmpty()) return
         val imageForRequest = visualCapture
 
+        // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
+        if (imageForRequest == null && AutonomousIntentRouter.shouldDispatch(prompt)) {
+            input.setText("")
+            addMessage("Ты", prompt)
+            status.text = "Передаю задачу автономному агенту…"
+            try {
+                worker.execute {
+                    try {
+                        dispatchAutonomousAgent(prompt, 2)
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            addMessage("Ashen AI", "Не удалось запустить автономную задачу: ${error.javaClass.simpleName}. Проверь настройки GitHub и повтори попытку.")
+                            status.text = "Ошибка запуска автономного режима"
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                addMessage("Ashen AI", "Не удалось запустить фоновую задачу: ${error.javaClass.simpleName}")
+                status.text = "Ошибка запуска автономного режима"
+            }
+            return
+        }
+
         // Handle app + text-entry requests locally, without relying on the model.
         val composeMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
         if (composeMatch != null) {
@@ -1007,16 +1030,18 @@ runOnUiThread {
 
     private fun dispatchAutonomousAgent(goal: String, maxTasks: Int) {
         val dispatchStartedAt = System.currentTimeMillis()
-        val token = prefs.getString("github_token", "") ?: ""
-        if (token.isBlank()) {
-            runOnUiThread {
-                addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужен доступ Actions: Read and write только к Miclassic/AshenReach3D.")
-                status.text = "GitHub не подключён"
-            }
-            return
-        }
         var connection: HttpURLConnection? = null
         try {
+            // Access encrypted preferences inside the guarded block: keystore or
+            // preference failures must be reported, never escape the worker thread.
+            val token = prefs.getString("github_token", "") ?: ""
+            if (token.isBlank()) {
+                runOnUiThread {
+                    addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужен доступ Actions: Read and write только к Miclassic/AshenReach3D.")
+                    status.text = "GitHub не подключён"
+                }
+                return
+            }
             connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-autonomous.yml/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
