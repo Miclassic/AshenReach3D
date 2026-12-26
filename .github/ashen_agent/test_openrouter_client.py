@@ -11,10 +11,12 @@ import openrouter_client as client
 
 
 def response(content="ok", model="test-model"):
-    return io.BytesIO(json.dumps({
+    stream = io.BytesIO(json.dumps({
         "model": model,
         "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
     }).encode())
+    stream.headers = {}
+    return stream
 
 
 def http_error(status, body='{"error":{"message":"provider unavailable"}}'):
