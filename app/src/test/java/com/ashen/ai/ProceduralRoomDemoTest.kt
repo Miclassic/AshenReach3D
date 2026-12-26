@@ -54,6 +54,8 @@ class ProceduralRoomDemoTest {
         assertEquals("green", ProceduralRoomDemo.normalizeShadeColor("зелёная"))
         assertEquals("blue", ProceduralRoomDemo.normalizeShadeColor("синяя"))
         assertEquals("cream", ProceduralRoomDemo.normalizeShadeColor("неизвестный цвет"))
+        assertEquals("red", ProceduralRoomDemo.roomScene("red").single { it.name.endsWith("абажур") }.material)
+        assertEquals("blue", ProceduralRoomDemo.redesignedLamp("blue").single { it.name.endsWith("абажур") }.material)
         assertTrue(ProceduralRoomDemo.lamp().any { it.material == "glow" && it.emissive })
     }
 }
