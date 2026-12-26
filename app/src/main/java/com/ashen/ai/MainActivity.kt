@@ -88,11 +88,15 @@ class MainActivity : Activity() {
 
     private var scanLabel: TextView? = null
     private var scanPulse: android.animation.ObjectAnimator? = null
+    private var visualScanActive = false
     private fun beginScan() {
+        visualScanActive = true
         updateLiveActivity("Аша изучает изображение", "Подготавливаю кадр и анализирую видимые детали.")
         appendLiveActivityLog("ИЗОБРАЖЕНИЕ", "Начат визуальный анализ.")
     }
     private fun endScan() {
+        if (!visualScanActive) return
+        visualScanActive = false
         appendLiveActivityLog("ИЗОБРАЖЕНИЕ", "Этап визуального анализа завершён.")
     }
     private val gold = Color.rgb(221, 185, 112)
