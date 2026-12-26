@@ -257,11 +257,13 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer", _all
 
     if len(ordered) == 1 and transient_5xx and _allow_transient_retry:
         state = _PROVIDER_STATE.get(ordered[0], {})
-        delay = max(2.1, min(30.0, state.get("cooldown_until", time.time() + 2.0) - time.time() + 0.1))
-        print("LLM_TRANSIENT_RETRY: retrying the sole configured provider once after " +
-              str(round(delay, 1)) + "s", flush=True)
-        time.sleep(delay)
-        return chat_completion(messages, max_tokens, temperature, purpose,
-                               _allow_transient_retry=False)
+        retry_wait = max(0.0, state.get("cooldown_until", time.time() + 2.0) - time.time())
+        if retry_wait <= 30.0:
+            delay = max(2.1, retry_wait + 0.1)
+            print("LLM_TRANSIENT_RETRY: retrying the sole configured provider once after " +
+                  str(round(delay, 1)) + "s", flush=True)
+            time.sleep(delay)
+            return chat_completion(messages, max_tokens, temperature, purpose,
+                                   _allow_transient_retry=False)
 
     raise RuntimeError("All configured LLM providers failed: " + "; ".join(failures))
