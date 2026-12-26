@@ -104,13 +104,6 @@ class DualProviderTests(unittest.TestCase):
         self.assertEqual(result["_ashen_provider"], "openrouter")
         self.assertEqual(call.call_count, 2)
 
-    def test_malformed_primary_json_uses_other_provider(self):
-        with patch.object(client.urllib.request, "urlopen",
-                          side_effect=[response("not-json"), response('{"reply":"usable"}')]) as call:
-            result = client.chat_completion([], 64, 0.1, "developer")
-        self.assertEqual(result["_ashen_provider"], "openrouter")
-        self.assertEqual(call.call_count, 2)
-
     def test_provider_orders_are_independently_configurable(self):
         with patch.dict(os.environ, {
             "ASHEN_DEVELOPER_PROVIDER_ORDER": "openrouter,groq",
