@@ -889,7 +889,28 @@ class MainActivity : Activity() {
                             }
                             val responseStream = if (responseCode in 200..299) requestConnection.inputStream else requestConnection.errorStream
                             val responseBody = responseStream?.bufferedReader()?.use { it.readText() } ?: ""
-                            if (responseCode in 200..299) return Triple(responseCode, responseBody, providerName)
+                            if (responseCode in 200..299) {
+                                // HTTP 200 is not enough: reject empty, malformed or truncated
+                                // completions here so the other provider can still answer.
+                                val completion = try { JSONObject(responseBody) } catch (_: Exception) { null }
+                                val choices = completion?.optJSONArray("choices")
+                                val choice = choices?.optJSONObject(0)
+                                val message = choice?.optJSONObject("message")
+                                val content = message?.opt("content")
+                                val contentIsPresent = when (content) {
+                                    is String -> content.isNotBlank()
+                                    is JSONArray -> (0 until content.length()).any { index ->
+                                        content.optJSONObject(index)?.optString("text")?.isNotBlank() == true
+                                    }
+                                    else -> false
+                                }
+                                val finishReason = choice?.optString("finish_reason").orEmpty()
+                                if (completion == null || choice == null || !contentIsPresent || finishReason == "length") {
+                                    failures.add("$providerName returned unusable completion (finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent)")
+                                    continue
+                                }
+                                return Triple(responseCode, responseBody, providerName)
+                            }
                             val retryAfter = requestConnection.getHeaderField("Retry-After")?.toLongOrNull()
                             if (responseCode == 429) {
                                 providerCooldownUntil[providerName] = System.currentTimeMillis() + ((retryAfter ?: 30L).coerceIn(1L, 3600L) * 1000L)
@@ -1047,7 +1068,7 @@ class MainActivity : Activity() {
                 }.trim()
                 if (responseText.isBlank()) {
                     val finishReason = firstChoice.optString("finish_reason", "не указан")
-                    throw Exception(if (finishReason == "length") "OpenRouter исчерпал лимит генерации до начала текстового ответа (finish_reason=length). Увеличен лимит вывода; повтори запрос. Если повторится, потребуется сменить бесплатную модель маршрутизатора." else "OpenRouter вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
+                    throw Exception(if (finishReason == "length") "Провайдер исчерпал лимит генерации до завершения ответа (finish_reason=length). Запрос автоматически проверен на втором провайдере, если он доступен." else "Провайдер вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
                 }
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = try {
