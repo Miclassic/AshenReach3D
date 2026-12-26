@@ -365,16 +365,16 @@ def run_diagnostics():
         checks_failed = True
         event("ERROR", "Offline-тесты агента завершились с ошибкой (exit=" + str(agent_code) + ").")
 
-    event("TESTER", "Запускаю Android unit tests: ./gradlew testDebugUnitTest")
-    unit_code, unit_log = run(["./gradlew", "testDebugUnitTest"], check=False, timeout=2400)
+    event("TESTER", "Запускаю Android unit tests: gradle --no-daemon testDebugUnitTest")
+    unit_code, unit_log = run(["gradle", "--no-daemon", "testDebugUnitTest"], check=False, timeout=2400)
     if unit_code != 0:
         checks_failed = True
         event("ERROR", "Android unit tests завершились с ошибкой (exit=" + str(unit_code) + ").")
     else:
         event("TESTER", "Android unit tests: BUILD SUCCESSFUL.")
 
-    event("TESTER", "Запускаю сборку APK: ./gradlew assembleDebug")
-    build_code, build_log = run(["./gradlew", "assembleDebug"], check=False, timeout=2400)
+    event("TESTER", "Запускаю сборку APK: gradle --no-daemon assembleDebug")
+    build_code, build_log = run(["gradle", "--no-daemon", "assembleDebug"], check=False, timeout=2400)
     apk = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk")
     apk_ok = build_code == 0 and apk.is_file() and apk.stat().st_size > 0
     if not apk_ok:
