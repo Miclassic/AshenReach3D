@@ -80,7 +80,6 @@ def context_files(paths, task):
             score += 12
         ranked.append((score, p, lines))
     ranked.sort(key=lambda item: (-item[0], item[1]))
-    files, total, index = {}, 0, []
     if cpp_task:
         # Native lifetime audits need all Vulkan create/destroy/allocate/free/bind
         # sites, but not the entire translation unit or unrelated Kotlin files.
@@ -142,6 +141,8 @@ def context_files(paths, task):
                 break
         return files, index[:8]
     for score, p, lines in ranked:
+        if p in files:
+            continue
         index.append({"path": p, "lines": len(lines), "relevance": score})
         if len(files) >= 4 or total >= MAX_TOTAL:
             continue
