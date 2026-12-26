@@ -20,6 +20,9 @@ on:
         type: choice
         options: ["1", "2", "3", "4"]
 
+  repository_dispatch:
+    types: [ashen-autonomous-legacy]
+
 permissions:
   contents: write
   pull-requests: write
@@ -34,15 +37,54 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
+      - name: Resolve run parameters
+        id: params
+        env:
+          INPUT_GOAL: ${{ inputs.goal }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
+          INPUT_MAX_TASKS: ${{ inputs.max_tasks }}
+          CLIENT_GOAL: ${{ github.event.client_payload.goal }}
+          CLIENT_TARGET_BRANCH: ${{ github.event.client_payload.target_branch }}
+          CLIENT_MAX_TASKS: ${{ github.event.client_payload.max_tasks }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import uuid
+
+          if os.environ.get("GITHUB_EVENT_NAME") == "repository_dispatch":
+              goal = os.environ.get("CLIENT_GOAL", "")
+              target = os.environ.get("CLIENT_TARGET_BRANCH", "")
+              maximum = os.environ.get("CLIENT_MAX_TASKS", "")
+          else:
+              goal = os.environ.get("INPUT_GOAL", "")
+              target = os.environ.get("INPUT_TARGET_BRANCH", "")
+              maximum = os.environ.get("INPUT_MAX_TASKS", "")
+
+          if not goal:
+              goal = "Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements to reliability, correctness, scene editing and rendering. Implement them one at a time, test each change and stop when no safe task remains."
+          if not target:
+              target = "ashen/reference-ingestion-and-model-quality"
+          if not re.fullmatch(r"ashen/[A-Za-z0-9._/-]+", target) or ".." in target:
+              raise SystemExit("Refusing an invalid ASHEN target branch.")
+          if maximum not in {"1", "2", "3", "4"}:
+              maximum = "2"
+
+          delimiter = "ASHEN_" + uuid.uuid4().hex
+          while delimiter in goal:
+              delimiter = "ASHEN_" + uuid.uuid4().hex
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"goal<<{delimiter}\n{goal}\n{delimiter}\n")
+              output.write(f"target_branch={target}\n")
+              output.write(f"max_tasks={maximum}\n")
+          PY
+
       - name: Checkout the active ASHEN development branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.target_branch || 'ashen/reference-ingestion-and-model-quality' }}
+          ref: ${{ steps.params.outputs.target_branch }}
           fetch-depth: 0
 
-      # The app's live-console APK expects COMMAND/OUTPUT/COMMAND_RESULT events.
-      # Keep the engine source on target_branch, but load the coordinator from the
-      # live-console branch until that PR is explicitly merged.
       - name: Load live-console autonomous coordinator
         run: |
           git fetch --no-tags origin ashen/live-agent-console
@@ -87,19 +129,17 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-          ASHEN_GOAL: ${{ inputs.goal || 'Проведи диагностику ASHEN ENGINE: прочитай реальные исходники, проверь Kotlin/JNI/C++ интеграцию, выполни unit-тесты и сборку APK.' }}
-          ASHEN_MAX_TASKS: ${{ inputs.max_tasks || '1' }}
+          ASHEN_GOAL: ${{ steps.params.outputs.goal }}
+          ASHEN_MAX_TASKS: ${{ steps.params.outputs.max_tasks }}
         run: |
-          # Explicit diagnostics are deterministic and do not call the Groq planner.
-          # Engineering-task mode still validates GROQ_API_KEY inside the coordinator.
           python3 "$RUNNER_TEMP/ashen-autonomous.py"
 
       - name: Publish accepted changes as a draft pull request
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          ASHEN_GOAL_FOR_PR: ${{ inputs.goal || 'Проведи диагностику ASHEN ENGINE.' }}
-          ASHEN_TARGET_BRANCH: ${{ inputs.target_branch || 'ashen/reference-ingestion-and-model-quality' }}
+          ASHEN_GOAL_FOR_PR: ${{ steps.params.outputs.goal }}
+          ASHEN_TARGET_BRANCH: ${{ steps.params.outputs.target_branch }}
         run: |
           BASE_BRANCH="$ASHEN_TARGET_BRANCH"
           case "$BASE_BRANCH" in
