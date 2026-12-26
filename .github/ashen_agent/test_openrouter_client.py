@@ -35,6 +35,20 @@ class OpenRouterClientTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
         self.assertEqual(json.loads(request.data)["model"], "recursive/flint-v1.1:free")
 
+    def test_planner_uses_dedicated_free_model_chain(self):
+        with patch.dict(os.environ, {
+            "ASHEN_PLANNER_MODEL": "nvidia/nemotron-3-ultra:free",
+            "ASHEN_PLANNER_FALLBACK_MODEL": "openrouter/free",
+        }, clear=False):
+            self.assertEqual(
+                openrouter_client._model_chain("planner"),
+                ["nvidia/nemotron-3-ultra:free", "openrouter/free"],
+            )
+            self.assertEqual(
+                openrouter_client._model_chain("planner-retry"),
+                ["openrouter/free"],
+            )
+
     def test_missing_key_stops_before_network(self):
         with patch.dict(os.environ, {"OPENROUTER_API_KEY": ""}), \
              patch.object(openrouter_client.urllib.request, "urlopen") as call:

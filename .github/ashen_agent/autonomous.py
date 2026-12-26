@@ -73,11 +73,11 @@ def run(cmd, check=True, timeout=900, env=None):
         raise RuntimeError(p.stdout[-9000:])
     return p.returncode, p.stdout
 
-def ask(system, prompt, max_tokens):
+def ask(system, prompt, max_tokens, purpose="planner"):
     data = chat_completion(
         [{"role": "system", "content": system},
          {"role": "user", "content": prompt}],
-        max_tokens=max_tokens, temperature=0.15, purpose="planner",
+        max_tokens=max_tokens, temperature=0.15, purpose=purpose,
     )
     answer = response_text(data)
     if not answer:
@@ -287,13 +287,26 @@ def plan(goal, state, completed, skipped=None):
               "\n\nREJECTED OR NO-OP TASKS (do not repeat):\n" +
               ("\n".join(skipped[-8:]) if skipped else "(none)") +
               "\n\nREPOSITORY EVIDENCE:\n" + state[:12500])
-    answer = ask(system, prompt, 512)
+    answer = ask(system, prompt, 512, purpose="planner")
     try:
         return parse_planner_response(answer)
-    except ValueError as exc:
-        print("PLANNER_FORMAT_ERROR: " + str(exc), flush=True)
+    except ValueError as first_error:
+        print("PLANNER_FORMAT_ERROR: " + str(first_error), flush=True)
         print("PLANNER_RESPONSE_PREVIEW: " + safe_planner_preview(answer), flush=True)
-        raise RuntimeError(str(exc)) from exc
+        # Some free agent-tuned models emit simulated shell/tool-call markup
+        # instead of the coordinator's TASK/DONE contract. Retry once with a
+        # separately routed planner model; never interpret tool calls as work.
+        retry_system = system + "\n\nSTRICT OUTPUT: Return exactly one line beginning TASK: followed by a single concrete task, or exactly DONE. Do not narrate, simulate tools, emit XML, or use tool-call syntax."
+        try:
+            retry_answer = ask(
+                retry_system, prompt, 384, purpose="planner-retry"
+            )
+            return parse_planner_response(retry_answer)
+        except Exception as retry_error:
+            print("PLANNER_RETRY_FAILED: " + safe_planner_preview(retry_error), flush=True)
+            raise RuntimeError(
+                "Planner primary and fallback responses did not satisfy TASK/DONE format."
+            ) from retry_error
 
 
 def is_noop_response(output):

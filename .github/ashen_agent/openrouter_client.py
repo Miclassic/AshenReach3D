@@ -8,11 +8,20 @@ import urllib.request
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "recursive/flint-v1.1:free"
 DEFAULT_FALLBACK_MODEL = "particle-ai/particle-1:free"
+DEFAULT_PLANNER_MODEL = "nvidia/nemotron-3-ultra:free"
+DEFAULT_PLANNER_FALLBACK_MODEL = "openrouter/free"
 
 
-def _model_chain():
-    primary = os.getenv("ASHEN_AGENT_MODEL", DEFAULT_MODEL).strip()
-    fallback = os.getenv("ASHEN_AGENT_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL).strip()
+def _model_chain(purpose="agent"):
+    if purpose == "planner":
+        primary = os.getenv("ASHEN_PLANNER_MODEL", DEFAULT_PLANNER_MODEL).strip()
+        fallback = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", DEFAULT_PLANNER_FALLBACK_MODEL).strip()
+    elif purpose == "planner-retry":
+        primary = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", DEFAULT_PLANNER_FALLBACK_MODEL).strip()
+        fallback = ""
+    else:
+        primary = os.getenv("ASHEN_AGENT_MODEL", DEFAULT_MODEL).strip()
+        fallback = os.getenv("ASHEN_AGENT_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL).strip()
     for model in (primary, fallback):
         if model and model != "openrouter/free" and not model.endswith(":free"):
             raise RuntimeError(
@@ -33,7 +42,7 @@ def chat_completion(messages, max_tokens, temperature, purpose="agent"):
         raise RuntimeError(
             "OPENROUTER_API_KEY is missing. Add it to repository Actions secrets."
         )
-    models = _model_chain()
+    models = _model_chain(purpose)
     for index, model in enumerate(models):
         payload = json.dumps({
             "model": model, "temperature": temperature,
