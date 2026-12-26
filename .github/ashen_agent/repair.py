@@ -7,7 +7,7 @@ from openrouter_client import chat_completion, response_text
 ROOT = pathlib.Path(".")
 MAX_FILES = 8
 MAX_TOTAL = 7500
-MAX_PROMPT_TOKENS = 5600
+MAX_PROMPT_TOKENS = 12000
 MAX_COMPLETION_TOKENS = 1024
 TOKEN_CHARS_PER_TOKEN = 3  # Conservative preflight estimate; no tokenizer dependency.
 ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/test/java/", "app/src/main/cpp/", "app/src/main/shaders/")
@@ -333,7 +333,7 @@ def validate_request_budget(messages, max_completion_tokens=MAX_COMPLETION_TOKEN
             f"safe limit is {MAX_PROMPT_TOKENS}. Reduce task scope; no API request was sent."
         )
     total = prompt_tokens + max_completion_tokens
-    if total > 7000:
+    if total > 16000:
         raise RuntimeError(
             f"OpenRouter request preflight stopped: estimated prompt plus completion budget "
             f"is {total} tokens; safe limit is 7000. No API request was sent."
