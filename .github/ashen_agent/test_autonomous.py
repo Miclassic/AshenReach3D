@@ -6,6 +6,15 @@ import autonomous
 
 
 class PlannerResponseTests(unittest.TestCase):
+    def test_diagnostic_goal_recognizes_russian_diagnostic_request(self):
+        self.assertTrue(autonomous.is_diagnostic_goal("Проведи диагностику ASHEN ENGINE"))
+
+    def test_diagnostic_goal_recognizes_code_audit(self):
+        self.assertTrue(autonomous.is_diagnostic_goal("Audit the code and check the engine"))
+
+    def test_diagnostic_goal_does_not_capture_regular_build_task(self):
+        self.assertFalse(autonomous.is_diagnostic_goal("Add a keyboard model unit test"))
+
     def test_exact_done(self):
         self.assertIsNone(autonomous.parse_planner_response("DONE"))
 
