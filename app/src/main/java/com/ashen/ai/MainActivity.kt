@@ -1136,7 +1136,7 @@ runOnUiThread {
     }
 
     private fun githubGetProgressEvents(runId: Long): List<String> {
-        val connection = (URL("https://raw.githubusercontent.com/Miclassic/AshenReach3D/ashen-progress/.github/ashen_agent/progress.json").openConnection() as HttpURLConnection).apply {
+        val connection = (URL("https://raw.githubusercontent.com/Miclassic/AshenReach3D/ashen-progress/.github/ashen_agent/progress.json?ts=" + System.currentTimeMillis()).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
             readTimeout = 12000
