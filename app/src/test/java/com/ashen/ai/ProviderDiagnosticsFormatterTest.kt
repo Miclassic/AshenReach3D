@@ -12,6 +12,15 @@ class ProviderDiagnosticsFormatterTest {
     }
 
     @Test
+    fun dispatcherPreservesPinnedModelForIndependentReviewButKeepsConfiguredPrimaryModel() {
+        assertTrue(ProviderDiagnosticsFormatter.resolveModel(
+            "independent_review", ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL, "openrouter/free"
+        ) == "google/gemma-4-26b-a4b-it:free")
+        assertTrue(ProviderDiagnosticsFormatter.resolveModel("primary", "", "openrouter/free") == "openrouter/free")
+        assertTrue(ProviderDiagnosticsFormatter.resolveModel("independent_review", null, "openrouter/free") == "openrouter/free")
+    }
+
+    @Test
     fun independentReviewRetryUsesRecordedIncompleteOutcomeNotLocalizedErrorText() {
         assertTrue(ProviderDiagnosticsFormatter.shouldRetryIncompleteReview(listOf(
             ProviderAttemptRecord("OpenRouter", "openrouter/free", "independent_review", "incomplete_completion", 200,
@@ -44,6 +53,16 @@ class ProviderDiagnosticsFormatterTest {
         assertFalse(important.contains("не поддерживаются"))
         assertFalse(watch.contains("не пытайтесь запускать код"))
         assertTrue(ProviderDiagnosticsFormatter.important(emptyList()).contains("не подтверждена"))
+    }
+
+    @Test
+    fun successfulAttemptIncludesObservedCompletionMetadata() {
+        val report = ProviderDiagnosticsFormatter.format(listOf(
+            ProviderAttemptRecord("OpenRouter", "google/gemma-4-26b-a4b-it:free", "independent_review", "success", 200,
+                "finish_reason=stop, content_present=true, valid_json=true")
+        ))
+        assertTrue(report.contains("google/gemma-4-26b-a4b-it:free"))
+        assertTrue(report.contains("finish_reason=stop, content_present=true, valid_json=true"))
     }
 
     @Test
