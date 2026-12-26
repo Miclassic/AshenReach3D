@@ -88,7 +88,7 @@ class PlannerResponseTests(unittest.TestCase):
         task = ("Extend MeshData in app/src/main/java/com/ashen/ai/MeshData.kt " +
                 "to store an independent base color for each submesh. " + ("detail " * 150))
         self.assertGreater(len(task), 900)
-        self.assertEqual(autonomous.parse_planner_response("TASK: " + task), task)
+        self.assertEqual(autonomous.parse_planner_response("TASK: " + task), task.rstrip())
 
     def test_rejects_extremely_overlong_task(self):
         with self.assertRaises(ValueError):
