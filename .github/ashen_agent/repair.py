@@ -28,6 +28,27 @@ def tracked_sources():
     return selected
 
 def context_files(paths, task):
+    # Explicit planner targets are authoritative and are supplied in full.
+    targets = [item.strip() for item in os.getenv("ASHEN_TARGET_FILES", "").split(",") if item.strip()]
+    files, total, index = {}, 0, []
+    for target in targets:
+        if target not in paths:
+            raise RuntimeError("Planner target is not a tracked, eligible source file: " + target)
+        try:
+            lines = pathlib.Path(target).read_text(errors="replace").splitlines()
+        except OSError as exc:
+            raise RuntimeError("Could not read planner target " + target + ": " + str(exc))
+        excerpt = (f"--- COMPLETE NUMBERED TARGET FILE: {target} (1-{len(lines)}) ---\\n" +
+                   "\\n".join(f"{number + 1}: {line}" for number, line in enumerate(lines)))
+        if len(excerpt) > MAX_TOTAL:
+            raise RuntimeError(
+                f"Complete target file {target} is {len(excerpt)} chars, above safe "
+                f"context budget {MAX_TOTAL}; no API request was sent."
+            )
+        files[target] = excerpt
+        total += len(excerpt)
+        index.append({"path": target, "lines": len(lines), "relevance": 1000, "complete": True})
+
     # Rank source files against the actual task; do not globally prefer Kotlin.
     terms = {t for t in re.findall(r"[a-zA-Z_][a-zA-Z0-9_]{2,}", task.lower())
              if t not in {"please", "could", "would", "should", "change", "fix",
@@ -295,7 +316,7 @@ def main():
         [{"path": p, "chars": len(v)} for p, v in files.items()]))
     system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer.
 Return only a valid Git unified diff. Do not return JSON, Markdown fences, prose, or apply_patch wrappers. For every file, emit "diff --git a/PATH b/PATH", then "--- a/PATH" and "+++ b/PATH". EVERY hunk header MUST have numeric ranges in exact Git format, such as "@@ -612,7 +612,9 @@"; a bare "@@" or "@@ ..." is invalid. Calculate old line numbers from the supplied numbered excerpts and calculate old/new line counts exactly from the hunk body. Hunk body lines must begin with one space (context), "+" (addition), or "-" (deletion). Do not escape Kotlin quotes with backslashes unless the source itself contains a backslash. Include enough unchanged context for git apply to locate the change. Never truncate the diff. If insufficient context to produce exact ranges, return an empty response.
-Use only provided source text. For Vulkan lifecycle tasks, the context is a compact lifecycle index: it includes renderer handle declarations and every matching create/destroy/allocate/free/bind call with nearby numbered lines. Inspect all indexed sites together, and state uncertainty if a call site is absent. Other blocks are partial excerpts with original line numbers. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
+Use only provided source text. Use the COMPLETE numbered target file(s) supplied by the planner; calculate hunk line numbers from those files and do not invent context lines. For Vulkan lifecycle tasks, the context is a compact lifecycle index: it includes renderer handle declarations and every matching create/destroy/allocate/free/bind call with nearby numbered lines. Inspect all indexed sites together, and state uncertainty if a call site is absent. Other blocks are partial excerpts with original line numbers. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
 You may edit only app/src/main/java/, app/src/main/cpp/, app/src/main/shaders/, and root app/build.gradle.kts, build.gradle.kts, settings.gradle.kts, gradle.properties. The native C++ engine in this repository is app/src/main/cpp/native_engine.cpp; use only paths actually listed in the supplied source index. Do not assume that external-looking paths such as src/renderer/Material.cpp exist. For C++/Vulkan tasks, prioritize the native .cpp/.h excerpts and preserve Vulkan handle lifetime rules: destroy bound resources before freeing their bound memory.
 Never edit workflows, secrets, signing, permissions, dependencies unless essential and explained. No downloads, obfuscated code, telemetry, credential access, destructive commands, or network exfiltration.
 Do not include secrets. Max 8 changed files. If insufficient context, return an empty patch and explain.
