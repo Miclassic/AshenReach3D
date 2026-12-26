@@ -1,4 +1,4 @@
-name: ASHEN Autonomous Development (Free)
+name: ASHEN Autonomous Development (Groq + OpenRouter)
 
 on:
   workflow_dispatch:
@@ -84,7 +84,7 @@ jobs:
           ref: ${{ steps.params.outputs.target_branch }}
           fetch-depth: 0
 
-      - name: Load versioned OpenRouter agent implementation
+      - name: Load versioned dual-provider agent implementation
         run: |
           git fetch --no-tags origin main
           git show FETCH_HEAD:.github/ashen_agent/autonomous.py > "$RUNNER_TEMP/ashen-autonomous.py"
@@ -172,7 +172,7 @@ jobs:
           cat > "$RUNNER_TEMP/ashen-pr-body.md" <<'EOF'
           ## Autonomous development result
 
-          The free-tier coordinator selected tasks, applied source changes, ran Android unit tests and APK builds, and requested an independent review. Only accepted commits are included.
+          The deterministic coordinator selected one task without an LLM planner call. The developer and independent reviewer used separate provider preferences (Groq/OpenRouter), followed by Android unit tests and APK build. Only accepted commits are included.
 
           This is a draft PR. No automatic merge or release was performed.
           EOF
