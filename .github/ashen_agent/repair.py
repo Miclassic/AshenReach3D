@@ -30,7 +30,93 @@ def tracked_sources():
             selected.append(p)
     return selected
 
+def resolve_requested_targets(paths, task):
+    """Resolve source paths explicitly named by the planner; never add unrelated files."""
+    mentioned = re.findall(
+        r"[A-Za-z0-9_./-]+\\.(?:cpp|h|hpp|kt|vert|frag)", task
+    )
+    resolved = []
+    for raw in mentioned:
+        candidate = raw.strip(".,;:()[]{}")
+        if candidate in paths:
+            match = candidate
+        else:
+            basename = pathlib.PurePosixPath(candidate).name.lower()
+            matches = [p for p in paths
+                       if pathlib.PurePosixPath(p).name.lower() == basename]
+            match = matches[0] if len(matches) == 1 else None
+        if match and match not in resolved:
+            resolved.append(match)
+    return resolved
+
+
+def focused_symbol_excerpt(path, lines, task):
+    """Return imports/type declarations plus one requested Kotlin/Java function."""
+    symbols = re.findall(
+        r"(?i)(?:function|method|fun)\\s+([A-Za-z_][A-Za-z0-9_]*)", task
+    )
+    if not symbols:
+        symbols = re.findall(r"\\b([A-Za-z_][A-Za-z0-9_]*)\\s*\\(", task)
+    symbol = next((name for name in symbols
+                   if any(re.search(r"\\bfun\\s+" + re.escape(name) + r"\\s*\\(", line)
+                          for line in lines)), None)
+    selected = set()
+    for i, line in enumerate(lines):
+        if (line.startswith("package ") or line.startswith("import ")
+                or re.match(r"\\s*(?:(?:data|sealed)\\s+)?(?:class|object|interface|enum\\s+class)\\s+", line)):
+            selected.add(i)
+    if symbol:
+        start = next(i for i, line in enumerate(lines)
+                     if re.search(r"\\bfun\\s+" + re.escape(symbol) + r"\\s*\\(", line))
+        brace_count = 0
+        opened = False
+        end = min(len(lines) - 1, start + 120)
+        for i in range(start, min(len(lines), start + 121)):
+            # Function bodies in the targeted source are ordinary Kotlin blocks.
+            brace_count += lines[i].count("{") - lines[i].count("}")
+            opened = opened or "{" in lines[i]
+            if opened and brace_count <= 0:
+                end = i
+                break
+        selected.update(range(max(0, start - 3), min(len(lines), end + 4)))
+    else:
+        terms = {t.lower() for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", task)}
+        hits = [i for i, line in enumerate(lines)
+                if any(term in line.lower() for term in terms)]
+        if not hits:
+            raise RuntimeError(
+                f"No focused function or task-specific source lines found in {path}; "
+                "no API request was sent."
+            )
+        for hit in hits[:2]:
+            selected.update(range(max(0, hit - 10), min(len(lines), hit + 21)))
+    return "\\n".join(f"{i+1}: {lines[i]}" for i in sorted(selected))
+
+
 def context_files(paths, task):
+    # A planner task that names a concrete source file is authoritative.
+    # Keep the implementer prompt to that file and the requested function only.
+    explicit_targets = resolve_requested_targets(paths, task)
+    if explicit_targets:
+        files, index, total = {}, [], 0
+        for path in explicit_targets[:2]:
+            try:
+                lines = pathlib.Path(path).read_text(errors="replace").splitlines()
+            except OSError:
+                continue
+            excerpt = focused_symbol_excerpt(path, lines, task)
+            if total + len(excerpt) > MAX_TOTAL:
+                raise RuntimeError(
+                    f"Focused context for {path} exceeds the safe {MAX_TOTAL}-character "
+                    "budget; no API request was sent."
+                )
+            files[path] = excerpt
+            total += len(excerpt)
+            index.append({"path": path, "lines": len(lines), "relevance": 100})
+        if not files:
+            raise RuntimeError("Explicitly requested source file could not be read.")
+        return files, index
+
     # Rank source files against the actual task; do not globally prefer Kotlin.
     terms = {t for t in re.findall(r"[a-zA-Z_][a-zA-Z0-9_]{2,}", task.lower())
              if t not in {"please", "could", "would", "should", "change", "fix",
