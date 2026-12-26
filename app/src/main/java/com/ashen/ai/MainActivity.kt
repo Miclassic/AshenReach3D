@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     }
     private var eventTone: android.media.ToneGenerator? = null
     private val providerRemainingTokens = mutableMapOf<String, Long>()
+    private val providerRemainingObservedAt = mutableMapOf<String, Long>()
     private val providerCooldownUntil = mutableMapOf<String, Long>()
 
     // Keep a short, text-only dialogue so Ashi can understand follow-up answers.
@@ -845,10 +846,12 @@ class MainActivity : Activity() {
                     val now = System.currentTimeMillis()
                     val eligible = providers.filter { provider ->
                         val cooldown = providerCooldownUntil[provider.first] ?: 0L
-                        val remaining = providerRemainingTokens[provider.first]
+                        val observedAt = providerRemainingObservedAt[provider.first] ?: 0L
+                        val remaining = if (now - observedAt <= 60000L) providerRemainingTokens[provider.first] else null
                         cooldown <= now && (remaining == null || remaining >= requestedTokens)
                     }.sortedWith(compareByDescending<Triple<String, String, String>> {
-                        providerRemainingTokens[it.first] ?: -1L
+                        val observedAt = providerRemainingObservedAt[it.first] ?: 0L
+                        if (now - observedAt <= 60000L) providerRemainingTokens[it.first] ?: -1L else -1L
                     })
                     val failures = mutableListOf<String>()
                     if (eligible.isEmpty()) {
@@ -881,6 +884,7 @@ class MainActivity : Activity() {
                                 ?: requestConnection.getHeaderField("X-RateLimit-Remaining-Tokens")
                             if (remainingHeader != null) remainingHeader.toLongOrNull()?.let {
                                 providerRemainingTokens[providerName] = it.coerceAtLeast(0L)
+                                providerRemainingObservedAt[providerName] = System.currentTimeMillis()
                             }
                             val responseStream = if (responseCode in 200..299) requestConnection.inputStream else requestConnection.errorStream
                             val responseBody = responseStream?.bufferedReader()?.use { it.readText() } ?: ""
