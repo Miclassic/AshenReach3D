@@ -7,10 +7,6 @@ void main() {
     vec3 shadedColor = vertexColor;
     if (uvData.z > 1.5) {
         shadedColor *= texture(materialTexture, uvData.xy).rgb;
-    } else if (uvData.z > 0.5) {
-        vec2 cell = floor(uvData.xy * 8.0);
-        float checker = mod(cell.x + cell.y, 2.0);
-        shadedColor *= mix(0.42, 1.0, checker);
     }
     outColor = vec4(shadedColor, 1.0);
 }

@@ -107,3 +107,34 @@ ASHI должна показать ход работы и дать пользо�
 - Облачная отправка — только в явно выбранном режиме; показывать, какие данные отправляются.
 - Не выполнять embedded scripts или произвольный код из модели.
 - Проверять mesh/texture payloads и лимиты памяти.
+
+
+## Later extension: multi-photo room and location reconstruction
+
+The first production vertical slice remains a single-object Door Builder. After that foundation is reliable, extend the pipeline to reconstruct a complete user-provided location (for example, an apartment) from one or multiple photographs.
+
+### Environment understanding
+- Accept a set of photographs captured from different positions; preserve originals and associate each image with its camera/view metadata when available.
+- Guide capture for coverage: overlapping views, room corners, wall-to-floor and wall-to-ceiling boundaries, doors/windows, and important objects from more than one angle.
+- Detect room structure: floor plane, ceiling, walls, corners, openings, doors and windows.
+- Recognize and semantically label visible objects (furniture, appliances, lights, decor, etc.); create separate identities for objects that should remain independently selectable/editable.
+- Estimate object dimensions, position, orientation, support/contact, relative distances and occlusion. Fuse observations across views to avoid creating duplicate objects and to keep a coherent spatial layout.
+- Reconstruct the room and its contents as real editable meshes/entities in the ASHEN scene, using ASHEN materials and rendering. Do not fake the result with a collection of flat photo planes.
+- Use known dimensions and device depth/AR information if available to establish scale; otherwise label scale and dimensions as estimates.
+
+### Accuracy, review and privacy
+- Preserve a link from each reconstructed entity to the source views that support it.
+- Record confidence and uncertainty for object identity, dimensions, placement and unseen surfaces. A single view cannot reveal hidden geometry; even multiple photographs may leave occluded regions unknown.
+- Provide a review stage where the user can correct classification, geometry, scale and transforms before the environment is committed to the project.
+- Cloud processing must be explicit and transparent; show which photos will be sent and do not upload them without the user's clear choice.
+
+### Acceptance criteria
+1. A multi-photo set covering a room produces one coherent room-scale scene, not disconnected per-image reconstructions.
+2. Walls, floor, ceiling, openings and major visible objects are identified and represented separately.
+3. Object identities, relative arrangement and orientations are preserved as closely as the photo coverage allows; duplicates and major spatial contradictions are detected.
+4. Reconstructed objects are actual editable geometry/entities with selectable transforms, not billboards.
+5. Estimated dimensions and uncertain/hidden surfaces are explicitly marked; additional views can be requested when needed.
+6. The user can correct the scene, save it, close the app and reopen it without losing geometry or source references.
+7. Test results are compared with measured reference rooms and report spatial/layout error instead of claiming perfect accuracy.
+
+This environment-scale feature is a later milestone after the single-object pipeline, scene mesh/material support and reliable image ingestion. It is not implemented by the current app yet.

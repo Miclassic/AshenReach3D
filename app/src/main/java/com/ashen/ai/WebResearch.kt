@@ -1,6 +1,8 @@
 package com.ashen.ai
 
 import android.text.Html
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -27,6 +29,67 @@ object WebResearch {
             "найти информацию", "сведения о"
         )
         return intents.any { text.contains(it) }
+    }
+
+
+    /** Extract a small, bounded set of explicit HTTPS image URLs from the user prompt. */
+    fun extractImageUrls(prompt: String, limit: Int = 4): List<String> =
+        Regex("""https://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+            .findAll(prompt)
+            .map { it.value.trimEnd(')', ']', '}', ',', '.', ';', '!', '?') }
+            .filter { isPublicHttps(it) }
+            .distinct()
+            .take(limit.coerceIn(1, 4))
+            .toList()
+
+    /**
+     * Download a user-supplied image separately from HTML research. Redirects are
+     * disabled, only public HTTPS hosts and raster image MIME types are accepted,
+     * and both compressed bytes and decoded dimensions are bounded.
+     */
+    fun downloadImage(address: String): Bitmap? {
+        if (!isPublicHttps(address)) return null
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 9000
+            readTimeout = 15000
+            instanceFollowRedirects = false
+            setRequestProperty("User-Agent", "AshenReach3D/1.0 (image reference)")
+            setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
+        }
+        return try {
+            if (connection.responseCode !in 200..299) return null
+            val type = connection.contentType.orEmpty().substringBefore(';').trim().lowercase()
+            if (type !in setOf("image/jpeg", "image/png", "image/webp")) return null
+            val maxBytes = 8L * 1024L * 1024L
+            if (connection.contentLengthLong > maxBytes) return null
+            val bytes = connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > maxBytes) return null
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth !in 1..8192 || bounds.outHeight !in 1..8192) return null
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            })
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
     }
 
     fun search(query: String, limit: Int = 5): List<Result> {

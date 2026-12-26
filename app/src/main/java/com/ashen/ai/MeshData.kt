@@ -57,7 +57,28 @@ data class MeshData(
         if (positions.isEmpty() || positions.size % 3 != 0) add("Positions must contain xyz triples")
         if (positions.any { !it.isFinite() }) add("Positions contain a non-finite value")
         if (this@MeshData.indices.isEmpty() || this@MeshData.indices.size % 3 != 0) add("Indices must contain complete triangles")
-        if (this@MeshData.indices.any { it < 0 || it >= vertexCount }) add("An index is outside the vertex range")
+        val indicesValid = this@MeshData.indices.all { it >= 0 && it < vertexCount }
+        if (!indicesValid) add("An index is outside the vertex range")
+        if (indicesValid && positions.size % 3 == 0 && this@MeshData.indices.size % 3 == 0) {
+            this@MeshData.indices.chunked(3).forEachIndexed { triangleIndex, triangle ->
+                val ia = triangle[0] * 3
+                val ib = triangle[1] * 3
+                val ic = triangle[2] * 3
+                val duplicateVertex = triangle[0] == triangle[1] || triangle[1] == triangle[2] || triangle[2] == triangle[0]
+                val abx = positions[ib] - positions[ia]
+                val aby = positions[ib + 1] - positions[ia + 1]
+                val abz = positions[ib + 2] - positions[ia + 2]
+                val acx = positions[ic] - positions[ia]
+                val acy = positions[ic + 1] - positions[ia + 1]
+                val acz = positions[ic + 2] - positions[ia + 2]
+                val nx = aby * acz - abz * acy
+                val ny = abz * acx - abx * acz
+                val nz = abx * acy - aby * acx
+                if (duplicateVertex || nx * nx + ny * ny + nz * nz <= 1e-16f) {
+                    add("Triangle $triangleIndex is degenerate (duplicate or zero-area vertices)")
+                }
+            }
+        }
         if (normals.isNotEmpty() && normals.size != positions.size) add("Normals must be empty or contain one xyz normal per vertex")
         if (normals.any { !it.isFinite() }) add("Normals contain a non-finite value")
         if (normals.size == positions.size && normals.chunked(3).any { n -> n[0] * n[0] + n[1] * n[1] + n[2] * n[2] <= 1e-12f }) add("Normals must not contain a zero-length vector")

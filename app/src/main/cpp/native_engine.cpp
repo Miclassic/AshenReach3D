@@ -148,7 +148,18 @@ struct ObjectTransform {
 };
 struct MeshCorner { std::array<float, 3> position{}; std::array<float, 3> normal{}; std::array<float, 2> uv{}; };
 using MeshTriangle = std::array<MeshCorner, 3>;
-struct SceneObject { int id; ObjectTransform transform; int meshType=0; std::vector<MeshTriangle> customMesh; bool customHasUvs=false; int textureWidth=0; int textureHeight=0; std::shared_ptr<const std::vector<uint8_t>> textureRgba; };
+struct SceneObject {
+    int id;
+    ObjectTransform transform;
+    int meshType=0;
+    std::vector<MeshTriangle> customMesh;
+    bool customHasUvs=false;
+    int textureWidth=0;
+    int textureHeight=0;
+    std::shared_ptr<const std::vector<uint8_t>> textureRgba;
+    std::array<float,3> emissionColor{0.0f,0.0f,0.0f};
+    float emissionStrength=0.0f;
+};
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
     {1, {0.0f,-0.58f,0.0f,0.0f,0.0f,0.0f,20.0f}, 3},
@@ -159,6 +170,38 @@ std::vector<SceneObject> g_sceneObjects = {
 };
 int g_selectedObjectId = 102;
 int g_contactObjectId = -1;
+// One local lamp light for the room demo. Access is protected by g_sceneMutex.
+bool g_pointLightEnabled = false;
+float g_pointLightX=0.0f,g_pointLightY=0.0f,g_pointLightZ=0.0f;
+std::array<float,3> g_pointLightColor{1.0f,0.78f,0.48f};
+float g_pointLightIntensity=0.0f;
+
+struct CachedObjectTransform {
+    float cx, sx, cy, sy, cz, sz, scale;
+    float x, y, z;
+};
+CachedObjectTransform cacheObjectTransform(const ObjectTransform& t) {
+    return {std::cos(t.rotationX), std::sin(t.rotationX),
+            std::cos(t.rotationY), std::sin(t.rotationY),
+            std::cos(t.rotationZ), std::sin(t.rotationZ),
+            t.scale, t.x, t.y, t.z};
+}
+void transformObjectPointCached(const float point[3], const CachedObjectTransform& t,
+                                float& x, float& y, float& z) {
+    const float px=point[0]*t.scale, py=point[1]*t.scale, pz=point[2]*t.scale;
+    const float y1=py*t.cx-pz*t.sx, z1=py*t.sx+pz*t.cx;
+    const float x2=px*t.cy+z1*t.sy, z2=-px*t.sy+z1*t.cy;
+    x=x2*t.cz-y1*t.sz+t.x; y=x2*t.sz+y1*t.cz+t.y; z=z2+t.z;
+}
+void transformObjectDirectionCached(const float direction[3], const CachedObjectTransform& t,
+                                    float& x, float& y, float& z) {
+    const float y1=direction[1]*t.cx-direction[2]*t.sx;
+    const float z1=direction[1]*t.sx+direction[2]*t.cx;
+    const float x2=direction[0]*t.cy+z1*t.sy, z2=-direction[0]*t.sy+z1*t.cy;
+    x=x2*t.cz-y1*t.sz; y=x2*t.sz+y1*t.cz; z=z2;
+    const float length=std::sqrt(x*x+y*y+z*z);
+    if(length>1e-8f){x/=length;y/=length;z/=length;}
+}
 
 void transformObjectDirection(const float direction[3], const ObjectTransform& transform,
                               float& x, float& y, float& z) {
@@ -218,56 +261,80 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
 }
 std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* drawBatches = nullptr) {
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
-    const float contactColors[6][3]={{0.22f,0.95f,0.34f},{0.08f,0.42f,0.15f},{0.16f,0.78f,0.27f},{0.06f,0.34f,0.12f},{0.19f,0.88f,0.31f},{0.05f,0.27f,0.10f}};
-    struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;};
+    struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;std::array<float,3> normal{0.0f,1.0f,0.0f};float localLamp=0.0f;};
     float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
     {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
-    std::vector<SceneObject> objects;int selectedId,contactId;
-    {std::lock_guard<std::mutex> lock(g_sceneMutex);objects=g_sceneObjects;selectedId=g_selectedObjectId;contactId=g_contactObjectId;}
+    // Keep scene objects in place while building this frame. Copying SceneObject here
+    // deep-copied every custom triangle mesh on every frame, causing avoidable CPU spikes.
+    std::lock_guard<std::mutex> sceneLock(g_sceneMutex);
+    const auto& objects = g_sceneObjects;
+    const int selectedId = g_selectedObjectId;
+    const int contactId = g_contactObjectId;
     std::vector<Vertex> out;out.reserve(objects.size()*144);
+    static const std::array<std::vector<MeshTriangle>,4> primitiveMeshes = [] {
+        std::array<std::vector<MeshTriangle>,4> meshes;
+        for (int type=0; type<4; ++type) meshes[static_cast<size_t>(type)] = buildPrimitiveMesh(type);
+        return meshes;
+    }();
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     constexpr float nearPlane=0.12f,farPlane=500.0f;
     auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool greater){
         std::vector<CameraVertex> result;if(input.empty())return result;
         CameraVertex previous=input.back();bool prev=greater?previous.depth>=plane:previous.depth<=plane;
         for(const auto& current:input){bool inside=greater?current.depth>=plane:current.depth<=plane;
-            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane,{previous.uv[0]+(current.uv[0]-previous.uv[0])*t,previous.uv[1]+(current.uv[1]-previous.uv[1])*t},previous.hasUv+(current.hasUv-previous.hasUv)*t});}}
+            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane,{previous.uv[0]+(current.uv[0]-previous.uv[0])*t,previous.uv[1]+(current.uv[1]-previous.uv[1])*t},previous.hasUv+(current.hasUv-previous.hasUv)*t,{previous.normal[0]+(current.normal[0]-previous.normal[0])*t,previous.normal[1]+(current.normal[1]-previous.normal[1])*t,previous.normal[2]+(current.normal[2]-previous.normal[2])*t},previous.localLamp+(current.localLamp-previous.localLamp)*t});}}
             if(inside)result.push_back(current);previous=current;prev=inside;
         }return result;
     };
     for(const auto& object:objects){
         const uint32_t objectFirstVertex = static_cast<uint32_t>(out.size());
-        const auto primitiveMesh = object.customMesh.empty() ? buildPrimitiveMesh(object.meshType) : std::vector<MeshTriangle>{};
-        const auto& mesh = object.customMesh.empty() ? primitiveMesh : object.customMesh;
+        const auto& mesh = object.customMesh.empty()
+            ? primitiveMeshes[static_cast<size_t>(std::clamp(object.meshType, 0, 3))]
+            : object.customMesh;
+        const CachedObjectTransform objectTransform = cacheObjectTransform(object.transform);
         for(size_t ti=0;ti<mesh.size();++ti){
             std::vector<CameraVertex> polygon;polygon.reserve(5);
-            float normalX=0.0f,normalY=0.0f,normalZ=0.0f;
             for(const auto& vertex:mesh[ti]){
-                float x,y,z;transformObjectPoint(vertex.position.data(),object.transform,x,y,z);x-=cameraX;y-=cameraY;z-=cameraZ;
+                float x,y,z;transformObjectPointCached(vertex.position.data(),objectTransform,x,y,z);
+                const float worldX=x,worldY=y,worldZ=z;
+                x-=cameraX;y-=cameraY;z-=cameraZ;
                 const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
                 const bool hasTexture = object.textureWidth > 0 && object.textureHeight > 0 &&
                     object.textureRgba && object.textureRgba->size() ==
                         static_cast<size_t>(object.textureWidth) * static_cast<size_t>(object.textureHeight) * 4u &&
                     object.customHasUvs;
-                polygon.push_back({rx,ry,4.2f/zoom-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f)});
-                float nx,ny,nz;transformObjectDirection(vertex.normal.data(),object.transform,nx,ny,nz);
+                float nx,ny,nz;transformObjectDirectionCached(vertex.normal.data(),objectTransform,nx,ny,nz);
                 const float cnx=nx*cy-nz*sy,cnz=nx*sy+nz*cy,cny=ny*cp-cnz*sp,cnz2=ny*sp+cnz*cp;
-                normalX+=cnx;normalY+=cny;normalZ+=cnz2;
+                float lampContribution=0.0f;
+                if(g_pointLightEnabled && g_pointLightIntensity>0.0f) {
+                    const float lx=g_pointLightX-worldX,ly=g_pointLightY-worldY,lz=g_pointLightZ-worldZ;
+                    const float distance=std::sqrt(lx*lx+ly*ly+lz*lz);
+                    if(distance>1e-4f && distance<4.5f) {
+                        const float lambert=std::max(0.0f,(nx*lx+ny*ly+nz*lz)/distance);
+                        const float attenuation=1.0f-distance/4.5f;
+                        lampContribution=g_pointLightIntensity*lambert*attenuation*attenuation;
+                    }
+                }
+                polygon.push_back({rx,ry,4.2f/zoom-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution});
             }
-            const float normalLength=std::sqrt(normalX*normalX+normalY*normalY+normalZ*normalZ);
-            if(normalLength>1e-8f){normalX/=normalLength;normalY/=normalLength;normalZ/=normalLength;}
-            const float diffuse=std::max(0.0f,normalX*0.35f+normalY*0.82f+normalZ*0.45f);
-            const float customLighting=0.22f+0.78f*diffuse;
             polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
-            const int face=static_cast<int>(ti%6);const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
+            const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
             const float groundColor[3]={0.20f,0.48f,0.25f};
             const float sunColor[3]={1.0f,0.78f,0.20f};
+            const float customColor[3]={0.78f,0.78f,0.78f};
+            const float contactColor[3]={0.16f,0.78f,0.27f};
             for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
-                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=point.y*1.55f/point.depth;
+                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=-point.y*1.55f/point.depth;
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
+                    const float diffuse=std::max(0.0f,point.normal[0]*0.35f+point.normal[1]*0.82f+point.normal[2]*0.45f);
+                    const float customLighting=0.32f+0.68f*diffuse;
+                    const float localLamp=point.localLamp;
                     for(int ch=0;ch<3;++ch){
-                        float base=contact?contactColors[face][ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:faceColors[face][ch]));
-                        v.color[ch]=base*(contact?1.0f:boost)*(object.customMesh.empty()?1.0f:customLighting);
+                        const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
+                        const float selectionBoost=contact?1.0f:boost;
+                        const float diffuseWithLamp=customLighting+localLamp*g_pointLightColor[static_cast<size_t>(ch)];
+                        v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:diffuseWithLamp)
+                            + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
                     }
                     out.push_back(v);
                 }
@@ -764,25 +831,41 @@ bool createGpuTexture(Renderer& r, int objectId, int width, int height,
 }
 
 bool syncGpuTextures(Renderer& r) {
-    std::vector<SceneObject> objects;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    // Snapshot only texture metadata and shared pixel ownership. Copying SceneObject here
+    // also deep-copies every custom mesh, even though texture sync never reads that geometry.
+    struct TextureSnapshot {
+        int id;
+        int width;
+        int height;
+        bool hasUvs;
+        std::shared_ptr<const std::vector<uint8_t>> pixels;
+    };
+    std::vector<TextureSnapshot> textures;
+    {
+        std::lock_guard<std::mutex> lock(g_sceneMutex);
+        textures.reserve(g_sceneObjects.size());
+        for (const auto& object : g_sceneObjects) {
+            textures.push_back({object.id, object.textureWidth, object.textureHeight,
+                                object.customHasUvs, object.textureRgba});
+        }
+    }
     std::unordered_map<int,bool> live;
-    for(const auto& object:objects) {
-        const bool valid=object.customHasUvs && object.textureWidth>0 && object.textureHeight>0 &&
-            object.textureWidth<=128 && object.textureHeight<=128 && object.textureRgba &&
-            object.textureRgba->size()==static_cast<size_t>(object.textureWidth)*static_cast<size_t>(object.textureHeight)*4u;
+    for(const auto& texture:textures) {
+        const bool valid=texture.hasUvs && texture.width>0 && texture.height>0 &&
+            texture.width<=128 && texture.height<=128 && texture.pixels &&
+            texture.pixels->size()==static_cast<size_t>(texture.width)*static_cast<size_t>(texture.height)*4u;
         if(!valid) continue;
-        live[object.id]=true;
-        const auto* source=object.textureRgba.get();
-        const auto found=r.textures.find(object.id);
+        live[texture.id]=true;
+        const auto* source=texture.pixels.get();
+        const auto found=r.textures.find(texture.id);
         if(found!=r.textures.end() && found->second.source==source &&
-           found->second.width==object.textureWidth && found->second.height==object.textureHeight) continue;
+           found->second.width==texture.width && found->second.height==texture.height) continue;
         if(!ok(vkDeviceWaitIdle(r.device))) return false;
         if(found!=r.textures.end()) { destroyGpuTexture(r,found->second);r.textures.erase(found); }
         GpuTexture uploaded{};
-        if(!createGpuTexture(r,object.id,object.textureWidth,object.textureHeight,
-                             object.textureRgba->data(),source,uploaded)) return false;
-        r.textures.emplace(object.id,std::move(uploaded));
+        if(!createGpuTexture(r,texture.id,texture.width,texture.height,
+                             texture.pixels->data(),source,uploaded)) return false;
+        r.textures.emplace(texture.id,std::move(uploaded));
     }
     for(auto it=r.textures.begin();it!=r.textures.end();) {
         if(live.find(it->first)==live.end()) {
@@ -827,6 +910,26 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
     VkResult waitResult = vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL);
     if (!ok(waitResult)) { setStatus("ОШИБКА кадра: vkWaitForFences " + std::to_string(waitResult)); return JNI_FALSE; }
+    float viewportAspect;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    std::vector<DrawBatch> drawBatches;
+    const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
+    if (updatedVertices.size() > 256u * 2048u) {
+        setStatus("ОШИБКА кадра: превышена ёмкость vertex buffer до acquire");
+        return JNI_FALSE;
+    }
+    void* mappedVertices = nullptr;
+    if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0,
+                        sizeof(Vertex) * updatedVertices.size(), 0, &mappedVertices))) {
+        setStatus("ОШИБКА кадра: vkMapMemory vertex buffer");
+        return JNI_FALSE;
+    }
+    std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
+    vkUnmapMemory(renderer.device, renderer.vertexMemory);
+    if (!syncGpuTextures(renderer)) {
+        setStatus("ОШИБКА: не удалось синхронизировать GPU-текстуры");
+        return JNI_FALSE;
+    }
     uint32_t index = 0;
     VkResult acquire = vkAcquireNextImageKHR(renderer.device, renderer.swapchain, 100000000ULL, renderer.acquired, VK_NULL_HANDLE, &index);
     if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -835,26 +938,13 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) { setStatus("ОШИБКА кадра: vkAcquireNextImageKHR " + std::to_string(acquire)); return JNI_FALSE; }
     VkResult resetFenceResult = vkResetFences(renderer.device, 1, &renderer.fence);
     if (!ok(resetFenceResult)) { setStatus("ОШИБКА кадра: vkResetFences " + std::to_string(resetFenceResult)); return JNI_FALSE; }
-    if (!syncGpuTextures(renderer)) {
-        setStatus("ОШИБКА: не удалось синхронизировать GPU-текстуры");
-        return JNI_FALSE;
-    }
     VkCommandBuffer cmd = renderer.commands[index];
     VkResult resetCommandResult = vkResetCommandBuffer(cmd, 0);
     if (!ok(resetCommandResult)) { setStatus("ОШИБКА кадра: vkResetCommandBuffer " + std::to_string(resetCommandResult)); return JNI_FALSE; }
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
     if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
-    // High-contrast diagnostic clear, independent of the triangle shaders.
-    float viewportAspect;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
-    std::vector<DrawBatch> drawBatches;
-    const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
-    void* mappedVertices = nullptr;
-    if (updatedVertices.size() > 256u * 2048u) return JNI_FALSE;
-    if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0, sizeof(Vertex)*updatedVertices.size(), 0, &mappedVertices))) return JNI_FALSE;
-    std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
-    vkUnmapMemory(renderer.device, renderer.vertexMemory);
+    // Vertex data and texture uploads are prepared before acquiring a swapchain image.
     VkClearValue clears[2]{}; clears[0].color = {{0.42f, 0.68f, 0.88f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -920,7 +1010,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
     const float viewOriginZ=4.2f/zoom;
     float viewportAspect;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
-    const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=ndcY/1.55f,viewDirZ=-1.0f;
+    const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=-ndcY/1.55f,viewDirZ=-1.0f;
     auto inverseCamera=[&](float vx,float vy,float vz,float& wx,float& wy,float& wz) {
         const float rz=-vy*sp+vz*cp;
         wx=vx*cy+rz*sy; wy=vy*cp+vz*sp; wz=-vx*sy+rz*cy;
@@ -1083,6 +1173,38 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject
     if (found == g_sceneObjects.end()) return JNI_FALSE;
     found->textureWidth = width; found->textureHeight = height; found->textureRgba = std::make_shared<const std::vector<uint8_t>>(std::move(pixels));
     return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, jint objectId,
+        jfloat red, jfloat green, jfloat blue, jfloat intensity) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found == g_sceneObjects.end()) return;
+    found->emissionColor = {
+        std::clamp(static_cast<float>(red), 0.0f, 1.0f),
+        std::clamp(static_cast<float>(green), 0.0f, 1.0f),
+        std::clamp(static_cast<float>(blue), 0.0f, 1.0f)
+    };
+    found->emissionStrength = std::clamp(static_cast<float>(intensity), 0.0f, 4.0f);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
+        jfloat x, jfloat y, jfloat z, jfloat red, jfloat green, jfloat blue,
+        jfloat intensity, jboolean enabled) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    g_pointLightX = std::clamp(static_cast<float>(x), -5.0f, 5.0f);
+    g_pointLightY = std::clamp(static_cast<float>(y), -5.0f, 5.0f);
+    g_pointLightZ = std::clamp(static_cast<float>(z), -5.0f, 5.0f);
+    g_pointLightColor = {
+        std::clamp(static_cast<float>(red), 0.0f, 1.0f),
+        std::clamp(static_cast<float>(green), 0.0f, 1.0f),
+        std::clamp(static_cast<float>(blue), 0.0f, 1.0f)
+    };
+    g_pointLightIntensity = std::clamp(static_cast<float>(intensity), 0.0f, 4.0f);
+    g_pointLightEnabled = enabled == JNI_TRUE && g_pointLightIntensity > 0.0f;
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -24,6 +24,21 @@ object ProceduralMeshFactory {
                 action.optDouble("bevel", if (type == "box") 0.0 else 0.08).toFloat(),
                 action.optInt("segments", 3)
             )
+            "ellipsoid" -> ellipsoid(
+                name,
+                action.optDouble("radius_x", action.optDouble("width", 1.0) / 2.0).toFloat(),
+                action.optDouble("radius_y", action.optDouble("height", 1.0) / 2.0).toFloat(),
+                action.optDouble("radius_z", action.optDouble("depth", 1.0) / 2.0).toFloat(),
+                action.optInt("segments", 32),
+                action.optInt("rings", 16)
+            )
+            "torus" -> torus(
+                name,
+                action.optDouble("major_radius", 0.5).toFloat(),
+                action.optDouble("minor_radius", 0.12).toFloat(),
+                action.optInt("segments", 32),
+                action.optInt("tube_segments", 12)
+            )
             "lathe" -> {
                 val profile = action.optJSONArray("profile") ?: error("lathe requires profile [[radius,y], ...]")
                 val points = (0 until profile.length()).map { i ->
@@ -32,6 +47,16 @@ object ProceduralMeshFactory {
                     p.getDouble(0).toFloat() to p.getDouble(1).toFloat()
                 }
                 lathe(name, points, action.optInt("segments", 32))
+            }
+            "smooth_sweep" -> {
+                val path = action.optJSONArray("path") ?: error("smooth_sweep requires path [[x,y,z], ...]")
+                val points = (0 until path.length()).map { i ->
+                    val p = path.optJSONArray(i) ?: error("Invalid smooth sweep path point")
+                    require(p.length() >= 3)
+                    Vec3(p.getDouble(0).toFloat(), p.getDouble(1).toFloat(), p.getDouble(2).toFloat())
+                }
+                smoothSweep(name, points, action.optDouble("radius", 0.08).toFloat(),
+                    action.optInt("segments", 10), action.optInt("curve_segments", 6))
             }
             "sweep" -> {
                 val path = action.optJSONArray("path") ?: error("sweep requires path [[x,y,z], ...]")
@@ -111,11 +136,80 @@ object ProceduralMeshFactory {
             for (y in 0 until n) for (x in 0 until n) {
                 val a=base+y*(n+1)+x; val c=a+n+1
                 // Face basis is selected so this winding follows the face normal.
-                indices.addAll(listOf(a,c,a+1,a+1,c,c+1))
+                indices.addAll(listOf(a,a+1,c,a+1,c+1,c))
             }
         }
         val mesh=MeshData(name=name,positions=positions,indices=indices,uvs=uvs)
         return withComputedNormals(mesh, smooth = b>1e-6f)
+    }
+
+    /** Smooth closed ellipsoid surface with explicit pole fans and a continuous UV layout. */
+    fun ellipsoid(name: String, radiusX: Float, radiusY: Float, radiusZ: Float, segments: Int, rings: Int): MeshData {
+        require(listOf(radiusX, radiusY, radiusZ).all { it.isFinite() && it > 1e-4f })
+        val sides = segments.coerceIn(8, 96)
+        val vertical = rings.coerceIn(4, 48)
+        val positions = mutableListOf<Float>()
+        val uvs = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        // Single vertices at the poles prevent zero-area triangles.
+        positions.addAll(listOf(0f, radiusY, 0f)); uvs.add(0.5f); uvs.add(0f)
+        for (ring in 1 until vertical) {
+            val latitude = PI.toFloat() * 0.5f - PI.toFloat() * ring / vertical
+            val y = radiusY * sin(latitude)
+            val radial = cos(latitude)
+            for (side in 0..sides) {
+                val longitude = 2f * PI.toFloat() * side / sides
+                positions.addAll(listOf(radiusX * radial * cos(longitude), y, radiusZ * radial * sin(longitude)))
+                uvs.add(side.toFloat() / sides); uvs.add(ring.toFloat() / vertical)
+            }
+        }
+        val bottomIndex = positions.size / 3
+        positions.addAll(listOf(0f, -radiusY, 0f)); uvs.add(0.5f); uvs.add(1f)
+        val firstRing = 1
+        for (side in 0 until sides) {
+            val a = firstRing + side
+            indices.addAll(listOf(0, a + 1, a))
+        }
+        for (ring in 0 until vertical - 2) {
+            val rowA = firstRing + ring * (sides + 1)
+            val rowB = rowA + sides + 1
+            for (side in 0 until sides) {
+                val a = rowA + side; val b = rowB + side
+                indices.addAll(listOf(a, a + 1, b, a + 1, b + 1, b))
+            }
+        }
+        val lastRing = firstRing + (vertical - 2) * (sides + 1)
+        for (side in 0 until sides) {
+            val a = lastRing + side
+            indices.addAll(listOf(bottomIndex, a, a + 1))
+        }
+        return withComputedNormals(MeshData(name = name, positions = positions, indices = indices, uvs = uvs), true)
+    }
+
+    /** Closed torus surface; useful for rings, rounded trim and tubular furniture details. */
+    fun torus(name: String, majorRadius: Float, minorRadius: Float, segments: Int, tubeSegments: Int): MeshData {
+        require(majorRadius.isFinite() && minorRadius.isFinite() && majorRadius > minorRadius && minorRadius > 1e-4f)
+        val around = segments.coerceIn(8, 96)
+        val tube = tubeSegments.coerceIn(6, 48)
+        val positions = mutableListOf<Float>()
+        val uvs = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        for (i in 0..around) {
+            val u = 2f * PI.toFloat() * i / around
+            for (j in 0..tube) {
+                val v = 2f * PI.toFloat() * j / tube
+                val radial = majorRadius + minorRadius * cos(v)
+                positions.addAll(listOf(radial * cos(u), minorRadius * sin(v), radial * sin(u)))
+                uvs.add(i.toFloat() / around); uvs.add(j.toFloat() / tube)
+            }
+        }
+        for (i in 0 until around) for (j in 0 until tube) {
+            val a = i * (tube + 1) + j
+            val b = a + tube + 1
+            // Winding is outward from the torus surface.
+            indices.addAll(listOf(a, a + 1, b, a + 1, b + 1, b))
+        }
+        return withComputedNormals(MeshData(name = name, positions = positions, indices = indices, uvs = uvs), true)
     }
 
     /** Revolves a radius/height profile around Y; suitable for turned legs, knobs and feet. */
@@ -162,6 +256,34 @@ object ProceduralMeshFactory {
             indices.addAll(listOf(a,a+1,b,a+1,b+1,b))
         }
         return withComputedNormals(MeshData(name=name,positions=positions,indices=indices,uvs=uvs),true)
+    }
+
+    /** Catmull-Rom-smoothed tube sweep for continuous curved rails and arm supports. */
+    fun smoothSweep(name: String, path: List<Vec3>, radius: Float, segments: Int, curveSegments: Int): MeshData {
+        require(path.size >= 2 && path.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+        require(path.zipWithNext().all { (a, b) -> (b - a).length() > 1e-5f }) {
+            "Smooth sweep control points must not be duplicated"
+        }
+        val steps = curveSegments.coerceIn(2, 16)
+        val sampled = mutableListOf<Vec3>()
+        for (i in 0 until path.lastIndex) {
+            val p0 = path[(i - 1).coerceAtLeast(0)]
+            val p1 = path[i]
+            val p2 = path[i + 1]
+            val p3 = path[(i + 2).coerceAtMost(path.lastIndex)]
+            for (step in 0 until steps) {
+                val t = step.toFloat() / steps
+                val t2 = t * t
+                val t3 = t2 * t
+                val point = (p1 * 2f +
+                    (p2 - p0) * t +
+                    (p0 * 2f - p1 * 5f + p2 * 4f - p3) * t2 +
+                    (p0 * -1f + p1 * 3f - p2 * 3f + p3) * t3) * 0.5f
+                sampled.add(point)
+            }
+        }
+        sampled.add(path.last())
+        return sweep(name, sampled, radius, segments)
     }
 
     /** Extrudes a convex 2D polygon symmetrically along Z. */
@@ -270,7 +392,33 @@ object MeshQualityAnalyzer {
         val min=listOf(0,1,2).map{axis->p.minOf{it[axis]}}
         val max=listOf(0,1,2).map{axis->p.maxOf{it[axis]}}
         val edges=HashMap<Long,Int>();var degenerate=0;var area=0f
-        fun edge(a:Int,b:Int){val lo=minOf(a,b);val hi=maxOf(a,b);val k=(lo.toLong() shl 32) or hi.toLong();edges[k]=(edges[k]?:0)+1}
+        // UV seams and hard-normal boundaries intentionally duplicate vertices at the
+        // same position. Topological edge counting must weld those positions virtually,
+        // without changing the render mesh or its UV/normal splits.
+        val extent = sqrt(
+            (max[0]-min[0])*(max[0]-min[0]) +
+            (max[1]-min[1])*(max[1]-min[1]) +
+            (max[2]-min[2])*(max[2]-min[2])
+        )
+        val weldEpsilon = maxOf(1e-6f, extent * 1e-6f)
+        data class PositionKey(val x:Long,val y:Long,val z:Long)
+        val weldedVertexIds = HashMap<PositionKey,Int>()
+        val canonical = IntArray(p.size)
+        for(index in p.indices){
+            val v=p[index]
+            val key=PositionKey(
+                kotlin.math.round(v[0]/weldEpsilon).toLong(),
+                kotlin.math.round(v[1]/weldEpsilon).toLong(),
+                kotlin.math.round(v[2]/weldEpsilon).toLong()
+            )
+            canonical[index]=weldedVertexIds.getOrPut(key){weldedVertexIds.size}
+        }
+        fun edge(a:Int,b:Int){
+            val ca=canonical[a];val cb=canonical[b]
+            val lo=minOf(ca,cb);val hi=maxOf(ca,cb)
+            val k=(lo.toLong() shl 32) or (hi.toLong() and 0xffffffffL)
+            edges[k]=(edges[k]?:0)+1
+        }
         for(i in mesh.indices.indices step 3){
             val a=mesh.indices[i];val b=mesh.indices[i+1];val c=mesh.indices[i+2]
             val ab=Vec(p[b])-Vec(p[a]);val ac=Vec(p[c])-Vec(p[a])

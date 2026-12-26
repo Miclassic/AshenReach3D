@@ -94,3 +94,21 @@
 The Studio scene executor now exposes `procedural_mesh` for rounded/bevelled boxes, profile-based lathes, polyline sweeps and convex-profile extrusion. It can optionally split each triangle once, computes normals/UVs, validates limits, and reports topology diagnostics through `MeshQualityAnalyzer`. The resulting indexed mesh is created as a normal scene object and uses the same save/undo/JNI/Vulkan upload path as custom meshes.
 
 Remaining work is intentionally explicit: general edge bevel, Loop/Catmull-Clark smoothing, arbitrary polygon extrusion, editable topology operators, sculpting, seam-aware UV unwrap/packing, PBR shader/material binding, component hierarchy integration, and Asha's inspect-repair loop. The current procedural layer must not be described as completion of those capabilities.
+
+
+## User-requested long-term milestone — full location / apartment reconstruction
+
+After the initial single-object Image-to-3D vertical slice, add a room-scale multi-view reconstruction track:
+- Accept one or multiple user-supplied photographs of a real location, with explicit user control over upload and cloud processing.
+- Build a capture/coverage workflow that encourages overlapping views from multiple positions and records camera metadata when available.
+- Detect room boundaries and architectural structure (floor, ceiling, walls, doors, windows and openings).
+- Recognize and semantically classify furniture, appliances, decor and other objects; preserve separate object identities and editable parts.
+- Estimate room scale, object dimensions, transforms, orientation, spatial relationships, occlusion and floor/wall contact. Use a known measurement or device depth/AR input when available to improve scale.
+- Fuse all views into one coherent spatial reconstruction; create real editable meshes/entities, not photo billboards, and reproduce the photographed layout as closely as the input evidence permits.
+- Retain photo-to-object provenance, confidence/uncertainty, estimated dimensions and hidden-surface assumptions; allow manual correction before committing the reconstructed space to the project.
+
+**Acceptance gate:** a repeatable test set of multi-view rooms with annotated object identities and approximate layout; compare room structure, object placement and dimensions against ground truth; report errors and confidence; confirm the result remains editable and reopens correctly on Android. Never promise exact hidden geometry or survey-grade dimensions from insufficient photos. This is a later environment-scale milestone, not part of the first Door Builder slice.
+
+## User-requested graphics direction — Dishonored / Dishonored 2
+
+Treat the art direction of Dishonored 1 and Dishonored 2 as the user's primary visual north star. Develop an original ASHEN look aiming for painterly stylized realism, expressive silhouettes and proportions, carefully art-directed architecture/props, rich controlled palettes, hand-crafted surface treatment, dramatic lighting and shadows, atmospheric depth and cinematic framing. Do not copy proprietary game assets, textures, characters, levels or source code; build original content and rendering technology that captures the qualities of the reference. Validate the look through a dedicated art-direction scene and compare screenshots on target Android devices while tracking GPU time, memory, thermals and frame pacing. This is a target, not a currently implemented renderer feature.
