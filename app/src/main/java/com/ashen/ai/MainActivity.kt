@@ -463,6 +463,11 @@ class MainActivity : Activity() {
         return result
     }
 
+    private fun cleanAssistantField(value: String): String {
+        val cleaned = value.trim()
+        return if (cleaned.isEmpty() || cleaned == "[]" || cleaned == "{}" || cleaned.equals("null", ignoreCase = true)) "" else cleaned
+    }
+
     private fun styledAshenText(source: String): CharSequence {
         val text = android.text.SpannableStringBuilder(source)
         val patterns = listOf(
@@ -927,14 +932,44 @@ class MainActivity : Activity() {
                     if (isViewportReview && code == 413) throw Exception("VISUAL_REVIEW_LIMIT")
                     throw Exception("OpenRouter HTTP $code: ${raw.take(350)}")
                 }
-                val responseText = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+                val responseRoot = try { JSONObject(raw) } catch (e: Exception) {
+                    throw Exception("OpenRouter вернул некорректный JSON (HTTP $code): ${raw.take(300)}", e)
+                }
+                val providerError = responseRoot.optJSONObject("error")
+                if (providerError != null) {
+                    val providerMessage = providerError.optString("message", "неизвестная ошибка провайдера")
+                    val providerCode = providerError.opt("code")?.toString()?.takeIf { it != "null" }
+                    throw Exception("OpenRouter: $providerMessage" + (providerCode?.let { " (код $it)" } ?: ""))
+                }
+                val choices = responseRoot.optJSONArray("choices")
+                    ?: throw Exception("OpenRouter не вернул choices. Ответ: ${raw.take(300)}")
+                val firstChoice = choices.optJSONObject(0)
+                    ?: throw Exception("OpenRouter вернул пустой или некорректный choices[0]. Ответ: ${raw.take(300)}")
+                val message = firstChoice.optJSONObject("message")
+                    ?: throw Exception("OpenRouter вернул пустое message (finish_reason=${firstChoice.optString("finish_reason", "не указан")}). Попробуй повторить запрос.")
+                val contentValue = message.opt("content")
+                val responseText = when (contentValue) {
+                    is String -> contentValue
+                    is JSONArray -> (0 until contentValue.length()).mapNotNull { i ->
+                        contentValue.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() }
+                    }.joinToString("\\n")
+                    else -> ""
+                }.trim()
+                if (responseText.isBlank()) {
+                    val finishReason = firstChoice.optString("finish_reason", "не указан")
+                    throw Exception("OpenRouter вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
+                }
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
-                val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
+                val parsed = try {
+                    JSONObject(jsonText.substringBeforeLast("}") + "}")
+                } catch (e: Exception) {
+                    throw Exception("Модель вернула ответ, который не удалось разобрать как JSON: ${responseText.take(300)}", e)
+                }
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
-                var reply = parsed.optString("reply", "Готово.")
-                val details = parsed.optString("details", "")
-                val important = parsed.optString("important", "")
-                val watch = parsed.optString("watch", "")
+                var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
+                val details = cleanAssistantField(parsed.optString("details", ""))
+                val important = cleanAssistantField(parsed.optString("important", ""))
+                val watch = cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
