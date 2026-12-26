@@ -39,6 +39,45 @@ class MainActivity : Activity() {
         val legacy = prefs.getString("api_key", "").orEmpty().trim()
         return if (legacy.startsWith("sk-or-")) legacy else ""
     }
+
+    private fun parseRetryAfterMillis(value: String?): Long? {
+        if (value.isNullOrBlank()) return null
+        value.trim().toLongOrNull()?.let { return it.coerceIn(1L, 3600L) * 1000L }
+        return try {
+            val parser = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).apply {
+                isLenient = false
+                timeZone = java.util.TimeZone.getTimeZone("GMT")
+            }
+            val target = parser.parse(value.trim())?.time ?: return null
+            (target - System.currentTimeMillis()).coerceIn(1000L, 3600000L)
+        } catch (_: Exception) { null }
+    }
+
+    private fun extractFirstJsonObject(text: String): String? {
+        val start = text.indexOf('{')
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (index in start until text.length) {
+            val ch = text[index]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (ch == '\\\\') escaped = true
+                else if (ch == '"') inString = false
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return text.substring(start, index + 1)
+                }
+            }
+        }
+        return null
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private val requestInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private lateinit var log: LinearLayout
@@ -1019,7 +1058,7 @@ class MainActivity : Activity() {
         if (visualAnalysis) beginScan()
         worker.execute {
             try {
-                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null): Triple<Int, String, String> {
+                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null, allowTransientRetry: Boolean = true): Triple<Int, String, String> {
                     val serializedMessages = requestBody.optJSONArray("messages")?.toString().orEmpty()
                     val imageRequest = serializedMessages.contains("\"image_url\"")
                     // Base64 image bytes are not text tokens. Estimate their vision budget
@@ -1065,6 +1104,10 @@ class MainActivity : Activity() {
                                 val tokenBudget = providerBody.optInt("max_tokens", 0)
                                 providerBody.remove("max_tokens")
                                 if (tokenBudget > 0) providerBody.put("max_completion_tokens", tokenBudget)
+                            } else if (providerBody.has("response_format")) {
+                                val routing = providerBody.optJSONObject("provider") ?: JSONObject()
+                                routing.put("require_parameters", true)
+                                providerBody.put("provider", routing)
                             }
                             requestConnection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                                 requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
@@ -1096,16 +1139,16 @@ class MainActivity : Activity() {
                                 val contentText = when (content) {
                                     is String -> content
                                     is JSONArray -> (0 until content.length()).mapNotNull { index ->
-                                        content.optJSONObject(index)?.optString("text")?.takeIf { it.isNotBlank() }
+                                        val part = content.optJSONObject(index) ?: return@mapNotNull null
+                                        if (part.optString("type") !in setOf("text", "output_text")) return@mapNotNull null
+                                        part.optString("text").takeIf { it.isNotBlank() }
                                     }.joinToString("\n")
                                     else -> ""
                                 }.trim()
                                 val contentIsPresent = contentText.isNotBlank()
                                 val finishReason = choice?.optString("finish_reason").orEmpty()
-                                val jsonContent = contentText.substringAfter("{", "").let {
-                                    if (it.isNotEmpty()) "{$it" else contentText
-                                }.substringBeforeLast("}") + "}"
-                                val contentIsValidJson = try { JSONObject(jsonContent); true } catch (_: Exception) { false }
+                                val jsonContent = extractFirstJsonObject(contentText).orEmpty()
+                                val contentIsValidJson = try { jsonContent.isNotBlank() && JSONObject(jsonContent).length() >= 0 } catch (_: Exception) { false }
                                 if (completion == null || choice == null || !contentIsPresent ||
                                     !contentIsValidJson || finishReason == "length") {
                                     failures.add("$providerName returned unusable completion (finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson)")
@@ -1114,16 +1157,23 @@ class MainActivity : Activity() {
                                 runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "$providerName вернул корректный ответ · HTTP $responseCode") }
                                 return Triple(responseCode, responseBody, providerName)
                             }
-                            val retryAfter = requestConnection.getHeaderField("Retry-After")?.toLongOrNull()
+                            val retryAfter = parseRetryAfterMillis(requestConnection.getHeaderField("Retry-After"))
                             if (responseCode == 429) {
-                                providerCooldownUntil[providerName] = System.currentTimeMillis() + ((retryAfter ?: 30L).coerceIn(1L, 3600L) * 1000L)
+                                providerCooldownUntil[providerName] = System.currentTimeMillis() + (retryAfter ?: 30000L)
                             } else if (responseCode in listOf(502, 503, 504)) {
                                 providerCooldownUntil[providerName] = System.currentTimeMillis() + 2000L
+                            } else if (responseCode in listOf(401, 403, 404)) {
+                                providerCooldownUntil[providerName] = System.currentTimeMillis() + 600000L
                             }
                             val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
                             failures.add("$providerName HTTP $responseCode: ${responseBody.take(220)}")
                             runOnUiThread {
-                                appendLiveActivityLog("ПРОВАЙДЕР", "$providerName · HTTP $responseCode · ${responseBody.take(150)}", true)
+                                val hint = when (responseCode) {
+                                    401, 403 -> "Проверь API-ключ и права доступа."
+                                    404 -> "Проверь идентификатор модели: $modelId."
+                                    else -> responseBody.take(150)
+                                }
+                                appendLiveActivityLog("ПРОВАЙДЕР", "$providerName · HTTP $responseCode · $hint", true)
                             }
                             if (responseCode == 413 && allowReducedPayloadRetry) {
                                 return Triple(responseCode, responseBody, providerName)
@@ -1137,6 +1187,12 @@ class MainActivity : Activity() {
                         } finally {
                             requestConnection?.disconnect()
                         }
+                    }
+                    if (eligible.size == 1 && allowTransientRetry &&
+                        failures.any { it.contains("HTTP 502") || it.contains("HTTP 503") || it.contains("HTTP 504") }) {
+                        runOnUiThread { appendLiveActivityLog("ПОВТОР", "Единственный провайдер вернул временную ошибку. Повторяю один раз после паузы.", true) }
+                        Thread.sleep(2200L)
+                        return executeProviderRequest(requestBody, allowReducedPayloadRetry, excludedProvider, false)
                     }
                     throw Exception("Не удалось получить ответ ни от одного настроенного провайдера. " + failures.joinToString(" | "))
                 }
