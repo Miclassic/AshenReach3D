@@ -826,7 +826,7 @@ class MainActivity : Activity() {
                 val details = parsed.optString("details", "")
                 val important = parsed.optString("important", "")
                 val watch = parsed.optString("watch", "")
-                val historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
+                var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
                 if (imageForRequest == null) {
@@ -902,6 +902,7 @@ runOnUiThread {
                     (reply.contains("?") || Regex("(?iu)(хотите|какой цвет|какого цвета)").containsMatchIn(reply))) {
                     reply = if (forcedRoomAction) "Собираю комнату сразу с цветом лампы из твоего запроса."
                         else "Меняю только лампу; цвет беру из запроса или текущей сцены."
+                    historyReply = buildString { append(reply); if (details.isNotBlank()) append("\\n").append(details) }
                 }
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
