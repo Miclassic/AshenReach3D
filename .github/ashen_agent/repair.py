@@ -6,7 +6,7 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 12000
+MAX_TOTAL = 7500
 MAX_PROMPT_TOKENS = 5600
 MAX_COMPLETION_TOKENS = 1024
 TOKEN_CHARS_PER_TOKEN = 3  # Conservative preflight estimate; no tokenizer dependency.
@@ -161,11 +161,28 @@ def context_files(paths, task):
                           "repair", "improve", "make", "with", "from", "that",
                           "this", "into", "when", "then", "file", "code"}}
     cpp_task = bool(re.search(r"\b(c\+\+|cpp|native|vulkan|renderer|memory|pointer|resource|allocation|leak|destructor)\b", task, re.I))
+    component_color_task = bool(re.search(
+        r"\b(component|submesh|material|colou?r|tint|покомпонент|компонент|материал|цвет)\b",
+        task, re.I
+    ))
     anchors = {
         "scene_actions", "ashen_scene_actions", "applyagentactions",
         "findagenttarget", "add_object", "transform_object",
         "select_object", "rename_object", "delete_object", "set_camera"
     }
+    domain_anchors = ({
+        "scenecomponent", "meshsubmesh", "pbrmaterial", "trianglematerialslots",
+        "basecolor", "uploadmesh", "nativesetobjectmesh", "drawbatch",
+        "custommesh", "modernchair", "applyproceduralmaterial"
+    } if component_color_task else set())
+    component_color_file_hints = {
+        "meshdata.kt": 180,
+        "enginestudioactivity.kt": 150,
+        "nativeenginebridge.kt": 90,
+        "native_engine.cpp": 85,
+        "proceduralfurniture.kt": 65,
+    } if component_color_task else {}
+    all_anchors = anchors | domain_anchors
     ranked = []
     for p in paths:
         try:
@@ -176,16 +193,23 @@ def context_files(paths, task):
         searchable = lowpath + "\n" + "\n".join(lines).lower()
         score = sum(18 for term in terms if term in lowpath)
         score += min(36, sum(2 for term in terms if term in searchable))
-        score += sum(8 for anchor in anchors if anchor in lowpath)
+        score += sum(8 for anchor in all_anchors if anchor in lowpath)
+        score += component_color_file_hints.get(pathlib.PurePosixPath(p).name.lower(), 0)
         if p.endswith((".cpp", ".h")):
             score += 14 if cpp_task else 1
         elif p.endswith(".kt"):
             score += 1 if cpp_task else 3
-        # Strongly prefer files containing exact command-handler anchors.
-        if any(anchor in searchable for anchor in anchors):
+        # Production implementation files must precede tests even when the
+        # request itself mentions tests or diagnostics-related vocabulary.
+        if p.startswith("app/src/test/"):
+            score -= 120
+        elif p.startswith("app/src/main/"):
+            score += 30
+        # Strongly prefer files containing exact command-handler/domain anchors.
+        if any(anchor in searchable for anchor in all_anchors):
             score += 12
         ranked.append((score, p, lines))
-    ranked.sort(key=lambda item: (-item[0], item[1]))
+    ranked.sort(key=lambda item: (item[1].startswith("app/src/test/"), -item[0], item[1]))
     files, total, index = {}, 0, []
     if cpp_task:
         # Native lifetime audits need all Vulkan create/destroy/allocate/free/bind
@@ -251,7 +275,7 @@ def context_files(paths, task):
             continue
         # Exact handler anchors first; generic task words are only a fallback.
         hits = [i for i, line in enumerate(lines)
-                if any(anchor in line.lower() for anchor in anchors)]
+                if any(anchor in line.lower() for anchor in all_anchors)]
         if not hits:
             hits = [i for i, line in enumerate(lines)
                     if any(term in line.lower() for term in terms

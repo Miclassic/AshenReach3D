@@ -98,6 +98,48 @@ object ReferenceResearch {
         self.assertIn("app/src/test/java/", repair.ALLOWED_PREFIXES)
         self.assertTrue(any(test_path.startswith(prefix) for prefix in repair.ALLOWED_PREFIXES))
 
+    def test_context_budget_is_bounded_for_prompt_preflight(self):
+        self.assertEqual(repair.MAX_TOTAL, 7500)
+        self.assertLess(repair.MAX_TOTAL, 12000)
+
+    def test_component_color_context_prefers_real_engine_sources_over_tests(self):
+        from unittest.mock import patch
+
+        mesh = "app/src/main/java/com/ashen/ai/MeshData.kt"
+        activity = "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt"
+        test = "app/src/test/java/com/ashen/ai/SceneContextDiagnosticsTest.kt"
+        sources = {
+            mesh: """package com.ashen.ai
+data class MeshSubmesh(val materialSlot: Int)
+data class PbrMaterial(val baseColorR: Float)
+data class SceneComponent(val meshId: String?)
+fun validateComponentMaterials() = triangleMaterialSlots
+""",
+            activity: """package com.ashen.ai
+private fun uploadMesh(obj: StudioObject) = NativeEngineBridge.nativeSetObjectMesh()
+private fun applyProceduralMaterial(obj: StudioObject, material: PbrMaterial) {}
+private fun createStandardChair() = modernChair()
+""",
+            test: """package com.ashen.ai
+class SceneContextDiagnosticsTest {
+    fun testSceneContextDiagnostics() { /* scene context diagnostics */ }
+}
+"""
+        }
+        task = ("Implement per-component color and independent material assignment "
+                "for the scene model; add regression tests.")
+        with patch.object(repair.pathlib.Path, "read_text", autospec=True,
+                          side_effect=lambda self, **kwargs: sources[str(self)]):
+            files, index = repair.context_files([test, activity, mesh], task)
+        self.assertIn(mesh, files)
+        self.assertIn(activity, files)
+        self.assertLess(list(files).index(mesh), list(files).index(test)
+                        if test in files else len(files))
+        self.assertLess(list(files).index(activity), list(files).index(test)
+                        if test in files else len(files))
+        self.assertTrue(any("MeshData.kt" in item["path"] for item in index))
+        self.assertTrue(any("EngineStudioActivity.kt" in item["path"] for item in index))
+
     def test_completion_budget_is_bounded(self):
         self.assertEqual(repair.MAX_COMPLETION_TOKENS, 1024)
         self.assertEqual(repair.MAX_PROMPT_TOKENS + repair.MAX_COMPLETION_TOKENS, 6624)
