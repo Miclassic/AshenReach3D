@@ -14,8 +14,7 @@ object ProceduralRoomDemo {
         val z: Float,
         val mesh: MeshData,
         val material: String,
-        val emissive: Boolean = false,
-        val rotationX: Float = 0f
+        val emissive: Boolean = false
     )
 
     fun roomScene(shadeColor: String = "green"): List<Part> = buildList {
@@ -55,7 +54,7 @@ object ProceduralRoomDemo {
 
         // Mechanical typewriter: low cast-metal body, visible sloped keyboard deck, key rows and carriage.
         add(box("Печатная машинка · корпус", -0.25f, 0.345f, -0.38f, 0.90f, 0.22f, 0.62f, "metal"))
-        add(box("Печатная машинка · наклонная панель клавиатуры", -0.25f, 0.475f, -0.27f, 0.80f, 0.055f, 0.38f, "metal", rotationX = 0.18f))
+        add(box("Печатная машинка · наклонная панель клавиатуры", -0.25f, 0.475f, -0.27f, 0.80f, 0.055f, 0.38f, "metal"))
         add(box("Печатная машинка · задняя крышка", -0.25f, 0.505f, -0.58f, 0.82f, 0.075f, 0.16f, "metal"))
         add(box("Печатная машинка · направляющая каретки", -0.25f, 0.585f, -0.65f, 1.02f, 0.045f, 0.10f, "brass"))
         add(box("Печатная машинка · каретка", -0.25f, 0.625f, -0.65f, 0.92f, 0.075f, 0.10f, "metal"))
@@ -122,7 +121,7 @@ object ProceduralRoomDemo {
     private fun box(
         name: String, x: Float, y: Float, z: Float,
         width: Float, height: Float, depth: Float,
-        material: String, emissive: Boolean = false, rotationX: Float = 0f
+        material: String, emissive: Boolean = false
     ): Part {
         val hx = width * 0.5f; val hy = height * 0.5f; val hz = depth * 0.5f
         val faces = listOf(
@@ -156,7 +155,7 @@ object ProceduralRoomDemo {
             normals = normals,
             uvs = uvs
         )
-        return Part(name, x, y, z, mesh, material, emissive, rotationX)
+        return Part(name, x, y, z, mesh, material, emissive)
     }
 
     private data class Face(
