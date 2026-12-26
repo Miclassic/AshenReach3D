@@ -703,14 +703,8 @@ class MainActivity : Activity() {
         if (prompt.isEmpty()) return
         val imageForRequest = visualCapture
 
-        // Route explicit engineering diagnostics to GitHub Actions locally.
-        // Do not let the chat model turn an execution request into a text-only "Done".
-        val hasEngineeringTarget = Regex("""(?iu)\b(?:ashen|engine|код|репозитор\w*|исходник\w*|проект\w*)\b""").containsMatchIn(prompt)
-        val asksForDiagnostic = Regex("""(?iu)\b(?:проведи|запусти|начни|выполни|сделай|выполнить|запустить)\b""").containsMatchIn(prompt) &&
-            Regex("""(?iu)\b(?:полную\s+)?(?:автономную\s+)?(?:диагностик\w*|провер\w*|аудит\w*)\b""").containsMatchIn(prompt)
-        val asksForAutonomousWork = Regex("""(?iu)\b(?:запусти|начни|оставь|поручи|продолжай|выполняй)\b""").containsMatchIn(prompt) &&
-            Regex("""(?iu)\b(?:автономн\w*|самостоятельн\w*|работать\s+несколько\s+часов)\b""").containsMatchIn(prompt)
-        if (imageForRequest == null && (asksForDiagnostic && hasEngineeringTarget || asksForAutonomousWork)) {
+        // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
+        if (imageForRequest == null && AutonomousIntentRouter.shouldDispatch(prompt)) {
             input.setText("")
             addMessage("Ты", prompt)
             status.text = "Передаю задачу автономному агенту…"
