@@ -52,10 +52,10 @@ jobs:
       - name: Load versioned OpenRouter repair agent
         run: |
           git fetch --no-tags origin main
-          for file in repair.py openrouter_client.py test_repair_budget.py test_openrouter_client.py; do
+          for file in autonomous.py repair.py openrouter_client.py test_autonomous.py test_repair_budget.py test_openrouter_client.py; do
             git show "FETCH_HEAD:.github/ashen_agent/$file" > ".github/ashen_agent/$file"
           done
-          python3 -m py_compile .github/ashen_agent/repair.py .github/ashen_agent/openrouter_client.py
+          python3 -m py_compile .github/ashen_agent/autonomous.py .github/ashen_agent/repair.py .github/ashen_agent/openrouter_client.py
           python3 -m unittest discover -s .github/ashen_agent -p 'test_*.py'
       - name: Run bounded autonomous repair loop
         env:
