@@ -1595,7 +1595,7 @@ runOnUiThread {
         val groqKey = EditText(this).apply { hint = "Groq API Key (gsk_...)"; inputType = 129; setText(prefs.getString("groq_api_key", prefs.getString("api_key", ""))) }
         val openRouterKey = EditText(this).apply { hint = "OpenRouter API Key (sk-or-...)"; inputType = 129; setText(prefs.getString("openrouter_api_key", "")) }
         val modelInfo = TextView(this).apply {
-            text = "Основной провайдер: Groq (текст — GPT-OSS 120B, изображения — Qwen 3.8 27B). Резервный: OpenRouter Free Router. При ошибке одного провайдера Ashen попробует другой."
+            text = "Groq: GPT-OSS 120B для текста и Qwen 3.8 27B для изображений. OpenRouter: Free Router. Выбор учитывает известный остаток токенов и временную недоступность; при превышении размера запрос не дублируется без изменений."
             textSize = 13f
             setTextColor(0xffbdbdbd.toInt())
             setPadding(0, dp(6), 0, dp(10))
@@ -1605,7 +1605,7 @@ runOnUiThread {
             inputType = 129
             setText(prefs.getString("github_token", ""))
         }
-        box.addView(TextView(this).apply { text = "Ключи Groq и OpenRouter хранятся в зашифрованном хранилище Android. Достаточно одного ключа; при наличии обоих включается автоматическое переключение. GitHub-токен хранится отдельно и зашифрованно. Не отправляй ключи в чат." })
+        box.addView(TextView(this).apply { text = "Ключи Groq и OpenRouter хранятся в зашифрованном хранилище Android. Достаточно одного ключа; при наличии обоих диспетчер учитывает доступный остаток токенов и временные ограничения каждого провайдера. GitHub-токен хранится отдельно и зашифрованно. Не отправляй ключи в чат." })
         val eventSounds = CheckBox(this).apply {
             text = "Звуковые события (старт, этапы, ошибки, завершение)"
             isChecked = prefs.getBoolean("event_sounds", true)
