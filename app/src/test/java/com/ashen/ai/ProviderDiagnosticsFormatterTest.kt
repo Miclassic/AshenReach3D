@@ -6,6 +6,12 @@ import org.junit.Test
 
 class ProviderDiagnosticsFormatterTest {
     @Test
+    fun independentReviewUsesPinnedJsonCapableInstructModel() {
+        assertTrue(ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL == "google/gemma-4-26b-a4b-it:free")
+        assertFalse(ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL == "openrouter/free")
+    }
+
+    @Test
     fun independentReviewRetryUsesRecordedIncompleteOutcomeNotLocalizedErrorText() {
         assertTrue(ProviderDiagnosticsFormatter.shouldRetryIncompleteReview(listOf(
             ProviderAttemptRecord("OpenRouter", "openrouter/free", "independent_review", "incomplete_completion", 200,
