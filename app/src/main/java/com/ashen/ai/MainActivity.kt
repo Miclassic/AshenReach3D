@@ -1235,7 +1235,9 @@ runOnUiThread {
                         val job = jobs.optJSONObject(i) ?: continue
                         val jobStatus = job.optString("status")
                         if (jobStatus != "completed") allJobsComplete = false
-                        if (job.optString("conclusion") == "failure") failedJob = job.optString("name")
+                        if (jobStatus == "completed" && job.optString("conclusion") != "success") {
+                            failedJob = job.optString("name") + " (" + job.optString("conclusion", "unknown") + ")"
+                        }
                         val steps = job.optJSONArray("steps") ?: JSONArray()
                         for (j in 0 until steps.length()) {
                             val step = steps.optJSONObject(j) ?: continue
