@@ -86,7 +86,7 @@ class DualProviderTests(unittest.TestCase):
 
     def test_single_provider_retries_once_after_transient_5xx(self):
         with patch.dict(os.environ, {"GROQ_API_KEY": "", "OPENROUTER_API_KEY": "or-key",
-                                     "ASHEN_DEVELOPER_PROVIDER_ORDER": "openrouter"}), \\
+                                     "ASHEN_DEVELOPER_PROVIDER_ORDER": "openrouter"}), \
              patch.object(client.urllib.request, "urlopen",
                           side_effect=[http_error(503), response("recovered")]) as call:
             result = client.chat_completion([], 64, 0.1, "developer")
