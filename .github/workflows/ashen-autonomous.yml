@@ -1,0 +1,114 @@
+name: ASHEN Autonomous Development (Free)
+
+on:
+  workflow_dispatch:
+    inputs:
+      goal:
+        description: "Long-term engineering goal for Ashi"
+        required: true
+        default: "Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements to reliability, correctness, scene editing and rendering. Implement them one at a time, test each change and stop when no safe task remains."
+        type: string
+      max_tasks:
+        description: "Maximum independently reviewed tasks in this run"
+        required: true
+        default: "2"
+        type: choice
+        options: ["1", "2", "3", "4"]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+concurrency:
+  group: ashen-autonomous-free
+  cancel-in-progress: false
+
+jobs:
+  autonomous:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout the active ASHEN development branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ashen/deterministic-chair-builder
+          fetch-depth: 0
+
+      - name: Validate agent scripts
+        run: python3 -m py_compile .github/ashen_agent/autonomous.py .github/ashen_agent/repair.py
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      - name: Restore signing key for APK validation
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ASHEN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ASHEN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ASHEN_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ASHEN_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing ASHEN_KEYSTORE_BASE64" && exit 1)
+          test -n "$KEYSTORE_PASSWORD" || (echo "Missing ASHEN_KEYSTORE_PASSWORD" && exit 1)
+          test -n "$KEY_ALIAS" || (echo "Missing ASHEN_KEY_ALIAS" && exit 1)
+          test -n "$KEY_PASSWORD" || (echo "Missing ASHEN_KEY_PASSWORD" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ashen-release.jks"
+          echo "ASHEN_KEYSTORE_PATH=$RUNNER_TEMP/ashen-release.jks" >> "$GITHUB_ENV"
+          echo "ASHEN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ASHEN_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ASHEN_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Run autonomous plan, implementation, tests and independent review
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ASHEN_GOAL: ${{ inputs.goal }}
+          ASHEN_MAX_TASKS: ${{ inputs.max_tasks }}
+        run: |
+          test -n "$GROQ_API_KEY" || (echo "Missing GROQ_API_KEY. No paid fallback is configured." && exit 1)
+          python3 .github/ashen_agent/autonomous.py
+
+      - name: Publish accepted changes as a draft pull request
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE_BRANCH="ashen/deterministic-chair-builder"
+          git fetch origin "$BASE_BRANCH"
+          COUNT="$(git rev-list --count "origin/$BASE_BRANCH"..HEAD)"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "No independently approved changes were produced."
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BRANCH="ashen/autonomous-${GITHUB_RUN_ID}"
+          git checkout -b "$BRANCH"
+          git push origin "$BRANCH"
+          gh pr create --draft \
+            --base "$BASE_BRANCH" \
+            --head "$BRANCH" \
+            --title "ASHEN autonomous improvements ${GITHUB_RUN_NUMBER}" \
+            --body "## Autonomous development result
+
+          Goal: ${{ inputs.goal }}
+
+          The free-tier coordinator selected tasks, applied source changes, ran Android unit tests and APK builds, and requested an independent review. Only accepted commits are included.
+
+          This is a draft PR. No automatic merge or release was performed. Review the diff and CI before merging."
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the verified debug APK
+        if: success() && hashFiles('app/build/outputs/apk/debug/app-debug.apk') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ASHEN-autonomous-debug-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
