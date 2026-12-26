@@ -210,6 +210,64 @@ def context_files(paths, task):
             score += 12
         ranked.append((score, p, lines))
     ranked.sort(key=lambda item: (item[1].startswith("app/src/test/"), -item[0], item[1]))
+
+    # Component coloring spans the scene data contract and Studio's mesh upload/
+    # serialization paths. Ranking alone can omit these large but authoritative
+    # files, so require both production sources before asking the model to patch.
+    if component_color_task:
+        required = {
+            "meshdata.kt": (
+                r"^\\s*(?:data\\s+)?class\\s+(?:MeshData|MeshSubmesh|PbrMaterial|SceneComponent|SceneGraph)\\b|"
+                r"triangleMaterialSlots|fun\\s+(?:toJson|fromJson)\\b"
+            ),
+            "enginestudioactivity.kt": (
+                r"fun\\s+(?:uploadMesh|syncSceneToNative|applyAgentActions|"
+                r"createStandardChair|saveScene|restoreScene)\\b|"
+                r"selectedComponent|SceneComponent|triangleMaterialSlots"
+            ),
+        }
+        selected_files, selected_index, used = {}, [], 0
+        by_name = {pathlib.PurePosixPath(p).name.lower(): (score, p, lines)
+                   for score, p, lines in ranked}
+        for filename, pattern in required.items():
+            item = by_name.get(filename)
+            if item is None:
+                raise RuntimeError(
+                    f"Required production source {filename} is not tracked on "
+                    "the checked-out engine branch; refusing an incomplete feature patch."
+                )
+            score, path, lines = item
+            matcher = re.compile(pattern, re.I)
+            hits = [i for i, line in enumerate(lines) if matcher.search(line)]
+            if not hits:
+                raise RuntimeError(
+                    f"Required component-color declarations/handlers were not found in {path}."
+                )
+            spans = []
+            for hit in hits:
+                start, end = max(0, hit - 10), min(len(lines), hit + 30)
+                if spans and start <= spans[-1][1] + 3:
+                    spans[-1] = (spans[-1][0], max(spans[-1][1], end))
+                else:
+                    spans.append((start, end))
+            chunks = []
+            for start, end in spans:
+                chunk = "\\n".join(f"{n+1}: {lines[n]}" for n in range(start, end))
+                chunks.append(f"--- {path} lines {start+1}-{end} ---\\n{chunk}")
+            excerpt = "\\n\\n".join(chunks)
+            if len(excerpt) > 3300:
+                # Retain the earliest domain declarations and the first relevant
+                # handlers; never replace the required source with unrelated files.
+                excerpt = excerpt[:3300]
+                excerpt = excerpt.rsplit("\\n", 1)[0]
+            if used + len(excerpt) > MAX_TOTAL:
+                raise RuntimeError("Required component-color source context exceeds the safe budget.")
+            selected_files[path] = excerpt
+            selected_index.append({"path": path, "lines": len(lines), "relevance": score})
+            used += len(excerpt)
+        print("ASHEN_REQUIRED_CONTEXT_FILES=" + json.dumps(list(selected_files), ensure_ascii=False), flush=True)
+        return selected_files, selected_index
+
     files, total, index = {}, 0, []
     if cpp_task:
         # Native lifetime audits need all Vulkan create/destroy/allocate/free/bind
