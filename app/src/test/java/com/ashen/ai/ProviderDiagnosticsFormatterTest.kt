@@ -12,6 +12,12 @@ class ProviderDiagnosticsFormatterTest {
     }
 
     @Test
+    fun stripsOpenRouterReasoningOptionsOnlyForGroqRequests() {
+        assertTrue(ProviderDiagnosticsFormatter.shouldStripReasoning("Groq"))
+        assertFalse(ProviderDiagnosticsFormatter.shouldStripReasoning("OpenRouter"))
+    }
+
+    @Test
     fun dispatcherPreservesPinnedModelOnlyForOpenRouterIndependentReview() {
         assertTrue(ProviderDiagnosticsFormatter.resolveModel(
             "OpenRouter", "independent_review", ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL, "openrouter/free"
