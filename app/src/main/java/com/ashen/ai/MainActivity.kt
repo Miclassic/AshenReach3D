@@ -1140,6 +1140,9 @@ class MainActivity : Activity() {
                         try {
                             val providerBody = JSONObject(requestBody.toString()).put("model", modelId)
                             if (providerName == "Groq") {
+                                if (ProviderDiagnosticsFormatter.shouldStripReasoning(providerName)) {
+                                    providerBody.remove("reasoning")
+                                }
                                 val tokenBudget = providerBody.optInt("max_tokens", 0)
                                 providerBody.remove("max_tokens")
                                 if (tokenBudget > 0) providerBody.put("max_completion_tokens", tokenBudget)
