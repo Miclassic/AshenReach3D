@@ -686,7 +686,7 @@ class MainActivity : Activity() {
                 .append("\n[контекст сокращён для лимита запроса]")
         }
         // Scene QA is compact and prioritized so every saved object is represented
-        // before optional memory/web/reference context can consume the OpenRouter TPM budget.
+        // before optional memory/web/reference context can consume the request context budget.
         appendSection(prompt, 1000)
         appendSection(scene, 5500)
         appendSection(memory, 150)
@@ -806,7 +806,7 @@ class MainActivity : Activity() {
         }
 
         val key = prefs.getString("openrouter_api_key", "") ?: ""
-        if (key.isBlank()) { AgentAccessibilityService.instance?.onCaptureConsumed(); addMessage("Ashen AI", "Сначала добавь бесплатный API-ключ OpenRouter в «Настройки». Получить его можно в консоли OpenRouter."); return }
+        if (key.isBlank()) { AgentAccessibilityService.instance?.onCaptureConsumed(); addMessage("Ashen AI", "Сначала добавь API-ключ OpenRouter в «Настройки». Получить его можно на openrouter.ai/keys."); return }
         input.setText("")
         if (imageForRequest != null) visualCapture = null
         addMessage("Ты", prompt)
@@ -885,9 +885,7 @@ class MainActivity : Activity() {
                     for (i in 0 until history.length()) messages.put(history.getJSONObject(i))
                 }
                 messages.put(userMessage)
-                // OpenRouter Qwen vision has a 1000 output-tokens/minute ceiling on this tier.
-                // Bound the completion budget explicitly; otherwise the provider's default
-                // expectation (1064+ tokens in observed failures) rejects the request before generation.
+                // Keep completion budgets bounded for free OpenRouter routing.
                 val outputTokenBudget = if (imageForModel != null) 750 else 900
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
@@ -916,8 +914,8 @@ class MainActivity : Activity() {
                     val retryConn = (URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
                         setRequestProperty("Content-Type", "application/json"); setRequestProperty("Authorization", "Bearer $key")
-                    setRequestProperty("HTTP-Referer", "https://github.com/Miclassic/AshenReach3D")
-                    setRequestProperty("X-Title", "Ashen AI")
+                        setRequestProperty("HTTP-Referer", "https://github.com/Miclassic/AshenReach3D")
+                        setRequestProperty("X-Title", "Ashen AI")
                     }
                     try {
                         retryConn.outputStream.use { it.write(retryBody.toString().toByteArray(Charsets.UTF_8)) }
