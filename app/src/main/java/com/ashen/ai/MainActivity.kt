@@ -834,7 +834,7 @@ class MainActivity : Activity() {
                 fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null): Triple<Int, String, String> {
                     val imageRequest = requestBody.toString().contains("\"image_url\"")
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
-                        (requestBody.optJSONArray("messages")?.toString()?.length ?: 0) / 3).coerceAtLeast(1)
+                        ((requestBody.optJSONArray("messages")?.toString()?.length ?: 0) + 1) / 2).coerceAtLeast(1)
                     val providers = mutableListOf<Triple<String, String, String>>()
                     if (groqKey.isNotBlank()) {
                         val groqModel = if (imageRequest) "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
