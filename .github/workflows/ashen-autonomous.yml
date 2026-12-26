@@ -39,32 +39,45 @@ jobs:
     steps:
       - name: Resolve run parameters
         id: params
+        env:
+          INPUT_GOAL: ${{ inputs.goal }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
+          INPUT_MAX_TASKS: ${{ inputs.max_tasks }}
+          CLIENT_GOAL: ${{ github.event.client_payload.goal }}
+          CLIENT_TARGET_BRANCH: ${{ github.event.client_payload.target_branch }}
+          CLIENT_MAX_TASKS: ${{ github.event.client_payload.max_tasks }}
         run: |
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            GOAL='${{ github.event.client_payload.goal }}'
-            TARGET='${{ github.event.client_payload.target_branch }}'
-            MAX='${{ github.event.client_payload.max_tasks }}'
-          else
-            GOAL='${{ inputs.goal }}'
-            TARGET='${{ inputs.target_branch }}'
-            MAX='${{ inputs.max_tasks }}'
-          fi
-          if [ -z "$GOAL" ]; then
-            GOAL='Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements to reliability, correctness, scene editing and rendering. Implement them one at a time, test each change and stop when no safe task remains.'
-          fi
-          if [ -z "$TARGET" ]; then
-            TARGET='ashen/reference-ingestion-and-model-quality'
-          fi
-          if [ -z "$MAX" ]; then
-            MAX='2'
-          fi
-          {
-            echo "goal<<EOF"
-            printf '%s\n' "$GOAL"
-            echo "EOF"
-            echo "target_branch=$TARGET"
-            echo "max_tasks=$MAX"
-          } >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import os
+          import re
+          import uuid
+
+          if os.environ.get("GITHUB_EVENT_NAME") == "repository_dispatch":
+              goal = os.environ.get("CLIENT_GOAL", "")
+              target = os.environ.get("CLIENT_TARGET_BRANCH", "")
+              maximum = os.environ.get("CLIENT_MAX_TASKS", "")
+          else:
+              goal = os.environ.get("INPUT_GOAL", "")
+              target = os.environ.get("INPUT_TARGET_BRANCH", "")
+              maximum = os.environ.get("INPUT_MAX_TASKS", "")
+
+          if not goal:
+              goal = "Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements to reliability, correctness, scene editing and rendering. Implement them one at a time, test each change and stop when no safe task remains."
+          if not target:
+              target = "ashen/reference-ingestion-and-model-quality"
+          if not re.fullmatch(r"ashen/[A-Za-z0-9._/-]+", target) or ".." in target:
+              raise SystemExit("Refusing an invalid ASHEN target branch.")
+          if maximum not in {"1", "2", "3", "4"}:
+              maximum = "2"
+
+          delimiter = "ASHEN_" + uuid.uuid4().hex
+          while delimiter in goal:
+              delimiter = "ASHEN_" + uuid.uuid4().hex
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"goal<<{delimiter}\n{goal}\n{delimiter}\n")
+              output.write(f"target_branch={target}\n")
+              output.write(f"max_tasks={maximum}\n")
+          PY
 
       - name: Checkout the active ASHEN development branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
