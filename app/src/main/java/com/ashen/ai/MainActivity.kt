@@ -902,7 +902,7 @@ runOnUiThread {
                     (reply.contains("?") || Regex("(?iu)(хотите|какой цвет|какого цвета)").containsMatchIn(reply))) {
                     reply = if (forcedRoomAction) "Собираю комнату сразу с цветом лампы из твоего запроса."
                         else "Меняю только лампу; цвет беру из запроса или текущей сцены."
-                    historyReply = buildString { append(reply); if (details.isNotBlank()) append("\\n").append(details) }
+                    historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 }
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
