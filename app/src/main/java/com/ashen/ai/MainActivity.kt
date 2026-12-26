@@ -703,6 +703,21 @@ class MainActivity : Activity() {
         if (prompt.isEmpty()) return
         val imageForRequest = visualCapture
 
+        // Route explicit engineering diagnostics to GitHub Actions locally.
+        // Do not let the chat model turn an execution request into a text-only "Done".
+        val hasEngineeringTarget = Regex("""(?iu)\b(?:ashen|engine|код|репозитор\w*|исходник\w*|проект\w*)\b""").containsMatchIn(prompt)
+        val asksForDiagnostic = Regex("""(?iu)\b(?:проведи|запусти|начни|выполни|сделай|выполнить|запустить)\b""").containsMatchIn(prompt) &&
+            Regex("""(?iu)\b(?:полную\s+)?(?:автономную\s+)?(?:диагностик\w*|провер\w*|аудит\w*)\b""").containsMatchIn(prompt)
+        val asksForAutonomousWork = Regex("""(?iu)\b(?:запусти|начни|оставь|поручи|продолжай|выполняй)\b""").containsMatchIn(prompt) &&
+            Regex("""(?iu)\b(?:автономн\w*|самостоятельн\w*|работать\s+несколько\s+часов)\b""").containsMatchIn(prompt)
+        if (imageForRequest == null && (asksForDiagnostic && hasEngineeringTarget || asksForAutonomousWork)) {
+            input.setText("")
+            addMessage("Ты", prompt)
+            status.text = "Передаю задачу автономному агенту…"
+            worker.execute { dispatchAutonomousAgent(prompt, 2) }
+            return
+        }
+
         // Handle app + text-entry requests locally, without relying on the model.
         val composeMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
         if (composeMatch != null) {
