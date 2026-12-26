@@ -14,7 +14,8 @@ object ProceduralRoomDemo {
         val z: Float,
         val mesh: MeshData,
         val material: String,
-        val emissive: Boolean = false
+        val emissive: Boolean = false,
+        val rotationX: Float = 0f
     )
 
     fun roomScene(shadeColor: String = "green"): List<Part> = buildList {
@@ -54,7 +55,7 @@ object ProceduralRoomDemo {
 
         // Mechanical typewriter: low cast-metal body, visible sloped keyboard deck, key rows and carriage.
         add(box("Печатная машинка · корпус", -0.25f, 0.345f, -0.38f, 0.90f, 0.22f, 0.62f, "metal"))
-        add(box("Печатная машинка · наклонная панель клавиатуры", -0.25f, 0.475f, -0.27f, 0.80f, 0.055f, 0.38f, "metal"))
+        add(box("Печатная машинка · наклонная панель клавиатуры", -0.25f, 0.475f, -0.27f, 0.80f, 0.055f, 0.38f, "metal", rotationX = 0.18f))
         add(box("Печатная машинка · задняя крышка", -0.25f, 0.505f, -0.58f, 0.82f, 0.075f, 0.16f, "metal"))
         add(box("Печатная машинка · направляющая каретки", -0.25f, 0.585f, -0.65f, 1.02f, 0.045f, 0.10f, "brass"))
         add(box("Печатная машинка · каретка", -0.25f, 0.625f, -0.65f, 0.92f, 0.075f, 0.10f, "metal"))
@@ -62,10 +63,11 @@ object ProceduralRoomDemo {
         for (row in 0..2) for (column in 0..9) {
             val x = -0.25f + (column - 4.5f) * 0.073f
             val z = -0.15f - row * 0.105f
-            add(box("Печатная машинка · клавиша", x, 0.535f, z, 0.052f, 0.035f, 0.052f, "ivory"))
-            add(box("Печатная машинка · основание клавиши", x, 0.515f, z, 0.058f, 0.012f, 0.058f, "brass"))
+            val keyY = 0.520f - (z + 0.27f) * 0.18f
+            add(box("Печатная машинка · клавиша", x, keyY, z, 0.052f, 0.035f, 0.052f, "ivory"))
+            add(box("Печатная машинка · основание клавиши", x, keyY - 0.0235f, z, 0.058f, 0.012f, 0.058f, "brass"))
         }
-        add(box("Печатная машинка · клавиша пробела", -0.25f, 0.535f, -0.045f, 0.32f, 0.035f, 0.052f, "ivory"))
+        add(box("Печатная машинка · клавиша пробела", -0.25f, 0.4795f, -0.045f, 0.32f, 0.035f, 0.052f, "ivory"))
         add(box("Печатная машинка · левая ручка каретки", -0.79f, 0.625f, -0.65f, 0.085f, 0.13f, 0.085f, "brass"))
         add(box("Печатная машинка · правая ручка каретки", 0.29f, 0.625f, -0.65f, 0.085f, 0.13f, 0.085f, "brass"))
         add(box("Печатная машинка · левый боковой рычаг", -0.73f, 0.48f, -0.30f, 0.055f, 0.20f, 0.055f, "brass"))
@@ -120,7 +122,7 @@ object ProceduralRoomDemo {
     private fun box(
         name: String, x: Float, y: Float, z: Float,
         width: Float, height: Float, depth: Float,
-        material: String, emissive: Boolean = false
+        material: String, emissive: Boolean = false, rotationX: Float = 0f
     ): Part {
         val hx = width * 0.5f; val hy = height * 0.5f; val hz = depth * 0.5f
         val faces = listOf(
@@ -154,7 +156,7 @@ object ProceduralRoomDemo {
             normals = normals,
             uvs = uvs
         )
-        return Part(name, x, y, z, mesh, material, emissive)
+        return Part(name, x, y, z, mesh, material, emissive, rotationX)
     }
 
     private data class Face(
