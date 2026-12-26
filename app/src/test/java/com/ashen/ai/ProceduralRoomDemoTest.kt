@@ -13,7 +13,11 @@ class ProceduralRoomDemoTest {
         assertTrue(parts.any { it.name.startsWith("Игровой стул · высокая спинка") })
         assertTrue(parts.any { it.name.startsWith("Печатная машинка · корпус") })
         assertEquals(1, parts.count { it.name == "Настольная лампа · абажур" })
-        assertTrue(parts.size in 60..100)
+        assertTrue(parts.size in 110..130)
+        assertEquals(30, parts.count { it.name == "Печатная машинка · клавиша" })
+        assertEquals(30, parts.count { it.name == "Печатная машинка · основание клавиши" })
+        assertTrue(parts.any { it.name == "Печатная машинка · наклонная панель клавиатуры" })
+        assertTrue(parts.any { it.name == "Печатная машинка · направляющая каретки" })
     }
 
     @Test fun everyPartHasValidEditableMeshAndFiniteWorldCoordinates() {
@@ -46,7 +50,7 @@ class ProceduralRoomDemoTest {
     }
 
     @Test fun lampShadeMaterialTracksRequestedColor() {
-        listOf("green", "red", "blue", "white", "black", "yellow", "purple", "orange").forEach { color ->
+        listOf("green", "red", "blue", "white", "black", "yellow", "purple", "orange", "pink", "brown", "gray", "silver", "gold", "teal").forEach { color ->
             val shade = ProceduralRoomDemo.lamp(color).single { it.name.endsWith("абажур") }
             assertEquals(color, shade.material)
             assertTrue(shade.emissive)
@@ -54,6 +58,9 @@ class ProceduralRoomDemoTest {
         assertEquals("green", ProceduralRoomDemo.normalizeShadeColor("зелёная"))
         assertEquals("blue", ProceduralRoomDemo.normalizeShadeColor("синяя"))
         assertEquals("cream", ProceduralRoomDemo.normalizeShadeColor("неизвестный цвет"))
+        assertEquals(null, ProceduralRoomDemo.parseShadeColor("неизвестный цвет"))
+        assertEquals("pink", ProceduralRoomDemo.parseShadeColor("розовый"))
+        assertEquals("teal", ProceduralRoomDemo.parseShadeColor("бирюзовый"))
         assertEquals("red", ProceduralRoomDemo.roomScene("red").single { it.name.endsWith("абажур") }.material)
         assertEquals("blue", ProceduralRoomDemo.redesignedLamp("blue").single { it.name.endsWith("абажур") }.material)
         assertTrue(ProceduralRoomDemo.lamp().any { it.material == "glow" && it.emissive })
