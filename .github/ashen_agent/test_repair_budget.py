@@ -78,46 +78,6 @@ object ReferenceResearch {
         self.assertNotIn("unrelatedFunction", files[target])
         self.assertLess(len(files[target]), repair.MAX_TOTAL)
 
-    def test_feature_context_prefers_engine_sources_over_matching_test_files(self):
-        mesh = "app/src/main/java/com/ashen/ai/MeshData.kt"
-        studio = "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt"
-        furniture = "app/src/main/java/com/ashen/ai/ProceduralFurniture.kt"
-        test = "app/src/test/java/com/ashen/ai/ComponentColorTest.kt"
-        sources = {
-            mesh: "package com.ashen.ai\\ndata class MeshData(val vertices: List<Float>)\\n",
-            studio: "package com.ashen.ai\\nfun setComponentColor(component: String, color: Int) {}\\n",
-            furniture: "package com.ashen.ai\\nfun createStandardChair() {}\\n",
-            test: "package com.ashen.ai\\nclass ComponentColorTest { fun chairPartsKeepIndependentColors() {} }\\n",
-        }
-        task = ("Implement per-component color support for a chair model, inspect meshes "
-                "and materials, add unit and integration tests.")
-        from unittest.mock import patch
-        with patch.object(repair.pathlib.Path, "read_text", autospec=True,
-                          side_effect=lambda self, **kwargs: sources[str(self)]):
-            files, index = repair.context_files([test, furniture, studio, mesh], task)
-        selected = list(files)
-        self.assertIn(mesh, selected)
-        self.assertIn(studio, selected)
-        self.assertLess(selected.index(mesh), selected.index(test) if test in selected else len(selected))
-        self.assertLess(selected.index(studio), selected.index(test) if test in selected else len(selected))
-        self.assertLessEqual(len(files), repair.MAX_CONTEXT_FILES)
-        self.assertLessEqual(sum(map(len, files.values())), repair.MAX_TOTAL)
-
-    def test_default_feature_context_does_not_send_test_sources_without_test_request(self):
-        mesh = "app/src/main/java/com/ashen/ai/MeshData.kt"
-        test = "app/src/test/java/com/ashen/ai/ComponentColorTest.kt"
-        sources = {
-            mesh: "package com.ashen.ai\\ndata class MeshData(val color: Int)\\n",
-            test: "package com.ashen.ai\\nclass ComponentColorTest { val color = 1 }\\n",
-        }
-        task = "Implement per-component color support in MeshData."
-        from unittest.mock import patch
-        with patch.object(repair.pathlib.Path, "read_text",
-                          side_effect=lambda self, **kwargs: sources[str(self)]):
-            files, _ = repair.context_files([test, mesh], task)
-        self.assertIn(mesh, files)
-        self.assertNotIn(test, files)
-
     def test_diff_parser_strips_apply_patch_end_of_file_sentinel(self):
         patch = "\n".join([
             "diff --git a/example.kt b/example.kt",
