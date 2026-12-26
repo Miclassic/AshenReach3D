@@ -877,6 +877,18 @@ class MainActivity : Activity() {
                     else editor.remove("visual_review_reference")
                     editor.apply()
                 }
+                val forcedRoomAction = (0 until sceneActions.length()).any {
+                    sceneActions.optJSONObject(it)?.optString("type") == "create_room_demo"
+                }
+                val forcedLampAction = (0 until sceneActions.length()).any {
+                    sceneActions.optJSONObject(it)?.optString("type") == "redesign_lamp"
+                }
+                if ((forcedRoomAction || forcedLampAction) &&
+                    (reply.contains("?") || Regex("(?iu)(хотите|какой цвет|какого цвета)").containsMatchIn(reply))) {
+                    reply = if (forcedRoomAction) "Собираю комнату сразу с цветом лампы из твоего запроса."
+                        else "Меняю только лампу; цвет беру из запроса или текущей сцены."
+                    historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
+                }
 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
@@ -892,18 +904,6 @@ runOnUiThread {
             } catch (e: Exception) {
                 val reason = if (e.message == "VISUAL_REVIEW_LIMIT") "проверка не выполнена: лимит запроса Groq даже после уменьшения кадра"
                     else (e.message ?: e.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
-                val forcedRoomAction = (0 until sceneActions.length()).any {
-                    sceneActions.optJSONObject(it)?.optString("type") == "create_room_demo"
-                }
-                val forcedLampAction = (0 until sceneActions.length()).any {
-                    sceneActions.optJSONObject(it)?.optString("type") == "redesign_lamp"
-                }
-                if ((forcedRoomAction || forcedLampAction) &&
-                    (reply.contains("?") || Regex("(?iu)(хотите|какой цвет|какого цвета)").containsMatchIn(reply))) {
-                    reply = if (forcedRoomAction) "Собираю комнату сразу с цветом лампы из твоего запроса."
-                        else "Меняю только лампу; цвет беру из запроса или текущей сцены."
-                    historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
-                }
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
