@@ -329,13 +329,13 @@ def validate_request_budget(messages, max_completion_tokens=MAX_COMPLETION_TOKEN
     prompt_tokens = estimate_prompt_tokens(messages)
     if prompt_tokens > MAX_PROMPT_TOKENS:
         raise RuntimeError(
-            f"Local prompt preflight stopped before OpenRouter: estimated {prompt_tokens} prompt tokens; "
+            f"Local prompt preflight stopped before provider request: estimated {prompt_tokens} prompt tokens; "
             f"safe limit is {MAX_PROMPT_TOKENS}. Reduce task scope; no API request was sent."
         )
     total = prompt_tokens + max_completion_tokens
     if total > 16000:
         raise RuntimeError(
-            f"OpenRouter request preflight stopped: estimated prompt plus completion budget "
+            f"LLM request preflight stopped: estimated prompt plus completion budget "
             f"is {total} tokens; safe limit is 7000. No API request was sent."
         )
     return prompt_tokens
@@ -352,7 +352,7 @@ def strip_diff_sentinels(patch):
 def ask(messages):
     estimated_prompt_tokens = validate_request_budget(messages)
     print(
-        f"OPENROUTER_REQUEST_PREFLIGHT: about {estimated_prompt_tokens} prompt tokens; "
+        f"LLM_REQUEST_PREFLIGHT: about {estimated_prompt_tokens} prompt tokens; "
         f"completion cap {MAX_COMPLETION_TOKENS}.",
         flush=True,
     )
@@ -373,7 +373,7 @@ def ask(messages):
             "has_tool_calls": bool(message.get("tool_calls")),
         }
         raise RuntimeError(
-            "OpenRouter returned empty message content: " +
+            "Configured providers returned empty message content: " +
             json.dumps(details, ensure_ascii=False)
         )
     fence = chr(96) * 3
@@ -386,7 +386,7 @@ def ask(messages):
         start = content.find("--- a/")
     if start < 0:
         raise RuntimeError("OpenRouter response did not contain a unified diff.")
-    return {"summary": "OpenRouter generated unified diff", "patch": content[start:]}
+    return {"summary": "Dual-provider agent generated unified diff", "patch": content[start:]}
 
 def main():
     task=os.environ["ASHEN_TASK"].strip()
