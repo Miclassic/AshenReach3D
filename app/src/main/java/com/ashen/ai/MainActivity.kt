@@ -91,10 +91,46 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         // Keep the chat composer visible above the software keyboard instead of panning it off-screen.
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        installCrashRecorder()
         buildUi()
         initializeNativeEngine()
+        val previousCrash = getSharedPreferences("ashen_diagnostics", MODE_PRIVATE)
+            .getString("last_uncaught_crash", null)
+        if (!previousCrash.isNullOrBlank()) {
+            getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
+                .remove("last_uncaught_crash").apply()
+            addMessage("Диагностика аварийного завершения", previousCrash)
+        }
         if (!handleVisualCapture()) {
             addMessage("Ashen AI", "Привет! Я Ashen. Помогаю с повседневными задачами и созданием проектов в ASHEN ENGINE.")
+        }
+    }
+
+    /**
+     * Persist the uncaught exception before Android terminates the process.
+     * The next launch surfaces the stack trace in the selectable chat log.
+     */
+    private fun installCrashRecorder() {
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val trace = java.io.StringWriter().also { writer ->
+                    error.printStackTrace(java.io.PrintWriter(writer))
+                }.toString()
+                val report = "Поток: ${thread.name}\\nТип: ${error.javaClass.name}\\n\\n" +
+                    trace.take(6800)
+                getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
+                    .putString("last_uncaught_crash", report)
+                    .commit()
+            } catch (_: Throwable) {
+                // Crash reporting must never replace the original exception.
+            }
+            if (previousHandler != null) {
+                previousHandler.uncaughtException(thread, error)
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
         }
     }
 
@@ -703,6 +739,36 @@ class MainActivity : Activity() {
         if (prompt.isEmpty()) return
         val imageForRequest = visualCapture
 
+        // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
+        val shouldDispatchAutonomously = try {
+            AutonomousIntentRouter.shouldDispatch(prompt)
+        } catch (error: Exception) {
+            addMessage("Ashen AI", "Не удалось определить тип запроса: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}")
+            status.text = "Ошибка маршрутизации запроса"
+            return
+        }
+        if (imageForRequest == null && shouldDispatchAutonomously) {
+            input.setText("")
+            addMessage("Ты", prompt)
+            status.text = "Передаю задачу автономному агенту…"
+            try {
+                worker.execute {
+                    try {
+                        dispatchAutonomousAgent(prompt, 2)
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            addMessage("Ashen AI", "Не удалось запустить автономную задачу: ${error.javaClass.simpleName}. Проверь настройки GitHub и повтори попытку.")
+                            status.text = "Ошибка запуска автономного режима"
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                addMessage("Ashen AI", "Не удалось запустить фоновую задачу: ${error.javaClass.simpleName}")
+                status.text = "Ошибка запуска автономного режима"
+            }
+            return
+        }
+
         // Handle app + text-entry requests locally, without relying on the model.
         val composeMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
         if (composeMatch != null) {
@@ -1007,17 +1073,19 @@ runOnUiThread {
 
     private fun dispatchAutonomousAgent(goal: String, maxTasks: Int) {
         val dispatchStartedAt = System.currentTimeMillis()
-        val token = prefs.getString("github_token", "") ?: ""
-        if (token.isBlank()) {
-            runOnUiThread {
-                addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужен доступ Actions: Read and write только к Miclassic/AshenReach3D.")
-                status.text = "GitHub не подключён"
-            }
-            return
-        }
         var connection: HttpURLConnection? = null
         try {
-            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-autonomous.yml/dispatches").openConnection() as HttpURLConnection).apply {
+            // Access encrypted preferences inside the guarded block: keystore or
+            // preference failures must be reported, never escape the worker thread.
+            val token = prefs.getString("github_token", "") ?: ""
+            if (token.isBlank()) {
+                runOnUiThread {
+                    addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужен доступ Actions: Read and write только к Miclassic/AshenReach3D.")
+                    status.text = "GitHub не подключён"
+                }
+                return
+            }
+            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-agent-dispatch.yml/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 20000
@@ -1057,6 +1125,12 @@ runOnUiThread {
                     403 -> {
                         addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 403). Проверь, что fine-grained token имеет Actions: Read and write для этого репозитория. " + detail.take(400))
                         status.text = "Недостаточно прав GitHub"
+                    }
+                    422 -> {
+                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        playEventSound("error")
+                        addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 422) через новый dispatch workflow (ashen-agent-dispatch.yml) при ref=main. GitHub ответил: " + detail.take(500) + " Проверь, что workflow bridge уже добавлен в основную ветку main.")
+                        status.text = "GitHub отклонил запуск workflow"
                     }
                     else -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
@@ -1170,7 +1244,7 @@ runOnUiThread {
                 var runId = prefs.getLong("autonomous_run_id", -1L)
                 val since = prefs.getLong("autonomous_dispatch_since", 0L)
                 if (runId <= 0L) {
-                    val listing = githubGetJson("actions/workflows/ashen-autonomous.yml/runs?branch=main&event=workflow_dispatch&per_page=10", token)
+                    val listing = githubGetJson("actions/workflows/ashen-agent-dispatch.yml/runs?branch=main&event=workflow_dispatch&per_page=10", token)
                     val runs = listing.optJSONArray("workflow_runs") ?: JSONArray()
                     for (i in 0 until runs.length()) {
                         val candidate = runs.optJSONObject(i) ?: continue
@@ -1188,7 +1262,7 @@ runOnUiThread {
                     val jobsResponse = githubGetJson("actions/runs/$runId/jobs?per_page=20", token)
                     val jobs = jobsResponse.optJSONArray("jobs") ?: JSONArray()
                     val now = System.currentTimeMillis()
-                    if (now - lastAutonomousLogPoll >= 15000L) {
+                    if (now - lastAutonomousLogPoll >= 5000L) {
                         lastAutonomousLogPoll = now
                         val events = githubGetProgressEvents(runId)
                         val freshEvents = events.filter { seenAutonomousEvents.add(it) }
@@ -1198,6 +1272,9 @@ runOnUiThread {
                                     val role = entry.substringBefore("|")
                                     val message = entry.substringAfter("|", "")
                                     val label = when (role) {
+                                        "COMMAND" -> "КОНСОЛЬ · КОМАНДА"
+                                        "OUTPUT" -> "КОНСОЛЬ · ВЫВОД"
+                                        "COMMAND_RESULT" -> "КОНСОЛЬ · КОД ВЫХОДА"
                                         "ARCHITECT" -> "Архитектор"
                                         "DEVELOPER" -> "Разработчик"
                                         "TESTER" -> "Тестировщик"
@@ -1206,7 +1283,13 @@ runOnUiThread {
                                         "DONE" -> "Завершение"
                                         else -> "Система"
                                     }
-                                    addMessage("Ход разработки · $label", message)
+                                    val consoleLine = when (role) {
+                                        "COMMAND" -> "› $message"
+                                        "OUTPUT" -> message
+                                        "COMMAND_RESULT" -> "↳ $message"
+                                        else -> message
+                                    }
+                                    addMessage(if (role in setOf("COMMAND", "OUTPUT", "COMMAND_RESULT")) "ASHEN CONSOLE · $label" else "Ход разработки · $label", consoleLine)
                                     if (role == "ERROR") playEventSound("error")
                                     else if (role == "DONE") playEventSound("success")
                                     else playEventSound("progress")
@@ -1279,7 +1362,7 @@ runOnUiThread {
             } finally {
                 autonomousPollInFlight.set(false)
                 if (activityResumed && prefs.getLong("autonomous_dispatch_since", 0L) > 0L) {
-                    progressHandler.postDelayed(autonomousPoll, 20000L)
+                    progressHandler.postDelayed(autonomousPoll, 5000L)
                 }
             }
         }
