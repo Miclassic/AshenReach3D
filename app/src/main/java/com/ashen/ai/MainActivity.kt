@@ -594,15 +594,65 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
-        val key = EditText(this).apply { hint = "Groq API Key (gsk_...)"; inputType = 129; setText(prefs.getString("api_key", "")) }
-        val model = EditText(this).apply { hint = "Модель"; setText(prefs.getString("model", "openai/gpt-oss-120b")) }
-        box.addView(TextView(this).apply { text = "Ключ хранится в зашифрованном хранилище Android. Не отправляй его в чат или GitHub." })
-        box.addView(key); box.addView(model)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val groqKey = EditText(this).apply {
+            hint = "Groq API Key (gsk_...)"
+            inputType = 129
+            setSingleLine(true)
+            setText(prefs.getString("api_key", ""))
+        }
+        val githubToken = EditText(this).apply {
+            hint = "GitHub fine-grained token (github_pat_...)"
+            inputType = 129
+            setSingleLine(true)
+            setText(prefs.getString("github_token", ""))
+        }
+        val model = EditText(this).apply {
+            hint = "Модель"
+            setSingleLine(true)
+            setText(prefs.getString("model", "openai/gpt-oss-120b"))
+        }
+        box.addView(TextView(this).apply {
+            text = "Groq API используется для ответов Ashen. GitHub token нужен автономному агенту для запуска GitHub Actions. Оба ключа хранятся только в зашифрованном хранилище Android; не отправляй их в чат."
+            setTextColor(0xffcccccc.toInt())
+            setPadding(0, 0, 0, dp(10))
+        })
+        box.addView(TextView(this).apply { text = "Groq API Key"; setTextColor(0xffe6e6e6.toInt()) })
+        box.addView(groqKey)
+        box.addView(TextView(this).apply {
+            text = "GitHub token"
+            setTextColor(0xffe6e6e6.toInt())
+            setPadding(0, dp(12), 0, 0)
+        })
+        box.addView(githubToken)
+        box.addView(TextView(this).apply {
+            text = "Для fine-grained token репозитория Miclassic/AshenReach3D требуется разрешение Actions: Read and write."
+            textSize = 12f
+            setTextColor(0xffaaaaaa.toInt())
+            setPadding(0, dp(4), 0, dp(8))
+        })
+        box.addView(TextView(this).apply {
+            text = "Модель"
+            setTextColor(0xffe6e6e6.toInt())
+            setPadding(0, dp(8), 0, 0)
+        })
+        box.addView(model)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ashen AI").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
-                prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "openai/gpt-oss-120b" }).apply()
-                status.text = if (key.text.isNotBlank()) "Ключ Groq сохранён на устройстве" else "Добавь ключ Groq для подключения ИИ"
+                prefs.edit()
+                    .putString("api_key", groqKey.text.toString().trim())
+                    .putString("github_token", githubToken.text.toString().trim())
+                    .putString("model", model.text.toString().trim().ifBlank { "openai/gpt-oss-120b" })
+                    .apply()
+                status.text = when {
+                    groqKey.text.isNotBlank() && githubToken.text.isNotBlank() -> "Groq и GitHub подключены"
+                    githubToken.text.isNotBlank() -> "GitHub token сохранён на устройстве"
+                    groqKey.text.isNotBlank() -> "Ключ Groq сохранён; GitHub не подключён"
+                    else -> "Добавь ключи Groq и GitHub для всех функций"
+                }
             }.setNegativeButton("Отмена", null).show()
     }
 }
