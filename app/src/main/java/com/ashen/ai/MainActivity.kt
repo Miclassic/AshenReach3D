@@ -845,6 +845,11 @@ class MainActivity : Activity() {
                         var requestConnection: HttpURLConnection? = null
                         try {
                             val providerBody = JSONObject(requestBody.toString()).put("model", modelId)
+                            if (providerName == "Groq") {
+                                val tokenBudget = providerBody.optInt("max_tokens", 0)
+                                providerBody.remove("max_tokens")
+                                if (tokenBudget > 0) providerBody.put("max_completion_tokens", tokenBudget)
+                            }
                             requestConnection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                                 requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
                                 setRequestProperty("Content-Type", "application/json")
