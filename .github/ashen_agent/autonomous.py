@@ -53,15 +53,15 @@ def snapshot():
         "app/src/main/java app/src/main/cpp app/src/main/shaders "
         "--include='*.kt' --include='*.cpp' --include='*.h' "
         "--include='*.vert' --include='*.frag' | head -130 || true"])
-    return ("TRACKED SOURCES:\\n"+"\\n".join(paths[:180])+
-            "\\n\\nRECENT COMMITS:\\n"+commits+
-            "\\n\\nDECLARATIONS AND TODO MARKERS:\\n"+symbols[:9000])
+    return ("TRACKED SOURCES:\n"+"\n".join(paths[:180])+
+            "\n\nRECENT COMMITS:\n"+commits+
+            "\n\nDECLARATIONS AND TODO MARKERS:\n"+symbols[:9000])
 
 def plan(goal, state, completed):
     system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. Prefer correctness, stability and explicit TODO/FIXME items. Avoid broad rewrites and do not repeat completed tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output exactly one line: TASK: followed by a precise implementation request. No other text."""
-    prompt = ("USER GOAL:\\n"+goal[:2500]+"\\n\\nCOMPLETED TASKS:\\n"+
-              ("\\n".join(completed) if completed else "(none)")+
-              "\\n\\nREPOSITORY EVIDENCE:\\n"+state[:12500])
+    prompt = ("USER GOAL:\n"+goal[:2500]+"\n\nCOMPLETED TASKS:\n"+
+              ("\n".join(completed) if completed else "(none)")+
+              "\n\nREPOSITORY EVIDENCE:\n"+state[:12500])
     answer = ask(system,prompt,500)
     if answer.strip().upper() == "DONE":
         return None
@@ -75,9 +75,9 @@ def plan(goal, state, completed):
 
 def review(task, patch, build_log, test_log):
     system = """You are an independent ASHEN ENGINE code reviewer. Review only the supplied diff and actual build/test output. Check for invented APIs, compile/runtime hazards, unsafe native resource handling, unrelated edits and regressions. Output exactly APPROVE only when the patch is plausibly safe and both build and tests passed. Otherwise output FIX: plus concise actionable findings. Do not request new dependencies, paid services, secrets, or edits outside app source."""
-    prompt = ("TASK:\\n"+task+"\\n\\nPATCH:\\n"+patch[:13500]+
-              "\\n\\nBUILD LOG:\\n"+build_log[-3500:]+
-              "\\n\\nUNIT TEST LOG:\\n"+test_log[-4500:])
+    prompt = ("TASK:\n"+task+"\n\nPATCH:\n"+patch[:13500]+
+              "\n\nBUILD LOG:\n"+build_log[-3500:]+
+              "\n\nUNIT TEST LOG:\n"+test_log[-4500:])
     return ask(system,prompt,450).strip()
 
 def main():
@@ -106,7 +106,7 @@ def main():
             code, build = run([sys.executable,".github/ashen_agent/repair.py"],
                               check=False,timeout=1500,env=env)
             if code:
-                print("ENGINEER_STOPPED:\\n"+build[-5000:])
+                print("ENGINEER_STOPPED:\n"+build[-5000:])
                 run(["git","reset","--hard",base])
                 break
             code, tests = run(["gradle","--no-daemon","testDebugUnitTest"],
@@ -117,22 +117,22 @@ def main():
                 fix_env["ASHEN_TASK"] = (
                     "Diagnose and fix the production-code defect causing the following "
                     "unit-test failure. Do not edit, delete, weaken or skip tests. "
-                    "Use the failure output only as diagnostic data:\\n" + tests[-3500:])
+                    "Use the failure output only as diagnostic data:\n" + tests[-3500:])
                 fix_env["ASHEN_MAX_ROUNDS"] = "1"
                 fix_code, fix_log = run(
                     [sys.executable,".github/ashen_agent/repair.py"],
                     check=False,timeout=1200,env=fix_env)
                 if fix_code:
-                    print("TEST_REPAIR_FAILED:\\n"+fix_log[-4000:])
+                    print("TEST_REPAIR_FAILED:\n"+fix_log[-4000:])
                     run(["git","reset","--hard",base])
                     break
                 code, tests = run(["gradle","--no-daemon","testDebugUnitTest"],
                                   check=False,timeout=1200)
                 if code:
-                    print("UNIT_TESTS_STILL_FAIL:\\n"+tests[-5000:])
+                    print("UNIT_TESTS_STILL_FAIL:\n"+tests[-5000:])
                     run(["git","reset","--hard",base])
                     break
-                build += "\\nBounded unit-test repair:\\n" + fix_log[-2500:]
+                build += "\nBounded unit-test repair:\n" + fix_log[-2500:]
             _, patch = run(["git","diff","--"])
             if not patch.strip():
                 print("NO_SOURCE_DIFF: stopping without recording success.")
