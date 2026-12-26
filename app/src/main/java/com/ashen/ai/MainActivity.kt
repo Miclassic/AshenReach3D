@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private var activityResumed = false
     private var lastAutonomousProgress = ""
     private var lastAutonomousLogPoll = 0L
+    private val autonomousPollInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private val seenAutonomousEvents = mutableSetOf<String>()
     private val autonomousPoll = object : Runnable {
         override fun run() {
@@ -1169,7 +1170,7 @@ runOnUiThread {
     }
 
     private fun pollAutonomousProgress() {
-        if (!activityResumed) return
+        if (!activityResumed || !autonomousPollInFlight.compareAndSet(false, true)) return
         worker.execute {
             try {
                 val token = prefs.getString("github_token", "") ?: ""
@@ -1288,6 +1289,7 @@ runOnUiThread {
                     status.text = "Автономная сессия · обновление статуса временно недоступно"
                 }
             } finally {
+                autonomousPollInFlight.set(false)
                 if (activityResumed && prefs.getLong("autonomous_dispatch_since", 0L) > 0L) {
                     progressHandler.postDelayed(autonomousPoll, 20000L)
                 }
