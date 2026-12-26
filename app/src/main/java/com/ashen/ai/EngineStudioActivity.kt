@@ -900,10 +900,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         applied++; appliedActionIndexes.add(i)
                     }
                     "create_chair" -> {
-                        if (createStandardChair()) applied++; appliedActionIndexes.add(i)
+                        if (createStandardChair()) { applied++; appliedActionIndexes.add(i) }
                     }
                     "create_keyboard" -> {
-                        if (createStandardKeyboard()) applied++; appliedActionIndexes.add(i)
+                        if (createStandardKeyboard()) { applied++; appliedActionIndexes.add(i) }
                     }
                     "create_room_demo" -> {
                         if (createRoomDemo(action)) { applied++; appliedActionIndexes.add(i) }
@@ -956,7 +956,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (quality.degenerateTriangles > 0 || quality.nonManifoldEdges > 0) continue
                         val previous = target.meshData
                         target.meshData = mesh
-                        if (uploadMesh(target)) applied++; appliedActionIndexes.add(i) else target.meshData = previous
+                        if (uploadMesh(target)) { applied++; appliedActionIndexes.add(i) } else target.meshData = previous
                     }
                     "transform_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
@@ -1275,6 +1275,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             sceneObjects.remove(old)
         }
         activeObjectId = created.firstOrNull { it.name == "Стол · столешница" }?.id ?: created.first().id
+        getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit().putString("lamp_shade_color", shadeColor).apply()
         NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
         refreshObjectPicker()
         activeObjectId?.let { selectSceneObject(it) }
@@ -1326,6 +1327,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             sceneObjects.remove(old)
         }
         activeObjectId = created.firstOrNull { it.name.endsWith("абажур") }?.id ?: created.first().id
+        getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit().putString("lamp_shade_color", shadeColor).apply()
         NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
         refreshObjectPicker()
         activeObjectId?.let { selectSceneObject(it) }
