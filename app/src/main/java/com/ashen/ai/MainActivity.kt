@@ -31,6 +31,15 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var visualCapture: Bitmap? = null
+    private val progressHandler by lazy { android.os.Handler(mainLooper) }
+    private var activityResumed = false
+    private var lastAutonomousProgress = ""
+    private val autonomousPoll = object : Runnable {
+        override fun run() {
+            if (activityResumed) pollAutonomousProgress()
+        }
+    }
+    private var eventTone: android.media.ToneGenerator? = null
 
     // Keep a short, text-only dialogue so Ashi can understand follow-up answers.
     private fun recentConversationMessages(): JSONArray {
@@ -313,6 +322,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
+        resumeAutonomousTracking()
         if (AgentAccessibilityService.instance != null) {
             status.text = "Управление экраном подключено"
         }
@@ -372,6 +383,20 @@ class MainActivity : Activity() {
     }
 
     /** Places the reference and the real viewport side by side for one vision request. */
+    override fun onPause() {
+        activityResumed = false
+        progressHandler.removeCallbacks(autonomousPoll)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        progressHandler.removeCallbacks(autonomousPoll)
+        eventTone?.release()
+        eventTone = null
+        worker.shutdown()
+        super.onDestroy()
+    }
+
     private fun buildVisualReviewImage(reference: Bitmap?, viewport: Bitmap): Bitmap {
         if (reference == null) return viewport
         fun fit(source: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
@@ -978,6 +1003,7 @@ runOnUiThread {
     }
 
     private fun dispatchAutonomousAgent(goal: String, maxTasks: Int) {
+        val dispatchStartedAt = System.currentTimeMillis()
         val token = prefs.getString("github_token", "") ?: ""
         if (token.isBlank()) {
             runOnUiThread {
@@ -1002,7 +1028,7 @@ runOnUiThread {
                 .put("ref", "main")
                 .put("inputs", JSONObject()
                     .put("goal", goal.take(2500))
-                    .put("target_branch", "ashen/deterministic-chair-builder")
+                    .put("target_branch", "ashen/reference-ingestion-and-model-quality")
                     .put("max_tasks", maxTasks.toString()))
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
@@ -1013,11 +1039,16 @@ runOnUiThread {
             runOnUiThread {
                 when (code) {
                     204 -> {
-                        addMessage("Ashen AI", "Автономная сессия принята GitHub Actions. Координатор последовательно выберет до $maxTasks задач, разработчик внесёт изменения, затем запустятся сборка, unit-тесты и независимая проверка. Принятые изменения появятся только в Draft PR. Автоматического слияния и релиза нет. После запуска телефон можно не держать включённым.")
-                        status.text = "Автономная сессия запущена"
+                        prefs.edit().putLong("autonomous_dispatch_since", dispatchStartedAt)
+                            .putLong("autonomous_run_id", -1L).apply()
+                        addMessage("Ashen AI", "Автономная сессия принята GitHub Actions. Координатор выберет до $maxTasks задач; после реализации запустятся сборка, unit-тесты и независимая проверка. Принятые изменения попадут только в Draft PR — автоматического слияния и релиза нет. Здесь появятся этапы GitHub Actions по мере их выполнения.")
+                        playEventSound("start")
+                        status.text = "Автономная сессия запущена · отслеживаю ход"
+                        startAutonomousTracking(dispatchStartedAt)
                     }
                     404 -> {
-                        addMessage("Ashen AI", "Автономный workflow пока не найден в основной ветке GitHub. Сначала нужно включить его через Draft PR #29. Никакой платный резервный сервис не используется.")
+                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        addMessage("Ashen AI", "GitHub не нашёл автономный workflow в main. Проверь, что PR #29 уже находится в основной ветке и workflow активен. Платного резервного сервиса нет.")
                         status.text = "Автономный режим ещё не активирован"
                     }
                     403 -> {
@@ -1025,18 +1056,168 @@ runOnUiThread {
                         status.text = "Недостаточно прав GitHub"
                     }
                     else -> {
+                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        playEventSound("error")
                         addMessage("Ashen AI", "GitHub не принял автономную сессию (HTTP $code). " + detail.take(500))
                         status.text = "Ошибка запуска автономного режима"
                     }
                 }
             }
         } catch (e: Exception) {
+            prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
             runOnUiThread {
+                playEventSound("error")
                 addMessage("Ashen AI", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
                 status.text = "Ошибка подключения к GitHub"
             }
         } finally {
             connection?.disconnect()
+        }
+    }
+
+    private fun startAutonomousTracking(startedAt: Long) {
+        if (startedAt > 0L) prefs.edit().putLong("autonomous_dispatch_since", startedAt).apply()
+        if (!activityResumed) return
+        progressHandler.removeCallbacks(autonomousPoll)
+        progressHandler.post(autonomousPoll)
+    }
+
+    private fun resumeAutonomousTracking() {
+        val startedAt = prefs.getLong("autonomous_dispatch_since", 0L)
+        if (startedAt > 0L) startAutonomousTracking(startedAt)
+    }
+
+    private fun playEventSound(kind: String) {
+        if (!activityResumed || !prefs.getBoolean("event_sounds", true)) return
+        try {
+            if (eventTone == null) eventTone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 32)
+            val tone = when (kind) {
+                "error" -> android.media.ToneGenerator.TONE_PROP_NACK
+                "success" -> android.media.ToneGenerator.TONE_PROP_ACK
+                "start" -> android.media.ToneGenerator.TONE_PROP_BEEP
+                else -> android.media.ToneGenerator.TONE_PROP_PROMPT
+            }
+            eventTone?.startTone(tone, if (kind == "error") 220 else 110)
+        } catch (_: Exception) { /* Sound is optional; it must never interrupt the task. */ }
+    }
+
+    private fun githubGetJson(path: String, token: String): JSONObject {
+        val connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 12000
+            readTimeout = 15000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        }
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw IllegalStateException("GitHub API HTTP $code")
+            return JSONObject(body)
+        } finally { connection.disconnect() }
+    }
+
+    private fun githubIsoMillis(value: String): Long {
+        return try {
+            val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+            format.timeZone = java.util.TimeZone.getTimeZone("UTC")
+            format.parse(value)?.time ?: 0L
+        } catch (_: Exception) { 0L }
+    }
+
+    private fun pollAutonomousProgress() {
+        if (!activityResumed) return
+        worker.execute {
+            try {
+                val token = prefs.getString("github_token", "") ?: ""
+                if (token.isBlank()) throw IllegalStateException("GitHub token is missing")
+                var runId = prefs.getLong("autonomous_run_id", -1L)
+                val since = prefs.getLong("autonomous_dispatch_since", 0L)
+                if (runId <= 0L) {
+                    val listing = githubGetJson("actions/workflows/ashen-autonomous.yml/runs?branch=main&event=workflow_dispatch&per_page=10", token)
+                    val runs = listing.optJSONArray("workflow_runs") ?: JSONArray()
+                    for (i in 0 until runs.length()) {
+                        val candidate = runs.optJSONObject(i) ?: continue
+                        val created = githubIsoMillis(candidate.optString("created_at"))
+                        if (created >= since - 30000L && candidate.optString("head_branch") == "main") {
+                            runId = candidate.optLong("id", -1L)
+                            if (runId > 0L) {
+                                prefs.edit().putLong("autonomous_run_id", runId).apply()
+                                break
+                            }
+                        }
+                    }
+                }
+                if (runId > 0L) {
+                    val jobsResponse = githubGetJson("actions/runs/$runId/jobs?per_page=20", token)
+                    val jobs = jobsResponse.optJSONArray("jobs") ?: JSONArray()
+                    var completedSteps = 0
+                    var currentStep = ""
+                    var failedStep = ""
+                    var allJobsComplete = jobs.length() > 0
+                    var failedJob = ""
+                    val recentSteps = mutableListOf<String>()
+                    for (i in 0 until jobs.length()) {
+                        val job = jobs.optJSONObject(i) ?: continue
+                        val jobStatus = job.optString("status")
+                        if (jobStatus != "completed") allJobsComplete = false
+                        if (job.optString("conclusion") == "failure") failedJob = job.optString("name")
+                        val steps = job.optJSONArray("steps") ?: JSONArray()
+                        for (j in 0 until steps.length()) {
+                            val step = steps.optJSONObject(j) ?: continue
+                            val name = step.optString("name")
+                            val state = step.optString("status")
+                            val conclusion = step.optString("conclusion")
+                            if (state == "completed") {
+                                completedSteps++
+                                recentSteps.add(name + (if (conclusion == "success") " ✓" else if (conclusion == "failure") " ✕" else ""))
+                            } else if (state == "in_progress") currentStep = name
+                            if (conclusion == "failure") failedStep = name
+                        }
+                    }
+                    val fingerprint = "$runId|$completedSteps|$currentStep|$failedStep|$allJobsComplete|$failedJob"
+                    if (fingerprint != lastAutonomousProgress) {
+                        lastAutonomousProgress = fingerprint
+                        val message = buildString {
+                            append("Сессия #$runId · завершено этапов: $completedSteps")
+                            if (currentStep.isNotBlank()) append("\nСейчас: ").append(currentStep)
+                            if (recentSteps.isNotEmpty()) append("\n\nПоследние этапы:\n").append(recentSteps.takeLast(4).joinToString("\n"))
+                            if (failedStep.isNotBlank()) append("\n\nОшибка на этапе: ").append(failedStep)
+                            if (failedJob.isNotBlank()) append("\nЗадача с ошибкой: ").append(failedJob)
+                        }
+                        runOnUiThread {
+                            addMessage("Ход разработки", message)
+                            if (failedStep.isNotBlank() || failedJob.isNotBlank()) {
+                                playEventSound("error")
+                                status.text = "Автономная разработка · ошибка"
+                            } else {
+                                if (currentStep.isNotBlank()) playEventSound("progress")
+                                status.text = if (allJobsComplete) "Автономная сессия завершена" else "Автономная разработка · выполняется"
+                            }
+                        }
+                    }
+                    if (allJobsComplete) {
+                        val success = failedStep.isBlank() && failedJob.isBlank()
+                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        runOnUiThread {
+                            addMessage("Ход разработки", if (success) "Сессия #$runId завершена. Итоговый результат и Draft PR проверь в GitHub Actions." else "Сессия #$runId завершилась с ошибкой. Изменения не считаются принятыми без успешных тестов и ревью.")
+                            playEventSound(if (success) "success" else "error")
+                            status.text = if (success) "Автономная сессия завершена успешно" else "Автономная сессия завершилась с ошибкой"
+                        }
+                        return@execute
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    status.text = "Автономная сессия · обновление статуса временно недоступно"
+                }
+            } finally {
+                if (activityResumed && prefs.getLong("autonomous_dispatch_since", 0L) > 0L) {
+                    progressHandler.postDelayed(autonomousPoll, 20000L)
+                }
+            }
         }
     }
 
@@ -1137,10 +1318,14 @@ runOnUiThread {
             setText(prefs.getString("github_token", ""))
         }
         box.addView(TextView(this).apply { text = "Groq-ключ хранится в зашифрованном хранилище Android. GitHub-токен также хранится зашифрованно на устройстве. Создай fine-grained token только для Miclassic/AshenReach3D с разрешением Actions: Read and write. Не используй classic PAT и не отправляй токен в чат." })
-        box.addView(key); box.addView(model); box.addView(githubToken)
+        val eventSounds = CheckBox(this).apply {
+            text = "Звуковые события (старт, этапы, ошибки, завершение)"
+            isChecked = prefs.getBoolean("event_sounds", true)
+        }
+        box.addView(key); box.addView(model); box.addView(githubToken); box.addView(eventSounds)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ashen AI").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
-                prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "openai/gpt-oss-120b" }).putString("github_token", githubToken.text.toString().trim()).apply()
+                prefs.edit().putString("api_key", key.text.toString().trim()).putString("model", model.text.toString().trim().ifBlank { "openai/gpt-oss-120b" }).putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
                 status.text = if (key.text.isNotBlank()) "Ключ Groq сохранён на устройстве" else "Добавь ключ Groq для подключения ИИ"
             }.setNegativeButton("Отмена", null).show()
     }
