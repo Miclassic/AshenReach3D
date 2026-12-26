@@ -56,6 +56,20 @@ object ReferenceResearch {
         self.assertNotIn("triangle.frag", str(index))
         self.assertLess(len(files[target]), 1800)
 
+    def test_diff_parser_strips_apply_patch_end_of_file_sentinel(self):
+        patch = (
+            "diff --git a/example.kt b/example.kt\\n"
+            "--- a/example.kt\\n"
+            "+++ b/example.kt\\n"
+            "@@ -1,1 +1,1 @@\\n"
+            "-old\\n"
+            "+new\\n"
+            "*** End of File ***\\n"
+        )
+        normalized = repair.strip_diff_sentinels(patch)
+        self.assertNotIn("*** End of File ***", normalized)
+        self.assertIn("+new", normalized)
+
     def test_completion_budget_is_bounded(self):
         self.assertEqual(repair.MAX_COMPLETION_TOKENS, 1024)
         self.assertEqual(repair.MAX_PROMPT_TOKENS + repair.MAX_COMPLETION_TOKENS, 6624)
