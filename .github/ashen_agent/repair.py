@@ -171,7 +171,8 @@ def ask(messages):
     # Avoid Groq's constrained JSON mode: gpt-oss can fail its JSON decoder
     # on long unified diffs even when the model can produce the requested patch.
     payload = json.dumps({"model": MODEL, "temperature": 0.1,
-        "max_completion_tokens": 750, "messages": messages}).encode()
+        "max_completion_tokens": 1536, "reasoning_effort": "low",
+        "include_reasoning": False, "messages": messages}).encode()
     req = urllib.request.Request(API, data=payload, headers={
         "Authorization":"Bearer "+os.environ["GROQ_API_KEY"],
         "Content-Type":"application/json",
