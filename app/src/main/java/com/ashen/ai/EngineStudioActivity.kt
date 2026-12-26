@@ -1177,11 +1177,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val id = nextObjectId++
                 val nativeCreated = NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0)
                 if (!nativeCreated) throw IllegalStateException("Не удалось создать ${part.name}")
-                val obj = StudioObject(id, part.name, part.x, part.y, part.z, 0f, 0f, 0f, 1f, 0, part.mesh)
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, part.rotationX, 0f, 0f, 1f, 0, part.mesh)
                 sceneObjects.add(obj)
                 created.add(obj)
                 if (!uploadMesh(obj)) throw IllegalStateException("Не удалось загрузить сетку ${part.name}")
-                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, 0f, 0f, 0f, 1f)
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, part.rotationX, 0f, 0f, 1f)
             }
         } catch (_: Throwable) {
             created.forEach { obj ->
