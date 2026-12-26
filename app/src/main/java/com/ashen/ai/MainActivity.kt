@@ -43,6 +43,14 @@ class MainActivity : Activity() {
         }
     }
     private var eventTone: android.media.ToneGenerator? = null
+    // Persistent in-chat activity panel: visible before the answer and updated as work progresses.
+    private var liveActivityCard: LinearLayout? = null
+    private var liveActivityTitle: TextView? = null
+    private var liveActivityDetail: TextView? = null
+    private var liveActivityLog: LinearLayout? = null
+    private var liveActivityIcon: TextView? = null
+    private var liveActivityAnimator: android.animation.ObjectAnimator? = null
+    private var lastAutonomousPollError = ""
 
     // Keep a short, text-only dialogue so Ashi can understand follow-up answers.
     private fun recentConversationMessages(): JSONArray {
@@ -76,12 +84,12 @@ class MainActivity : Activity() {
     private var scanLabel: TextView? = null
     private var scanPulse: android.animation.ObjectAnimator? = null
     private fun beginScan() {
-        val v=TextView(this).apply { text="✦  Ashen изучает изображение…"; textSize=13f; setTextColor(gold); setPadding(dp(12),dp(10),dp(12),dp(10)); background=rounded(0xff292929.toInt(),14) }
-        scanLabel=v
-        log.addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(8) })
-        scanPulse=android.animation.ObjectAnimator.ofFloat(v,"alpha",0.4f,1f).apply { duration=850; repeatMode=android.animation.ValueAnimator.REVERSE; repeatCount=android.animation.ValueAnimator.INFINITE; start() }
+        updateLiveActivity("Аша изучает изображение", "Подготавливаю кадр и анализирую видимые детали.")
+        appendLiveActivityLog("ИЗОБРАЖЕНИЕ", "Начат визуальный анализ.")
     }
-    private fun endScan() { scanPulse?.cancel(); scanPulse=null; scanLabel?.let { log.removeView(it) }; scanLabel=null }
+    private fun endScan() {
+        appendLiveActivityLog("ИЗОБРАЖЕНИЕ", "Этап визуального анализа завершён.")
+    }
     private val gold = Color.rgb(221, 185, 112)
     private val bg = Color.rgb(17, 22, 32)
 
@@ -483,6 +491,26 @@ class MainActivity : Activity() {
                 text.setSpan(span, start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
+        val code = Regex("`([^`]+)`")
+        for (m in code.findAll(text.toString()).toList().asReversed()) {
+            val start = m.range.first
+            val end = m.range.last + 1
+            val inner = m.groupValues[1]
+            text.replace(start, end, inner)
+            text.setSpan(android.text.style.TypefaceSpan("monospace"), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.BackgroundColorSpan(0xff303b4b.toInt()), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.ForegroundColorSpan(0xff9eddf0.toInt()), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val headings = Regex("(?m)^#{1,3}\\s+(.+)$")
+        for (m in headings.findAll(text.toString()).toList().asReversed()) {
+            val start = m.range.first
+            val end = m.range.last + 1
+            val inner = m.groupValues[1]
+            text.replace(start, end, inner)
+            text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.RelativeSizeSpan(1.08f), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.ForegroundColorSpan(0xff8bdcf0.toInt()), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         val hi = Regex("""==(.+?)==""")
         for (m in hi.findAll(text.toString()).toList().asReversed()) {
             val start = m.range.first
@@ -609,8 +637,11 @@ class MainActivity : Activity() {
         line.addView(bubble, LinearLayout.LayoutParams(maxWidth, -2))
         log.addView(line, LinearLayout.LayoutParams(-1, -2))
         line.alpha = 0f
-        line.translationY = dp(10).toFloat()
-        line.animate().alpha(1f).translationY(0f).setDuration(240).start()
+        line.translationY = dp(12).toFloat()
+        line.scaleX = 0.985f
+        line.scaleY = 0.985f
+        line.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).setDuration(280).start()
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -637,7 +668,7 @@ class MainActivity : Activity() {
         val bubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(11))
-            if (isUser) background = rounded(0xff303030.toInt(), 20)
+            background = rounded(if (isUser) 0xff34313f.toInt() else 0xff1d2837.toInt(), 20)
         }
         if (!isUser) {
             bubble.addView(TextView(this).apply {
@@ -649,10 +680,11 @@ class MainActivity : Activity() {
             })
         }
         val body = TextView(this).apply {
-            text = message
+            text = styledAshenText(message)
             textSize = 15f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             setTextColor(0xffeeeeee.toInt())
-            setLineSpacing(dp(3).toFloat(), 1f)
+            setLineSpacing(dp(4).toFloat(), 1f)
             setTextIsSelectable(true)
         }
         bubble.addView(body)
@@ -660,9 +692,114 @@ class MainActivity : Activity() {
         line.addView(bubble, LinearLayout.LayoutParams(maxWidth, -2))
         log.addView(line, LinearLayout.LayoutParams(-1, -2))
         line.alpha = 0f
-        line.translationY = dp(10).toFloat()
-        line.animate().alpha(1f).translationY(0f).setDuration(240).start()
+        line.translationY = dp(12).toFloat()
+        line.scaleX = 0.985f
+        line.scaleY = 0.985f
+        line.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).setDuration(280).start()
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /**
+     * Inserts a distinctive indigo/cyan activity card into the same chat stream.
+     * It remains visible when the final answer is appended and receives live log lines.
+     */
+    private fun startLiveActivity(title: String, detail: String) {
+        liveActivityAnimator?.cancel()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xff17263a.toInt(), 0xff20223b.toInt())
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0xff536caa.toInt())
+            }
+            elevation = dp(2).toFloat()
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val icon = TextView(this).apply {
+            text = "◈"; textSize = 23f; gravity = Gravity.CENTER
+            setTextColor(0xff78d8ef.toInt()); background = rounded(0xff263c58.toInt(), 13)
+        }
+        header.addView(icon, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val titleView = TextView(this).apply {
+            text = title; textSize = 13f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(0xffedf5ff.toInt())
+        }
+        val detailView = TextView(this).apply {
+            text = detail; textSize = 11f; setTextColor(0xffa9c5df.toInt())
+            setPadding(0, dp(3), 0, 0)
+        }
+        labels.addView(titleView); labels.addView(detailView)
+        header.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "LIVE"; textSize = 9f; letterSpacing = 0.12f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xff78e3cf.toInt()); background = rounded(0xff1d4549.toInt(), 8)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+        })
+        card.addView(header)
+        card.addView(View(this).apply { setBackgroundColor(0x665b83b4) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(10); bottomMargin = dp(8) })
+        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(entries)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.START
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        row.addView(card, LinearLayout.LayoutParams(0, -2, 1f))
+        log.addView(row, LinearLayout.LayoutParams(-1, -2))
+        liveActivityCard = card; liveActivityTitle = titleView; liveActivityDetail = detailView
+        liveActivityLog = entries; liveActivityIcon = icon
+        liveActivityAnimator = android.animation.ObjectAnimator.ofFloat(icon, "rotation", 0f, 360f).apply {
+            duration = 4200L; repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator(); start()
+        }
+        row.alpha = 0f; row.translationY = dp(12).toFloat()
+        row.animate().alpha(1f).translationY(0f).setDuration(320L).start()
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun updateLiveActivity(title: String? = null, detail: String? = null) {
+        title?.let { liveActivityTitle?.text = it }
+        detail?.let { liveActivityDetail?.text = it }
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** Factual console/progress output stays inside the activity card instead of flooding chat. */
+    private fun appendLiveActivityLog(label: String, message: String, isError: Boolean = false) {
+        val container = liveActivityLog ?: return
+        val line = TextView(this).apply {
+            text = "› $label  $message"; textSize = 10.5f
+            typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.NORMAL)
+            setTextColor(if (isError) 0xffff9a9a.toInt() else 0xffc4d5e8.toInt())
+            setPadding(0, dp(3), 0, dp(3)); setTextIsSelectable(true)
+        }
+        container.addView(line)
+        while (container.childCount > 7) container.removeViewAt(0)
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun finishLiveActivity(success: Boolean, detail: String) {
+        liveActivityAnimator?.cancel(); liveActivityAnimator = null
+        liveActivityIcon?.apply {
+            text = if (success) "✓" else "!"
+            rotation = 0f
+            setTextColor(if (success) 0xff83e6bd.toInt() else 0xffff9292.toInt())
+        }
+        liveActivityCard?.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            if (success) intArrayOf(0xff17372f.toInt(), 0xff1d3040.toInt())
+            else intArrayOf(0xff40232b.toInt(), 0xff30243b.toInt())
+        ).apply {
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), if (success) 0xff4b9e83.toInt() else 0xffad5968.toInt())
+        }
+        updateLiveActivity(if (success) "Задача завершена" else "Задача завершилась с ошибкой", detail)
     }
 
     /**
@@ -755,6 +892,8 @@ class MainActivity : Activity() {
         if (imageForRequest == null && shouldDispatchAutonomously) {
             input.setText("")
             addMessage("Ты", prompt)
+            startLiveActivity("Аша выполняет задачу", "Подключаю автономного агента и отслеживаю этапы в реальном времени.")
+            appendLiveActivityLog("СИСТЕМА", "Запрос принят, готовлю запуск GitHub Actions.")
             status.text = "Передаю задачу автономному агенту…"
             try {
                 worker.execute {
@@ -762,6 +901,8 @@ class MainActivity : Activity() {
                         dispatchAutonomousAgent(prompt, 2)
                     } catch (error: Exception) {
                         runOnUiThread {
+                            finishLiveActivity(false, "Не удалось запустить автономную задачу.")
+                            appendLiveActivityLog("ОШИБКА", "${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}", true)
                             addMessage("Ashen AI", "Не удалось запустить автономную задачу: ${error.javaClass.simpleName}. Проверь настройки GitHub и повтори попытку.")
                             status.text = "Ошибка запуска автономного режима"
                         }
@@ -815,6 +956,12 @@ class MainActivity : Activity() {
         input.setText("")
         if (imageForRequest != null) visualCapture = null
         addMessage("Ты", prompt)
+        startLiveActivity(
+            if (imageForRequest != null) "Аша изучает изображение" else "Аша обрабатывает запрос",
+            if (imageForRequest != null) "Подготавливаю изображение и проверяю содержимое."
+            else "Анализирую запрос и подбираю нужный контекст."
+        )
+        appendLiveActivityLog("СТАРТ", if (imageForRequest != null) "Получено изображение для анализа." else "Сообщение принято.")
         val visualAnalysis = imageForRequest != null
         status.text = if (visualAnalysis) "Изучаю изображение…" else "Анализирую запрос…"
         if (visualAnalysis) beginScan()
@@ -858,7 +1005,14 @@ class MainActivity : Activity() {
                     listOf("референс", "референсы", "найди фото", "найди изображение", "поиск изображений", "создай модель", "смоделируй", "3d модель").any { prompt.contains(it, ignoreCase = true) }
                 )
                 val wantsWebResearch = WebResearch.shouldResearch(prompt) || wantsReferences
+                runOnUiThread {
+                    updateLiveActivity("Аша собирает контекст", if (wantsWebResearch) "Ищу и проверяю доступные источники." else "Дополнительный поиск для этого запроса не требуется.")
+                    appendLiveActivityLog("КОНТЕКСТ", if (wantsWebResearch) "Запущен сбор внешнего контекста." else "Использую сообщение и доступный контекст приложения.")
+                }
                 val webContext = if (wantsWebResearch) WebResearch.research(prompt) else ""
+                runOnUiThread {
+                    appendLiveActivityLog("КОНТЕКСТ", if (webContext.isNotBlank()) "Контекст получен (${webContext.length} символов)." else if (wantsWebResearch) "Источники не вернули дополнительный контекст." else "Сбор контекста завершён.")
+                }
                 val directImageUrls = if (imageForRequest == null) WebResearch.extractImageUrls(prompt) else emptyList()
                 val directImageBitmap = if (directImageUrls.isNotEmpty()) WebResearch.downloadImage(directImageUrls.first()) else null
                 val references = if (wantsReferences && imageForRequest == null && directImageBitmap == null) try { if (ReferenceResearch.shouldSearchForCreation(prompt)) ReferenceResearch.searchForCreation(prompt) else ReferenceResearch.search(prompt) } catch (_: Exception) { emptyList() } else emptyList()
@@ -918,7 +1072,12 @@ class MainActivity : Activity() {
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))
+                runOnUiThread {
+                    updateLiveActivity("Аша формирует ответ", "Отправляю запрос языковой модели и ожидаю структурированный результат.")
+                    appendLiveActivityLog("МОДЕЛЬ", "Запрос отправлен провайдеру.")
+                }
                 var (code, raw) = executeOpenRouterRequest(body)
+                runOnUiThread { appendLiveActivityLog("МОДЕЛЬ", "Получен HTTP $code от провайдера.", code !in 200..299) }
                 if (isViewportReview && code == 413 && imageForModel != null) {
                     val factor = 512f / maxOf(imageForModel.width, imageForModel.height).toFloat()
                     val retryBitmap = Bitmap.createScaledBitmap(imageForModel,
@@ -1057,6 +1216,8 @@ class MainActivity : Activity() {
 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
+                    finishLiveActivity(true, if (sceneActions.length() > 0) "Ответ подготовлен. Передаю команды в ASHEN ENGINE." else "Ответ готов и показан ниже.")
+                    appendLiveActivityLog("ГОТОВО", "Ответ модели разобран и проверен.")
                     pending = actions
                     saveConversationTurn(prompt, historyReply)
                     addAshenMessage(reply, details, important, watch, imageForRequest)
@@ -1072,6 +1233,8 @@ runOnUiThread {
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
+                    finishLiveActivity(false, "Ответ не получен. Подробность ошибки приведена ниже.")
+                    appendLiveActivityLog("ОШИБКА", "${e.javaClass.simpleName}: $reason", true)
                     status.text = "Ошибка запроса к ИИ"
                     addMessage("Ashen AI", "Не удалось получить ответ (${e.javaClass.simpleName}). Причина: $reason")
                 }
@@ -1201,6 +1364,8 @@ runOnUiThread {
                             .putLong("autonomous_run_id", -1L).apply()
                         addMessage("Ashen AI", if (usedRepositoryDispatch) "Основной запуск workflow_dispatch получил HTTP 422, поэтому автономная сессия принята через резервный repository_dispatch. Координатор выберет до $maxTasks задач; результат появится только в Draft PR, без автоматического слияния и релиза." else "Автономная сессия принята GitHub Actions. Координатор выберет до $maxTasks задач; после реализации запустятся сборка, unit-тесты и независимая проверка. Принятые изменения попадут только в Draft PR — автоматического слияния и релиза нет. Здесь появятся этапы GitHub Actions по мере их выполнения.")
                         playEventSound("start")
+                        updateLiveActivity("Агент запущен", "GitHub Actions выполняет задачи. События и ошибки появятся ниже без перезапуска чата.")
+                        appendLiveActivityLog("GITHUB ACTIONS", "Автономный запуск принят.")
                         status.text = "Автономная сессия запущена · отслеживаю ход"
                         startAutonomousTracking(dispatchStartedAt)
                     }
@@ -1222,6 +1387,8 @@ runOnUiThread {
                     else -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         playEventSound("error")
+                        finishLiveActivity(false, "GitHub не принял запуск (HTTP $code).")
+                        appendLiveActivityLog("GITHUB HTTP $code", detail.take(420), true)
                         addMessage("Ashen AI", "GitHub не принял автономную сессию (HTTP $code). " + detail.take(500))
                         status.text = "Ошибка запуска автономного режима"
                     }
@@ -1376,8 +1543,11 @@ runOnUiThread {
                                         "COMMAND_RESULT" -> "↳ $message"
                                         else -> message
                                     }
-                                    addMessage(if (role in setOf("COMMAND", "OUTPUT", "COMMAND_RESULT")) "ASHEN CONSOLE · $label" else "Ход разработки · $label", consoleLine)
-                                    if (role == "ERROR") playEventSound("error")
+                                    appendLiveActivityLog(label, consoleLine, role == "ERROR")
+                                    if (role == "ERROR") {
+                                        updateLiveActivity("В автономной задаче обнаружена ошибка", "Аша фиксирует причину отказа и результат выполнения.")
+                                        playEventSound("error")
+                                    }
                                     else if (role == "DONE") playEventSound("success")
                                     else playEventSound("progress")
                                 }
@@ -1421,7 +1591,18 @@ runOnUiThread {
                             if (failedJob.isNotBlank()) append("\nЗадача с ошибкой: ").append(failedJob)
                         }
                         runOnUiThread {
-                            addMessage("Ход разработки", message)
+                            updateLiveActivity(
+                                if (failedStep.isNotBlank() || failedJob.isNotBlank()) "Ошибка на этапе выполнения"
+                                else if (allJobsComplete) "Проверки GitHub Actions завершены"
+                                else "Аша выполняет автономную задачу",
+                                buildString {
+                                    append("Сессия #$runId · завершено этапов: $completedSteps")
+                                    if (currentStep.isNotBlank()) append(" · Сейчас: ").append(currentStep)
+                                    if (failedStep.isNotBlank()) append(" · Ошибка: ").append(failedStep)
+                                    if (failedJob.isNotBlank()) append(" · Job: ").append(failedJob)
+                                }
+                            )
+                            appendLiveActivityLog("ПРОГРЕСС", message.replace("\n", " · "), failedStep.isNotBlank() || failedJob.isNotBlank())
                             if (failedStep.isNotBlank() || failedJob.isNotBlank()) {
                                 playEventSound("error")
                                 status.text = "Автономная разработка · ошибка"
@@ -1435,6 +1616,8 @@ runOnUiThread {
                         val success = failedStep.isBlank() && failedJob.isBlank()
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         runOnUiThread {
+                            finishLiveActivity(success, if (success) "Сессия #$runId завершена. Проверь итоговый Draft PR и CI." else "Сессия #$runId завершилась с ошибкой. Изменения не приняты.")
+                            appendLiveActivityLog("ЗАВЕРШЕНИЕ", if (success) "Все этапы workflow завершились успешно." else "Проверки завершились с ошибкой.", !success)
                             addMessage("Ход разработки", if (success) "Сессия #$runId завершена. Итоговый результат и Draft PR проверь в GitHub Actions." else "Сессия #$runId завершилась с ошибкой. Изменения не считаются принятыми без успешных тестов и ревью.")
                             playEventSound(if (success) "success" else "error")
                             status.text = if (success) "Автономная сессия завершена успешно" else "Автономная сессия завершилась с ошибкой"
@@ -1444,6 +1627,11 @@ runOnUiThread {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    val diagnostic = "${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
+                    if (diagnostic != lastAutonomousPollError) {
+                        lastAutonomousPollError = diagnostic
+                        appendLiveActivityLog("ОШИБКА МОНИТОРИНГА", diagnostic, true)
+                    }
                     status.text = "Автономная сессия · обновление статуса временно недоступно"
                 }
             } finally {
