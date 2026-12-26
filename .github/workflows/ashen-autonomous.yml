@@ -82,8 +82,12 @@ jobs:
           ASHEN_GOAL_FOR_PR: ${{ inputs.goal }}
         run: |
           BASE_BRANCH="ashen/deterministic-chair-builder"
-          git fetch origin "$BASE_BRANCH"
+          git fetch origin "$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
           COUNT="$(git rev-list --count "origin/$BASE_BRANCH"..HEAD)"
+          if ! git merge-base --is-ancestor "origin/$BASE_BRANCH" HEAD; then
+            echo "Target branch moved during the autonomous run; refusing to publish stale work."
+            exit 1
+          fi
           if [ "$COUNT" -eq 0 ]; then
             echo "No independently approved changes were produced."
             echo "created=false" >> "$GITHUB_OUTPUT"
