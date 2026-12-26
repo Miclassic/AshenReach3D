@@ -75,7 +75,7 @@ def task_limit(value=None):
 
 def redact_secrets(value):
     """Remove provider and GitHub credentials before any output reaches progress logs."""
-    output = re.sub(r"(?i)(Bearer\\s+)[^\\s\\\"']+", r"\\1[REDACTED]", str(value))
+    output = re.sub(r"(?i)(Bearer\s+)[^\s\"']+", r"\1[REDACTED]", str(value))
     return re.sub(
         r"(?i)(?:gsk_|sk-or-|github_pat_|gh[pousr]_)[A-Za-z0-9_]{8,}",
         "[REDACTED_TOKEN]", output
