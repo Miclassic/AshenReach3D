@@ -187,10 +187,14 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer"):
     for index, provider in enumerate(ordered):
         config = PROVIDERS[provider]
         model = _model(provider, purpose)
-        payload = json.dumps({
-            "model": model, "temperature": temperature,
-            "max_tokens": max_tokens, "messages": messages,
-        }, ensure_ascii=False).encode("utf-8")
+        request_body = {
+            "model": model, "temperature": temperature, "messages": messages,
+        }
+        if provider == "groq":
+            request_body["max_completion_tokens"] = max_tokens
+        else:
+            request_body["max_tokens"] = max_tokens
+        payload = json.dumps(request_body, ensure_ascii=False).encode("utf-8")
         headers = {
             "Authorization": "Bearer " + os.environ[config["key_env"]].strip(),
             "Content-Type": "application/json",
