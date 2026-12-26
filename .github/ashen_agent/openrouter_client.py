@@ -8,10 +8,11 @@ import urllib.request
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "recursive/flint-v1.1:free"
 DEFAULT_FALLBACK_MODEL = "particle-ai/particle-1:free"
-DEFAULT_PLANNER_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
-# Keep the planner resilient without depending on the random free router alone.
+# Current OpenRouter catalog (checked 2026-12-26). Prefer instruction-tuned
+# text models for the planner; avoid vision/decision-only models and stale IDs.
+DEFAULT_PLANNER_MODEL = "google/gemma-4-26b-a4b-it:free"
 DEFAULT_PLANNER_FALLBACK_MODEL = (
-    "nvidia/nemotron-3.5-super-vl:free,openrouter/free"
+    "google/gemma-4-31b-it:free,openrouter/free"
 )
 
 
@@ -66,6 +67,34 @@ def _is_invalid_model_error(status, detail):
     )
 
 
+def response_diagnostics(data):
+    """Return safe routing/termination metadata without logging prompts or reasoning."""
+    if not isinstance(data, dict):
+        return "response_type=invalid"
+    choices = data.get("choices") or []
+    choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+    message = choice.get("message") or {}
+    message = message if isinstance(message, dict) else {}
+    usage = data.get("usage") or {}
+    usage = usage if isinstance(usage, dict) else {}
+    details = usage.get("completion_tokens_details") or {}
+    details = details if isinstance(details, dict) else {}
+    values = {
+        "served_model": data.get("model"),
+        "provider": data.get("provider"),
+        "finish_reason": choice.get("finish_reason"),
+        "native_finish_reason": choice.get("native_finish_reason"),
+        "completion_tokens": usage.get("completion_tokens"),
+        "reasoning_tokens": details.get("reasoning_tokens"),
+        "message_role": message.get("role"),
+        "tool_calls": len(message.get("tool_calls") or []),
+    }
+    return " ".join(
+        key + "=" + str(value).replace(" ", "_")[:100]
+        for key, value in values.items() if value is not None
+    ) or "metadata=unavailable"
+
+
 def chat_completion(messages, max_tokens, temperature, purpose="agent"):
     """Try a bounded ordered model chain; never retry a rate-limit response."""
     api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
@@ -76,10 +105,16 @@ def chat_completion(messages, max_tokens, temperature, purpose="agent"):
     models = _model_chain(purpose)
     failures = []
     for index, model in enumerate(models):
-        payload = json.dumps({
+        payload_data = {
             "model": model, "temperature": temperature,
             "max_tokens": max_tokens, "messages": messages,
-        }, ensure_ascii=False).encode("utf-8")
+        }
+        # The planner needs a short machine-readable decision, not hidden
+        # chain-of-thought. Disable reasoning where the model supports it so
+        # the output budget is available for TASK:/DONE.
+        if purpose in ("planner", "planner-retry"):
+            payload_data["reasoning"] = {"enabled": False}
+        payload = json.dumps(payload_data, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(API_URL, data=payload, headers={
             "Authorization": "Bearer " + api_key,
             "Content-Type": "application/json",
@@ -95,10 +130,12 @@ def chat_completion(messages, max_tokens, temperature, purpose="agent"):
                 raise RuntimeError("OpenRouter returned an invalid response object.")
             answer = response_text(data)
             if not answer:
-                failures.append(model + ": empty response content")
-                print("OPENROUTER_EMPTY_RESPONSE=" + model, flush=True)
+                diagnostic = response_diagnostics(data)
+                failures.append(model + ": empty response content (" + diagnostic + ")")
+                print("OPENROUTER_EMPTY_RESPONSE=" + model + " " + diagnostic, flush=True)
                 continue
-            print("OPENROUTER_MODEL=" + model + " PURPOSE=" + purpose, flush=True)
+            print("OPENROUTER_MODEL=" + model + " PURPOSE=" + purpose +
+                  " " + response_diagnostics(data), flush=True)
             return data
         except urllib.error.HTTPError as exc:
             raw = exc.read().decode("utf-8", errors="replace")
