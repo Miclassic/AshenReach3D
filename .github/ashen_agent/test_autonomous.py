@@ -13,9 +13,9 @@ class DeterministicPlannerTests(unittest.TestCase):
         self.assertEqual(autonomous.task_limit("invalid"), 1)
 
     def test_secret_redaction_covers_provider_and_github_tokens(self):
-        sample = "Bearer abc.def gsk_123456789012345 sk-or-v1_abcdefghijk github_pat_abcdefghijk ghp_abcdefghijk"
+        sample = "Bearer abc.def gsk_123456789012345 sk-or-v1-abcdef0123456789 sk-or-v1_abcdefghijk github_pat_abcdefghijk ghp_abcdefghijk"
         redacted = autonomous.redact_secrets(sample)
-        for token in ("abc.def", "gsk_123456789012345", "sk-or-v1_abcdefghijk",
+        for token in ("abc.def", "gsk_123456789012345", "sk-or-v1-abcdef0123456789", "sk-or-v1_abcdefghijk",
                       "github_pat_abcdefghijk", "ghp_abcdefghijk"):
             self.assertNotIn(token, redacted)
 

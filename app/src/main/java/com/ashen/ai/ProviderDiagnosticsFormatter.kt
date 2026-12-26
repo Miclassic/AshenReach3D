@@ -11,6 +11,16 @@ data class ProviderAttemptRecord(
 
 /** Builds user-facing provider diagnostics only from observed runtime events. */
 object ProviderDiagnosticsFormatter {
+    fun shouldRetryIncompleteReview(attempts: List<ProviderAttemptRecord>): Boolean =
+        attempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }
+
+    fun shouldRunIndependentReview(
+        isViewportReview: Boolean, hasImage: Boolean, hasBothProviders: Boolean,
+        isProviderDiagnostics: Boolean, promptLength: Int, hasSceneContext: Boolean,
+        hasWebContext: Boolean, wantsReferences: Boolean
+    ): Boolean = !isViewportReview && !hasImage && hasBothProviders &&
+        (isProviderDiagnostics || promptLength >= 350 || hasSceneContext || hasWebContext || wantsReferences)
+
     fun format(attempts: List<ProviderAttemptRecord>): String {
         val providers = listOf("Groq", "OpenRouter")
         val report = mutableListOf<String>()
@@ -21,9 +31,7 @@ object ProviderDiagnosticsFormatter {
                 report += "$provider: запрос не выполнялся."
                 continue
             }
-            val latest = events.lastOrNull {
-                it.outcome in setOf("success", "http_error", "transport_or_parse_error", "started")
-            } ?: events.last()
+            val latest = events.lastOrNull { it.outcome != "started" } ?: events.last()
             val status = when (latest.outcome) {
                 "success" -> "успешный ответ, HTTP ${latest.httpCode ?: "не указан"}."
                 "http_error" -> "HTTP-ошибка ${latest.httpCode ?: "не указан"}."
@@ -31,7 +39,9 @@ object ProviderDiagnosticsFormatter {
                 "invalid_completion" -> "HTTP ${latest.httpCode ?: "не указан"}, провайдер вернул непригодное содержимое: ${latest.detail.ifBlank { "причина не указана" }}."
                 "transport_or_parse_error" -> "ошибка транспорта/разбора: ${latest.detail.ifBlank { "подробности отсутствуют" }}."
                 "started" -> "запрос начат, но результат не зарегистрирован."
-                else -> "${latest.outcome}."
+                "review_validated" -> "ответ независимой проверки получен и JSON разобран, HTTP ${latest.httpCode ?: "не указан"}."
+                "review_failed" -> "независимая проверка не завершена: ${latest.detail.ifBlank { "причина не указана" }}."
+                else -> "неизвестный результат попытки (${latest.outcome})."
             }
             report += "$provider (${latest.model}): $status"
         }

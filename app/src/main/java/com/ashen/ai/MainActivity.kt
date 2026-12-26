@@ -1242,7 +1242,7 @@ class MainActivity : Activity() {
                         if (retryDelay <= 30000L) {
                             runOnUiThread { appendLiveActivityLog("ПОВТОР", "Единственный провайдер вернул временную ошибку. Повторяю один раз после паузы.", true) }
                             Thread.sleep(maxOf(2100L, retryDelay + 100L))
-                            return executeProviderRequest(requestBody, allowReducedPayloadRetry, excludedProvider, false)
+                            return executeProviderRequest(requestBody, allowReducedPayloadRetry, excludedProvider, false, purpose)
                         }
                     }
                     throw Exception("Не удалось получить ответ ни от одного настроенного провайдера. " + failures.joinToString(" | "))
@@ -1414,9 +1414,11 @@ class MainActivity : Activity() {
                     throw Exception("Модель вернула ответ, который не удалось разобрать как JSON: ${responseText.take(300)}", e)
                 }
                 var independentReviewDetails = ""
-                val needsIndependentReview = !isViewportReview && imageForModel == null &&
-                    groqKey.isNotBlank() && openRouterKey.isNotBlank() &&
-                    (prompt.length >= 350 || sceneContext.isNotBlank() || webContext.isNotBlank() || wantsReferences)
+                val isProviderDiagnostics = Regex("(?iu)(самодиагностик|провайдер|доступност.{0,30}(groq|openrouter)|(groq|openrouter).{0,30}доступност)").containsMatchIn(prompt)
+                val needsIndependentReview = ProviderDiagnosticsFormatter.shouldRunIndependentReview(
+                    isViewportReview, imageForModel != null, groqKey.isNotBlank() && openRouterKey.isNotBlank(),
+                    isProviderDiagnostics, prompt.length, sceneContext.isNotBlank(), webContext.isNotBlank(), wantsReferences
+                )
                 if (needsIndependentReview) {
                     try {
                         val reviewSystem = "Ты — независимый проверяющий ответов Ashen. Сравни запрос пользователя с предложенным JSON-ответом. Не переписывай ответ и не создавай actions. Ищи только существенные пропуски, противоречия и неподтверждённые заявления. Верни строго JSON: {\"issues\":[\"...\"]}. Если существенных проблем нет, верни пустой issues."
@@ -1435,7 +1437,7 @@ class MainActivity : Activity() {
                                 reviewBody, excludedProvider = activeProvider, purpose = "independent_review"
                             )
                         } catch (firstReviewError: Exception) {
-                            if (!firstReviewError.message.orEmpty().contains("finish_reason=length")) throw firstReviewError
+                            if (!ProviderDiagnosticsFormatter.shouldRetryIncompleteReview(providerAttempts)) throw firstReviewError
                             runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Ответ обрезан лимитом генерации. Повторяю один раз с увеличенным лимитом 1200 токенов.", true) }
                             val expandedReviewBody = JSONObject(reviewBody.toString()).put("max_tokens", 1200)
                             reviewResult = executeProviderRequest(
@@ -1464,7 +1466,14 @@ class MainActivity : Activity() {
                             val findings = (0 until issues.length()).mapNotNull { i ->
                                 issues.optString(i).takeIf { it.isNotBlank() }
                             }
-                            providerAttempts.add(ProviderAttemptRecord(reviewResult.third, "openrouter/free", "independent_review", "review_validated", reviewResult.first))
+                            val successfulReviewAttempt = providerAttempts.lastOrNull {
+                                it.purpose == "independent_review" && it.outcome == "success"
+                            }
+                            providerAttempts.add(ProviderAttemptRecord(
+                                reviewResult.third,
+                                successfulReviewAttempt?.model ?: if (reviewResult.third == "Groq") "openai/gpt-oss-120b" else "openrouter/free",
+                                "independent_review", "review_validated", reviewResult.first
+                            ))
                             independentReviewDetails = if (findings.isNotEmpty()) {
                                 "Независимая проверка вторым провайдером обнаружила замечания: " +
                                     findings.take(3).joinToString("; ")
@@ -1475,13 +1484,17 @@ class MainActivity : Activity() {
                     } catch (reviewError: Exception) {
                         // A failed optional review must not discard the primary valid answer.
                         val reason = "${reviewError.javaClass.simpleName}: ${reviewError.message ?: "без подробностей"}".take(220)
-                        providerAttempts.add(ProviderAttemptRecord(if (activeProvider == "Groq") "OpenRouter" else "Groq", "independent-review", "independent_review", "review_failed", null, reason))
+                        val lastReviewAttempt = providerAttempts.lastOrNull { it.purpose == "independent_review" }
+                        val reviewProvider = lastReviewAttempt?.provider ?: if (activeProvider == "Groq") "OpenRouter" else "Groq"
+                        val reviewModel = lastReviewAttempt?.model ?: if (reviewProvider == "Groq") "openai/gpt-oss-120b" else "openrouter/free"
+                        providerAttempts.add(ProviderAttemptRecord(
+                            reviewProvider, reviewModel, "independent_review", "review_failed", lastReviewAttempt?.httpCode, reason
+                        ))
                         runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Не выполнена: $reason", true) }
                         independentReviewDetails = "Независимая проверка вторым провайдером НЕ выполнена: $reason. Основной ответ сохранён."
                     }
                 }
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
-                val isProviderDiagnostics = Regex("(?iu)(самодиагностик|провайдер|доступност.{0,30}(groq|openrouter)|(groq|openrouter).{0,30}доступност)").containsMatchIn(prompt)
                 var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
                 val baseDetails = cleanAssistantField(parsed.optString("details", ""))
                 var details = listOf(baseDetails, independentReviewDetails).filter { it.isNotBlank() }.joinToString("\n")

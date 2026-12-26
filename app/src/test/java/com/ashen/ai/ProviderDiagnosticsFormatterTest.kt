@@ -5,6 +5,24 @@ import org.junit.Test
 
 class ProviderDiagnosticsFormatterTest {
     @Test
+    fun independentReviewRetryUsesRecordedIncompleteOutcomeNotLocalizedErrorText() {
+        assertTrue(ProviderDiagnosticsFormatter.shouldRetryIncompleteReview(listOf(
+            ProviderAttemptRecord("OpenRouter", "openrouter/free", "independent_review", "incomplete_completion", 200,
+                "finish_reason=stop, content_present=false")
+        )))
+        assertFalse(ProviderDiagnosticsFormatter.shouldRetryIncompleteReview(listOf(
+            ProviderAttemptRecord("OpenRouter", "openrouter/free", "independent_review", "invalid_completion", 200)
+        )))
+    }
+
+    @Test
+    fun providerDiagnosticsForcesIndependentReviewEvenForShortPrompts() {
+        assertTrue(ProviderDiagnosticsFormatter.shouldRunIndependentReview(false, false, true, true, 48, false, false, false))
+        assertFalse(ProviderDiagnosticsFormatter.shouldRunIndependentReview(false, false, false, true, 48, false, false, false))
+        assertFalse(ProviderDiagnosticsFormatter.shouldRunIndependentReview(true, false, true, true, 48, false, false, false))
+    }
+
+    @Test
     fun successfulPrimaryAndUnfinishedSecondProviderAreNotReportedAsBothUnavailable() {
         val report = ProviderDiagnosticsFormatter.format(listOf(
             ProviderAttemptRecord("Groq", "openai/gpt-oss-120b", "primary", "success", 200),
@@ -32,11 +50,15 @@ class ProviderDiagnosticsFormatterTest {
             ProviderAttemptRecord("OpenRouter", "model-b", "independent_review", "review_failed", null, "HTTP 503")
         ))
         assertTrue(failed.contains("Независимая проверка: НЕ выполнена. HTTP 503"))
+        assertTrue(failed.contains("OpenRouter (model-b): независимая проверка не завершена: HTTP 503."))
+        assertFalse(failed.contains("review_failed"))
 
         val passed = ProviderDiagnosticsFormatter.format(listOf(
             ProviderAttemptRecord("Groq", "model-a", "primary", "success", 200),
             ProviderAttemptRecord("OpenRouter", "model-b", "independent_review", "review_validated", 200)
         ))
         assertTrue(passed.contains("Независимая проверка: выполнена вторым провайдером"))
+        assertTrue(passed.contains("OpenRouter (model-b): ответ независимой проверки получен и JSON разобран, HTTP 200."))
+        assertFalse(passed.contains("review_validated"))
     }
 }

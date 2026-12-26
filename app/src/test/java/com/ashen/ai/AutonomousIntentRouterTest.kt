@@ -24,6 +24,8 @@ class AutonomousIntentRouterTest {
         assertFalse(AutonomousIntentRouter.shouldDispatch("Проведи диагностику кода ASHEN ENGINE, но не запускай GitHub Actions."))
         assertFalse(AutonomousIntentRouter.shouldDispatch("Запусти автономную разработку, но без запуска workflow и автономного агента."))
         assertFalse(AutonomousIntentRouter.shouldDispatch("Do not run GitHub Actions; just check the providers in chat."))
+        assertFalse(AutonomousIntentRouter.shouldDispatch("Проведи диагностику кода ASHEN ENGINE.\nНе запускай GitHub Actions."))
+        assertFalse(AutonomousIntentRouter.shouldDispatch("Проведи диагностику кода ASHEN ENGINE. " + "Подробный контекст ".repeat(12) + "\nНе запускай GitHub Actions."))
     }
 
     @Test
