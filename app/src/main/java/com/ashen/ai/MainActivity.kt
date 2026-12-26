@@ -1069,7 +1069,7 @@ class MainActivity : Activity() {
                     is String -> contentValue
                     is JSONArray -> (0 until contentValue.length()).mapNotNull { i ->
                         contentValue.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() }
-                    }.joinToString("\\n")
+                    }.joinToString("\n")
                     else -> ""
                 }.trim()
                 if (responseText.isBlank()) {
