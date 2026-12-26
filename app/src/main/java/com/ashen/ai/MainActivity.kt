@@ -830,7 +830,7 @@ class MainActivity : Activity() {
         if (visualAnalysis) beginScan()
         worker.execute {
             try {
-                fun executeProviderRequest(requestBody: JSONObject): Triple<Int, String, String> {
+                fun executeProviderRequest(requestBody: JSONObject, allowReducedImageRetry: Boolean = false): Triple<Int, String, String> {
                     val imageRequest = requestBody.toString().contains("\"image_url\"")
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
                         (requestBody.optJSONArray("messages")?.toString()?.length ?: 0) / 3).coerceAtLeast(1)
@@ -893,6 +893,9 @@ class MainActivity : Activity() {
                             }
                             val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
                             failures.add("$providerName HTTP $responseCode: ${responseBody.take(220)}")
+                            if (responseCode == 413 && allowReducedImageRetry) {
+                                return Triple(responseCode, responseBody, providerName)
+                            }
                             if (responseCode == 413 || (responseCode == 400 && shouldRetry.equals("false", true))) {
                                 throw Exception("$providerName отклонил запрос как слишком большой или неповторяемый (X-Should-Retry=$shouldRetry). Не отправляю тот же payload второму провайдеру; требуется уменьшить запрос.")
                             }
@@ -973,7 +976,7 @@ class MainActivity : Activity() {
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))
-                var (code, raw, activeProvider) = executeProviderRequest(body)
+                var (code, raw, activeProvider) = executeProviderRequest(body, isViewportReview)
                 if (isViewportReview && code == 413 && imageForModel != null) {
                     val factor = 512f / maxOf(imageForModel.width, imageForModel.height).toFloat()
                     val retryBitmap = Bitmap.createScaledBitmap(imageForModel,
