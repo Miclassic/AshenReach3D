@@ -841,7 +841,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             (surfaceView.width.toFloat() / surfaceView.height.toFloat()).coerceIn(0.35f, 3f) else 1f
         val limitingAspect = minOf(1f, aspect)
         val requiredDepth = radius + (1.55f * radius) / (0.72f * limitingAspect)
-        cameraZoom = (4.2f / requiredDepth).coerceIn(0.15f, 8f)
+        // Keep a generous framing margin so the QA capture includes peripheral room objects.
+        cameraZoom = (4.2f / (requiredDepth * 1.30f)).coerceIn(0.15f, 8f)
         NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
         NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
     }
@@ -1232,7 +1233,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     /** Build the complete room demo atomically; previous model objects survive until upload succeeds. */
     private fun createRoomDemo(action: JSONObject): Boolean {
-        val shadeColor = ProceduralRoomDemo.normalizeShadeColor(action.optString("shade_color", "green"))
+        val shadeColor = ProceduralRoomDemo.parseShadeColor(action.optString("shade_color", "green")) ?: return false
         val parts = try { ProceduralRoomDemo.roomScene(shadeColor) } catch (_: Throwable) { return false }
         if (parts.isEmpty() || parts.size + 2 > 256) return false
         if (sceneObjects.size + parts.size > 256) return false
@@ -1276,7 +1277,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         activeObjectId = created.firstOrNull { it.name == "Стол · столешница" }?.id ?: created.first().id
         getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit().putString("lamp_shade_color", shadeColor).apply()
-        NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
+        NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 3.2f, true)
         refreshObjectPicker()
         activeObjectId?.let { selectSceneObject(it) }
         return true
@@ -1285,7 +1286,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     /** Replaces only the lamp group. Desk, chair, typewriter and room geometry retain their IDs. */
     private fun redesignLamp(action: JSONObject): Boolean {
         val storedColor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("lamp_shade_color", "green") ?: "green"
-        val shadeColor = ProceduralRoomDemo.normalizeShadeColor(action.optString("shade_color", storedColor))
+        val shadeColor = ProceduralRoomDemo.parseShadeColor(action.optString("shade_color", storedColor)) ?: return false
         val parts = try { ProceduralRoomDemo.redesignedLamp(shadeColor) } catch (_: Throwable) { return false }
         if (parts.isEmpty() || sceneObjects.size + parts.size > 256) return false
         if (parts.any { it.mesh.validate().isNotEmpty() ||
@@ -1343,6 +1344,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         "yellow" -> floatArrayOf(0.95f, 0.72f, 0.10f)
         "purple" -> floatArrayOf(0.58f, 0.16f, 0.88f)
         "orange" -> floatArrayOf(0.95f, 0.34f, 0.06f)
+        "pink" -> floatArrayOf(0.95f, 0.28f, 0.58f)
+        "brown" -> floatArrayOf(0.48f, 0.22f, 0.10f)
+        "gray" -> floatArrayOf(0.48f, 0.52f, 0.58f)
+        "silver" -> floatArrayOf(0.70f, 0.76f, 0.82f)
+        "gold" -> floatArrayOf(0.95f, 0.68f, 0.12f)
+        "teal" -> floatArrayOf(0.05f, 0.72f, 0.68f)
         else -> floatArrayOf(0.90f, 0.78f, 0.54f)
     }
 
@@ -1367,6 +1374,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             "yellow" -> intArrayOf(0xff594414.toInt(), 0xffa88321.toInt(), 0xffe6c24b.toInt())
             "purple" -> intArrayOf(0xff321744.toInt(), 0xff63328a.toInt(), 0xff9b63c2.toInt())
             "orange" -> intArrayOf(0xff59280e.toInt(), 0xffa64a16.toInt(), 0xffdf7a2d.toInt())
+            "pink" -> intArrayOf(0xff61243d.toInt(), 0xffb94d7a.toInt(), 0xffed91b5.toInt())
+            "brown" -> intArrayOf(0xff2e1b12.toInt(), 0xff68432b.toInt(), 0xffa87950.toInt())
+            "gray" -> intArrayOf(0xff303840.toInt(), 0xff68727c.toInt(), 0xffaab2b8.toInt())
+            "silver" -> intArrayOf(0xff4c555d.toInt(), 0xff9ca7b0.toInt(), 0xffe0e5e8.toInt())
+            "gold" -> intArrayOf(0xff65451f.toInt(), 0xffb58a43.toInt(), 0xfff0cb70.toInt())
+            "teal" -> intArrayOf(0xff073c40.toInt(), 0xff087f83.toInt(), 0xff4ac4bd.toInt())
             "cream" -> intArrayOf(0xff8b7857.toInt(), 0xffd5c49e.toInt(), 0xfff0e2c2.toInt())
             "glow" -> intArrayOf(0xffffb94f.toInt(), 0xffffdf91.toInt(), 0xfffff0c4.toInt())
             else -> intArrayOf(0xff343434.toInt(), 0xff777777.toInt(), 0xffaaaaaa.toInt())
