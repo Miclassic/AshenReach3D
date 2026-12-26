@@ -1119,9 +1119,11 @@ class MainActivity : Activity() {
                             val findings = (0 until issues.length()).mapNotNull { i ->
                                 issues.optString(i).takeIf { it.isNotBlank() }
                             }
-                            if (findings.isNotEmpty()) {
-                                independentReviewDetails = "Независимая проверка вторым провайдером обнаружила замечания: " +
+                            independentReviewDetails = if (findings.isNotEmpty()) {
+                                "Независимая проверка вторым провайдером обнаружила замечания: " +
                                     findings.take(3).joinToString("; ")
+                            } else {
+                                "Независимая проверка вторым провайдером выполнена: существенных замечаний не найдено."
                             }
                         }
                     } catch (reviewError: Exception) {
