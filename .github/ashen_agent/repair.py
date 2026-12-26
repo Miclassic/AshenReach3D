@@ -52,13 +52,12 @@ def resolve_requested_targets(paths, task):
 
 def focused_symbol_excerpt(path, lines, task):
     """Return imports/type declarations plus one requested Kotlin/Java function."""
-    symbols = re.findall(
-        r"(?i)(?:function|method|fun)\s+([A-Za-z_][A-Za-z0-9_]*)", task
-    )
-    if not symbols:
-        symbols = re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", task)
+    # Planner wording commonly places "function" after the signature, e.g.
+    # "implement formatReferences(refs: List<Reference>) function in ...".
+    # Extract call-shaped identifiers and select the first actual declaration.
+    symbols = re.findall(r"\\b([A-Za-z_][A-Za-z0-9_]*)\\s*\\(", task)
     symbol = next((name for name in symbols
-                   if any(re.search(r"\bfun\s+" + re.escape(name) + r"\s*\(", line)
+                   if any(re.search(r"\\bfun\\s+" + re.escape(name) + r"\\s*\\(", line)
                           for line in lines)), None)
     selected = set()
     for i, line in enumerate(lines):
