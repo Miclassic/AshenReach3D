@@ -34,7 +34,7 @@ class MainActivity : Activity() {
     }
 
     private fun resolvedOpenRouterApiKey(): String {
-        val explicit = resolvedOpenRouterApiKey().orEmpty().trim()
+        val explicit = prefs.getString("openrouter_api_key", "").orEmpty().trim()
         if (explicit.isNotBlank()) return explicit
         val legacy = prefs.getString("api_key", "").orEmpty().trim()
         return if (legacy.startsWith("sk-or-")) legacy else ""
