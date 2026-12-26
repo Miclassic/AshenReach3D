@@ -4,6 +4,7 @@ import base64, json, os, pathlib, re, subprocess, sys, time, urllib.error, urlli
 
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
+MAX_PLANNER_TASK_CHARS = 4096
 PROGRESS_SHA = None
 PROGRESS_EVENTS = []
 
@@ -239,8 +240,10 @@ def validate_planner_task(candidate):
     if not isinstance(candidate, str):
         raise ValueError("Planner task must be text.")
     task = re.sub(r"\s+", " ", candidate).strip().strip(chr(34) + chr(39) + chr(96))
-    if not 20 <= len(task) <= 1800:
-        raise ValueError("Planner task is outside safe length bounds.")
+    if not 20 <= len(task) <= MAX_PLANNER_TASK_CHARS:
+        raise ValueError(
+            f"Planner task is outside safe length bounds (20-{MAX_PLANNER_TASK_CHARS} characters)."
+        )
     return task
 
 
