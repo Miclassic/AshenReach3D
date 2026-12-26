@@ -282,7 +282,7 @@ Return DONE only when the user's requested goal is already fully implemented wit
 def plan(goal, state, completed, skipped=None):
     """Select work deterministically; the LLM is never used to invent a task."""
     skipped = skipped or []
-    text_goal = re.sub(r"\\s+", " ", str(goal or "")).strip()
+    text_goal = re.sub(r"\s+", " ", str(goal or "")).strip()
     normalized = text_goal.lower()
     generic_goal = (
         "inspect the existing ashen engine code" in normalized
@@ -296,8 +296,8 @@ def plan(goal, state, completed, skipped=None):
         return task
 
     matches = re.findall(
-        r"--- (app/src/main/[A-Za-z0-9_./-]+\\.(?:kt|cpp|h|vert|frag)):(\\d+) "
-        r"\\((TODO|FIXME|XXX|NotImplementedError|NotImplementedException)\\) ---",
+        r"--- (app/src/main/[A-Za-z0-9_./-]+\.(?:kt|cpp|h|vert|frag)):(\d+) "
+        r"\((TODO|FIXME|XXX|NotImplementedError|NotImplementedException)(?:\s*:[^)]*)?\) ---",
         state, flags=re.IGNORECASE
     )
     for path, line, marker in matches:
