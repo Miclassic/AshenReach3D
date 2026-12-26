@@ -774,7 +774,10 @@ class MainActivity : Activity() {
                     if (directImageBitmap != null) directImageBitmap.recycle()
                     if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
-                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
+                val requestSystem = if (isViewportReview) {
+                    "Ты — визуальный контролёр ASHEN ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
+                } else system
+                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
                 if (!isViewportReview) {
                     val history = recentConversationMessages()
                     for (i in 0 until history.length()) messages.put(history.getJSONObject(i))
@@ -799,7 +802,7 @@ class MainActivity : Activity() {
                             "\\n\\nПовторная облегчённая визуальная проверка. Если лимит снова превышен, не делай выводов."))
                         .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + retryEncoded))))
                     val retryBody = JSONObject().put("model", "qwen/qwen3.8-27b")
-                        .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(retryMessage))
+                        .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
                         .put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
                     val retryConn = (URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
