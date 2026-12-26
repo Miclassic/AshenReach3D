@@ -1503,8 +1503,12 @@ class MainActivity : Activity() {
                     details = ProviderDiagnosticsFormatter.format(providerAttempts)
                     runOnUiThread { appendLiveActivityLog("ИТОГ ДИАГНОСТИКИ", "Отчёт сформирован по журналу реальных попыток, без выводов модели.") }
                 }
-                val important = cleanAssistantField(parsed.optString("important", ""))
-                val watch = cleanAssistantField(parsed.optString("watch", ""))
+                val important = if (isProviderDiagnostics) {
+                    ProviderDiagnosticsFormatter.important(providerAttempts)
+                } else cleanAssistantField(parsed.optString("important", ""))
+                val watch = if (isProviderDiagnostics) {
+                    ProviderDiagnosticsFormatter.watch(providerAttempts)
+                } else cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
