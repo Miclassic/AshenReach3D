@@ -297,7 +297,7 @@ def plan(goal, state, completed, skipped=None):
 
     matches = re.findall(
         r"--- (app/src/main/[A-Za-z0-9_./-]+\.(?:kt|cpp|h|vert|frag)):(\d+) "
-        r"\((TODO|FIXME|XXX|NotImplementedError|NotImplementedException)(?:\s*:[^)]*)?\) ---",
+        r"\((?:[^)]*?\b)?(TODO|FIXME|XXX|NotImplementedError|NotImplementedException)(?:\s*:[^)]*)?\) ---",
         state, flags=re.IGNORECASE
     )
     for path, line, marker in matches:
