@@ -89,18 +89,20 @@ jobs:
           ref: ${{ steps.params.outputs.target_branch }}
           fetch-depth: 0
 
-      # The app's live-console APK expects COMMAND/OUTPUT/COMMAND_RESULT events.
-      # Keep the engine source on target_branch, but load the coordinator from the
-      # live-console branch until that PR is explicitly merged.
-      - name: Load versioned OpenRouter agent implementation
+      # Load the coordinator from the exact commit that defined this workflow.
+      # This keeps workflow and agent code in sync; target_branch remains the engine
+      # checkout that the coordinator is allowed to modify.
+      - name: Load versioned ASHEN agent implementation
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
         run: |
-          git fetch --no-tags origin main
-          git show FETCH_HEAD:.github/ashen_agent/autonomous.py > "$RUNNER_TEMP/ashen-autonomous.py"
-          git show FETCH_HEAD:.github/ashen_agent/autonomous.py > ".github/ashen_agent/autonomous.py"
-          for file in repair.py openrouter_client.py test_autonomous.py test_repair_budget.py test_openrouter_client.py; do
-            git show "FETCH_HEAD:.github/ashen_agent/$file" > ".github/ashen_agent/$file"
+          git fetch --no-tags origin "$WORKFLOW_SHA"
+          for file in autonomous.py repair.py openrouter_client.py test_autonomous.py test_repair_budget.py test_openrouter_client.py; do
+            git show "$WORKFLOW_SHA:.github/ashen_agent/$file" > ".github/ashen_agent/$file"
           done
+          cp ".github/ashen_agent/autonomous.py" "$RUNNER_TEMP/ashen-autonomous.py"
           grep -q 'OPENROUTER_API_KEY' "$RUNNER_TEMP/ashen-autonomous.py"
+          grep -q 'GROQ_API_KEY' "$RUNNER_TEMP/ashen-autonomous.py"
 
       - name: Initialize live progress channel
         run: git push --force origin HEAD:refs/heads/ashen-progress
@@ -140,7 +142,10 @@ jobs:
 
       - name: Run autonomous plan, implementation, tests and independent review
         env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ASHEN_DEVELOPER_PROVIDER_ORDER: ${{ vars.ASHEN_DEVELOPER_PROVIDER_ORDER || 'groq,openrouter' }}
+          ASHEN_REVIEWER_PROVIDER_ORDER: ${{ vars.ASHEN_REVIEWER_PROVIDER_ORDER || 'openrouter,groq' }}
           GITHUB_TOKEN: ${{ github.token }}
           ASHEN_GOAL: ${{ steps.params.outputs.goal }}
           ASHEN_MAX_TASKS: ${{ steps.params.outputs.max_tasks }}
