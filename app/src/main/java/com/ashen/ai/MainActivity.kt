@@ -1028,6 +1028,7 @@ class MainActivity : Activity() {
                         val separator = credentialAndModel.indexOf('|')
                         val apiKey = credentialAndModel.substring(0, separator)
                         val modelId = credentialAndModel.substring(separator + 1)
+                        runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "Запрос: $providerName · $modelId") }
                         var requestConnection: HttpURLConnection? = null
                         try {
                             val providerBody = JSONObject(requestBody.toString()).put("model", modelId)
@@ -1081,6 +1082,7 @@ class MainActivity : Activity() {
                                     failures.add("$providerName returned unusable completion (finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson)")
                                     continue
                                 }
+                                runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "$providerName вернул корректный ответ · HTTP $responseCode") }
                                 return Triple(responseCode, responseBody, providerName)
                             }
                             val retryAfter = requestConnection.getHeaderField("Retry-After")?.toLongOrNull()
@@ -1091,6 +1093,9 @@ class MainActivity : Activity() {
                             }
                             val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
                             failures.add("$providerName HTTP $responseCode: ${responseBody.take(220)}")
+                            runOnUiThread {
+                                appendLiveActivityLog("ПРОВАЙДЕР", "$providerName · HTTP $responseCode · ${responseBody.take(150)}", true)
+                            }
                             if (responseCode == 413 && allowReducedPayloadRetry) {
                                 return Triple(responseCode, responseBody, providerName)
                             }
