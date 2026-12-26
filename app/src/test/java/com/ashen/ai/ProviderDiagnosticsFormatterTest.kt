@@ -14,10 +14,15 @@ class ProviderDiagnosticsFormatterTest {
     @Test
     fun dispatcherPreservesPinnedModelForIndependentReviewButKeepsConfiguredPrimaryModel() {
         assertTrue(ProviderDiagnosticsFormatter.resolveModel(
-            "independent_review", ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL, "openrouter/free"
+            "OpenRouter", "independent_review", ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL, "openrouter/free"
         ) == "google/gemma-4-26b-a4b-it:free")
-        assertTrue(ProviderDiagnosticsFormatter.resolveModel("primary", "", "openrouter/free") == "openrouter/free")
-        assertTrue(ProviderDiagnosticsFormatter.resolveModel("independent_review", null, "openrouter/free") == "openrouter/free")
+        assertTrue(ProviderDiagnosticsFormatter.resolveModel("OpenRouter", "primary", "", "openrouter/free") == "openrouter/free")
+        assertTrue(ProviderDiagnosticsFormatter.resolveModel("OpenRouter", "independent_review", null, "openrouter/free") == "openrouter/free")
+    }
+
+        assertTrue(ProviderDiagnosticsFormatter.resolveModel(
+            "Groq", "independent_review", ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL, "openai/gpt-oss-120b"
+        ) == "openai/gpt-oss-120b")
     }
 
     @Test
