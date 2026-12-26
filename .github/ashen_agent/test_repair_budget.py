@@ -128,7 +128,7 @@ class SceneContextDiagnosticsTest {
         }
         task = ("Implement per-component color and independent material assignment "
                 "for the scene model; add regression tests.")
-        with patch.object(repair.pathlib.Path, "read_text",
+        with patch.object(repair.pathlib.Path, "read_text", autospec=True,
                           side_effect=lambda self, **kwargs: sources[str(self)]):
             files, index = repair.context_files([test, activity, mesh], task)
         self.assertIn(mesh, files)
