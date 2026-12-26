@@ -327,7 +327,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                 for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=-point.y*1.55f/point.depth;
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
                     const float diffuse=std::max(0.0f,point.normal[0]*0.35f+point.normal[1]*0.82f+point.normal[2]*0.45f);
-                    const float customLighting=0.22f+0.78f*diffuse;
+                    const float customLighting=0.32f+0.68f*diffuse;
                     const float localLamp=point.localLamp;
                     for(int ch=0;ch<3;++ch){
                         const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
