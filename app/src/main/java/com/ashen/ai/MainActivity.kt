@@ -1140,7 +1140,10 @@ class MainActivity : Activity() {
                                 val tokenBudget = providerBody.optInt("max_tokens", 0)
                                 providerBody.remove("max_tokens")
                                 if (tokenBudget > 0) providerBody.put("max_completion_tokens", tokenBudget)
-                            } else if (providerBody.has("response_format")) {
+                            } else if (providerBody.has("response_format") && purpose != "independent_review") {
+                                // The pinned reviewer supports JSON, but not every free endpoint
+                                // necessarily advertises every optional parameter (e.g. reasoning).
+                                // Do not filter all eligible endpoints via require_parameters.
                                 val routing = providerBody.optJSONObject("provider") ?: JSONObject()
                                 routing.put("require_parameters", true)
                                 providerBody.put("provider", routing)
@@ -1206,8 +1209,16 @@ class MainActivity : Activity() {
                                 providerCooldownUntil[providerName] = System.currentTimeMillis() + (retryAfter ?: 30000L)
                             } else if (responseCode in listOf(502, 503, 504)) {
                                 providerCooldownUntil[providerName] = System.currentTimeMillis() + maxOf(2000L, retryAfter ?: 0L)
-                            } else if (responseCode in listOf(401, 403, 404)) {
+                            } else if (responseCode in listOf(401, 403)) {
                                 providerCooldownUntil[providerName] = System.currentTimeMillis() + 600000L
+                            } else if (responseCode == 404) {
+                                // OpenRouter can return 404 when routing filters leave no eligible
+                                // free endpoint; that is not proof the model/provider is unavailable.
+                                val noEndpoint = responseBody.contains("no endpoints", ignoreCase = true) ||
+                                    responseBody.contains("data policy", ignoreCase = true) ||
+                                    responseBody.contains("No endpoints found", ignoreCase = true)
+                                providerCooldownUntil[providerName] = System.currentTimeMillis() +
+                                    if (noEndpoint) 15000L else 600000L
                             }
                             val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
                             failures.add("$providerName HTTP $responseCode: ${responseBody.take(220)}")
