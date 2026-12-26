@@ -99,7 +99,7 @@ jobs:
 
           This is a draft PR. No automatic merge or release was performed.
           EOF
-          printf '\\nGoal: %s\\n' "$ASHEN_GOAL_FOR_PR" >> "$RUNNER_TEMP/ashen-pr-body.md"
+          printf '\nGoal: %s\n' "$ASHEN_GOAL_FOR_PR" >> "$RUNNER_TEMP/ashen-pr-body.md"
           gh pr create --draft \
             --base "$BASE_BRANCH" \
             --head "$BRANCH" \
