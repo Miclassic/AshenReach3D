@@ -43,6 +43,8 @@ class MainActivity : Activity() {
         }
     }
     private var eventTone: android.media.ToneGenerator? = null
+    private val providerRemainingTokens = mutableMapOf<String, Long>()
+    private val providerCooldownUntil = mutableMapOf<String, Long>()
 
     // Keep a short, text-only dialogue so Ashi can understand follow-up answers.
     private fun recentConversationMessages(): JSONArray {
@@ -829,16 +831,30 @@ class MainActivity : Activity() {
         worker.execute {
             try {
                 fun executeProviderRequest(requestBody: JSONObject): Triple<Int, String, String> {
+                    val imageRequest = requestBody.toString().contains("\"image_url\"")
+                    val requestedTokens = (requestBody.optInt("max_tokens", 0) +
+                        (requestBody.optJSONArray("messages")?.toString()?.length ?: 0) / 3).coerceAtLeast(1)
                     val providers = mutableListOf<Triple<String, String, String>>()
                     if (groqKey.isNotBlank()) {
-                        val groqModel = if (requestBody.toString().contains("\"image_url\"")) "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
+                        val groqModel = if (imageRequest) "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
                         providers.add(Triple("Groq", "https://api.groq.com/openai/v1/chat/completions", groqKey + "|" + groqModel))
                     }
                     if (openRouterKey.isNotBlank()) {
                         providers.add(Triple("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", openRouterKey + "|openrouter/free"))
                     }
+                    val now = System.currentTimeMillis()
+                    val eligible = providers.filter { provider ->
+                        val cooldown = providerCooldownUntil[provider.first] ?: 0L
+                        val remaining = providerRemainingTokens[provider.first]
+                        cooldown <= now && (remaining == null || remaining >= requestedTokens)
+                    }.sortedWith(compareByDescending<Triple<String, String, String>> {
+                        providerRemainingTokens[it.first] ?: -1L
+                    })
                     val failures = mutableListOf<String>()
-                    for ((providerName, endpoint, credentialAndModel) in providers) {
+                    if (eligible.isEmpty()) {
+                        throw Exception("Оба провайдера временно недоступны по полученным лимитам или cooldown. Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся.")
+                    }
+                    for ((providerName, endpoint, credentialAndModel) in eligible) {
                         val separator = credentialAndModel.indexOf('|')
                         val apiKey = credentialAndModel.substring(0, separator)
                         val modelId = credentialAndModel.substring(separator + 1)
@@ -861,11 +877,27 @@ class MainActivity : Activity() {
                             }
                             requestConnection.outputStream.use { it.write(providerBody.toString().toByteArray(Charsets.UTF_8)) }
                             val responseCode = requestConnection.responseCode
+                            val remainingHeader = requestConnection.getHeaderField("x-ratelimit-remaining-tokens")
+                                ?: requestConnection.getHeaderField("X-RateLimit-Remaining-Tokens")
+                            if (remainingHeader != null) remainingHeader.toLongOrNull()?.let {
+                                providerRemainingTokens[providerName] = it.coerceAtLeast(0L)
+                            }
                             val responseStream = if (responseCode in 200..299) requestConnection.inputStream else requestConnection.errorStream
                             val responseBody = responseStream?.bufferedReader()?.use { it.readText() } ?: ""
                             if (responseCode in 200..299) return Triple(responseCode, responseBody, providerName)
+                            val retryAfter = requestConnection.getHeaderField("Retry-After")?.toLongOrNull()
+                            if (responseCode == 429) {
+                                providerCooldownUntil[providerName] = System.currentTimeMillis() + ((retryAfter ?: 30L).coerceIn(1L, 3600L) * 1000L)
+                            } else if (responseCode in listOf(502, 503, 504)) {
+                                providerCooldownUntil[providerName] = System.currentTimeMillis() + 2000L
+                            }
+                            val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
                             failures.add("$providerName HTTP $responseCode: ${responseBody.take(220)}")
+                            if (responseCode == 413 || (responseCode == 400 && shouldRetry.equals("false", true))) {
+                                throw Exception("$providerName отклонил запрос как слишком большой или неповторяемый (X-Should-Retry=$shouldRetry). Не отправляю тот же payload второму провайдеру; требуется уменьшить запрос.")
+                            }
                         } catch (e: Exception) {
+                            if (e.message?.contains("Не отправляю тот же payload") == true) throw e
                             failures.add("$providerName: ${e.message ?: e.javaClass.simpleName}")
                         } finally {
                             requestConnection?.disconnect()
