@@ -57,15 +57,16 @@ object ReferenceResearch {
         self.assertLess(len(files[target]), 1800)
 
     def test_diff_parser_strips_apply_patch_end_of_file_sentinel(self):
-        patch = (
-            "diff --git a/example.kt b/example.kt\\n"
-            "--- a/example.kt\\n"
-            "+++ b/example.kt\\n"
-            "@@ -1,1 +1,1 @@\\n"
-            "-old\\n"
-            "+new\\n"
-            "*** End of File ***\\n"
-        )
+        patch = "\\n".join([
+            "diff --git a/example.kt b/example.kt",
+            "--- a/example.kt",
+            "+++ b/example.kt",
+            "@@ -1,1 +1,1 @@",
+            "-old",
+            "+new",
+            "*** End of File ***",
+            "",
+        ])
         normalized = repair.strip_diff_sentinels(patch)
         self.assertNotIn("*** End of File ***", normalized)
         self.assertIn("+new", normalized)
