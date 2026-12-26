@@ -6,7 +6,8 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 12000
+MAX_TOTAL = 6000
+MAX_CONTEXT_FILES = 3
 MAX_PROMPT_TOKENS = 5600
 MAX_COMPLETION_TOKENS = 1024
 TOKEN_CHARS_PER_TOKEN = 3  # Conservative preflight estimate; no tokenizer dependency.
@@ -159,8 +160,17 @@ def context_files(paths, task):
     terms = {t for t in re.findall(r"[a-zA-Z_][a-zA-Z0-9_]{2,}", task.lower())
              if t not in {"please", "could", "would", "should", "change", "fix",
                           "repair", "improve", "make", "with", "from", "that",
-                          "this", "into", "when", "then", "file", "code"}}
-    cpp_task = bool(re.search(r"\b(c\+\+|cpp|native|vulkan|renderer|memory|pointer|resource|allocation|leak|destructor)\b", task, re.I))
+                          "this", "into", "when", "then", "file", "code", "tests",
+                          "test", "unit", "integration", "ensure", "support",
+                          "implement", "independent", "individual", "several"}}
+    # Translate feature language into vocabulary used by the real engine.
+    if re.search(r"color|colour|tint|albedo|окрас|цвет", task, re.I):
+        terms.update({"color", "colour", "material", "mesh", "vertex", "tint", "albedo"})
+    if re.search(r"component|part|компонент|часть модели", task, re.I):
+        terms.update({"component", "part", "mesh", "submesh", "material", "object"})
+    if re.search(r"chair|furniture|кресл|стул", task, re.I):
+        terms.update({"chair", "furniture", "procedural", "seat", "backrest", "armrest", "leg"})
+    cpp_task = bool(re.search(r"\\b(c\\+\\+|cpp|native|vulkan|renderer|memory|pointer|resource|allocation|leak|destructor)\\b", task, re.I))
     anchors = {
         "scene_actions", "ashen_scene_actions", "applyagentactions",
         "findagenttarget", "add_object", "transform_object",
@@ -177,6 +187,25 @@ def context_files(paths, task):
         score = sum(18 for term in terms if term in lowpath)
         score += min(36, sum(2 for term in terms if term in searchable))
         score += sum(8 for anchor in anchors if anchor in lowpath)
+        name = pathlib.PurePosixPath(p).name.lower()
+        # Prefer actual model/Studio implementation files for component-color work.
+        if "color" in terms or "colour" in terms:
+            if name == "meshdata.kt": score += 70
+            elif name == "enginestudioactivity.kt": score += 60
+            elif name == "proceduralfurniture.kt": score += 45
+            elif name == "nativeenginebridge.kt": score += 35
+            elif name == "native_engine.cpp": score += 25
+            elif p.startswith("app/src/main/shaders/"): score += 15
+        if "component" in terms or "part" in terms:
+            if name == "meshdata.kt": score += 55
+            elif name == "enginestudioactivity.kt": score += 45
+            elif name == "proceduralfurniture.kt": score += 35
+            elif name == "nativeenginebridge.kt": score += 25
+        if "chair" in terms or "furniture" in terms:
+            if name == "proceduralfurniture.kt": score += 45
+            elif name == "enginestudioactivity.kt": score += 25
+        if "/src/test/" in p:
+            score -= 1000
         if p.endswith((".cpp", ".h")):
             score += 14 if cpp_task else 1
         elif p.endswith(".kt"):
@@ -247,7 +276,7 @@ def context_files(paths, task):
         return files, index[:8]
     for score, p, lines in ranked:
         index.append({"path": p, "lines": len(lines), "relevance": score})
-        if len(files) >= 4 or total >= MAX_TOTAL:
+        if len(files) >= MAX_CONTEXT_FILES or total >= MAX_TOTAL:
             continue
         # Exact handler anchors first; generic task words are only a fallback.
         hits = [i for i, line in enumerate(lines)
@@ -256,6 +285,11 @@ def context_files(paths, task):
             hits = [i for i, line in enumerate(lines)
                     if any(term in line.lower() for term in terms
                            if term not in {"json", "implementation", "improve", "inspect"})]
+        tests_requested = bool(re.search(r"\\b(test|tests|unit|integration)\\b|тест", task, re.I))
+        if "/src/test/" in p and (not tests_requested or
+                                  sum("/src/test/" not in key for key in files) < 2 or
+                                  any("/src/test/" in key for key in files)):
+            hits = []
         if not hits:
             continue
         spans = []
