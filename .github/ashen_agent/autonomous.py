@@ -67,6 +67,8 @@ def ask(system, prompt, max_tokens):
     payload = json.dumps({
         "model": MODEL, "temperature": 0.15,
         "max_completion_tokens": max_tokens,
+        "reasoning_effort": "low",
+        "include_reasoning": False,
         "messages": [{"role":"system","content":system},
                      {"role":"user","content":prompt}]
     }).encode()
