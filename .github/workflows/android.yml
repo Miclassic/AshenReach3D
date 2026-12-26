@@ -9,6 +9,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/**'
+      - '.github/ashen_agent/**'
   push:
     branches: [main, ashen-engine-foundation, 'ashen/**']
     paths:
@@ -17,11 +18,14 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/**'
+      - '.github/ashen_agent/**'
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate autonomous agent Python syntax
+        run: python3 -m py_compile .github/ashen_agent/repair.py .github/ashen_agent/autonomous.py
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
