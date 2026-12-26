@@ -18,6 +18,9 @@ object ProviderDiagnosticsFormatter {
     fun resolveModel(providerName: String, purpose: String, requestedModel: String?, configuredModel: String): String =
         if (providerName == "OpenRouter" && purpose == "independent_review" && !requestedModel.isNullOrBlank()) requestedModel else configuredModel
 
+    /** Groq does not use OpenRouter-specific reasoning request options. */
+    fun shouldStripReasoning(providerName: String): Boolean = providerName == "Groq"
+
     fun shouldRetryIncompleteReview(attempts: List<ProviderAttemptRecord>): Boolean =
         attempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }
 
