@@ -137,7 +137,7 @@ def _record_headers(provider, headers, status=None):
         state["reset_tokens"] = str(reset)[:80]
     delay = _retry_delay(retry_after)
     if status == 429 or delay > 0:
-        state["cooldown_until"] = max(state.get("cooldown_until", 0), time.time() + delay)
+        state["cooldown_until"] = max(state.get("cooldown_until", 0), time.time() + (delay if delay > 0 else 30.0))
     elif status in (502, 503, 504):
         state["cooldown_until"] = max(state.get("cooldown_until", 0), time.time() + 2.0)
     return state
@@ -233,7 +233,7 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer"):
             print("LLM_PROVIDER_FAILED provider=" + provider + " model=" + model +
                   " http=" + str(exc.code) + " should_retry=" + str(should_retry) +
                   " detail=" + detail, flush=True)
-            if exc.code in (400, 413) and str(should_retry).lower() == "false":
+            if exc.code == 413 or (exc.code == 400 and str(should_retry).lower() == "false"):
                 raise RuntimeError(
                     "Provider rejected the request as oversized/non-retryable "
                     "(X-Should-Retry=false); no unchanged replay was sent. Reduce task scope. " + detail
