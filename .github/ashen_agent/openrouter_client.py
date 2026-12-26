@@ -107,7 +107,7 @@ def response_diagnostics(data):
 def estimate_tokens(messages):
     """Conservative dependency-free estimate of serialized chat input."""
     serialized = json.dumps(messages, ensure_ascii=False, separators=(",", ":"))
-    return (len(serialized) + 2) // 3
+    return (len(serialized) + 1) // 2
 
 
 def _retry_delay(value):
