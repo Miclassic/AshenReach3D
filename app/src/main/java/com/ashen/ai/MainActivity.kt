@@ -1490,7 +1490,7 @@ runOnUiThread {
         val key = EditText(this).apply { hint = "Groq API Key (gsk_...)"; inputType = 129; setText(prefs.getString("api_key", "")) }
         val model = EditText(this).apply { hint = "Модель"; setText(prefs.getString("model", "openai/gpt-oss-120b")) }
         val githubToken = EditText(this).apply {
-            hint = "GitHub fine-grained token (Actions: Read and write)"
+            hint = "GitHub token (Actions + Contents: Read and write)"
             inputType = 129
             setText(prefs.getString("github_token", ""))
         }
