@@ -987,13 +987,17 @@ runOnUiThread {
                     }
                 }
             } catch (t: Throwable) {
-                val reason = if (e.message == "VISUAL_REVIEW_LIMIT") "проверка не выполнена: лимит запроса Groq даже после уменьшения кадра"
-                    else (e.message ?: e.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
+                val reason = if (t.message == "VISUAL_REVIEW_LIMIT") "проверка не выполнена: лимит запроса Groq даже после уменьшения кадра"
+                    else (t.message ?: t.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
                 runOnUiThread {
-                    AgentAccessibilityService.instance?.onCaptureConsumed()
-                    endScan()
-                    status.text = "Ошибка запроса к ИИ"
-                    addMessage("Ashen AI", "Не удалось получить ответ (${e.javaClass.simpleName}). Причина: $reason")
+                    try {
+                        AgentAccessibilityService.instance?.onCaptureConsumed()
+                        endScan()
+                        status.text = "Ошибка запроса к ИИ"
+                        addMessage("Ashen AI", "Не удалось получить ответ (${t.javaClass.simpleName}). Причина: $reason")
+                    } catch (_: Throwable) {
+                        status.text = "Критическая ошибка обработки ответа"
+                    }
                 }
             }
         }
