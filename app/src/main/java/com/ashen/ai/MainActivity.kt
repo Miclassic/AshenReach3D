@@ -825,7 +825,22 @@ class MainActivity : Activity() {
                 val watch = parsed.optString("watch", "")
                 val historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
-                val sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
+                var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
+                if (imageForRequest == null) {
+                    val explicitColor = requestedLampShadeColor(prompt)
+                    val asksToCreateRoom = Regex("(?iu)(создай|создать|сделай|сделать|построй|построить|create|build).*(комнат|интерьер|room)").containsMatchIn(prompt)
+                    val asksToEditLamp = Regex("(?iu)(измени|изменить|переделай|переделать|верни|вернуть|замени|заменить|change|redesign|restore)").containsMatchIn(prompt) &&
+                        Regex("(?iu)(ламп|абажур|lamp)").containsMatchIn(prompt)
+                    if (asksToCreateRoom) {
+                        sceneActions = JSONArray().put(JSONObject().put("type", "create_room_demo")
+                            .put("shade_color", explicitColor ?: "green"))
+                    } else if (asksToEditLamp) {
+                        val storedColor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
+                            .getString("lamp_shade_color", "green") ?: "green"
+                        sceneActions = JSONArray().put(JSONObject().put("type", "redesign_lamp")
+                            .put("shade_color", explicitColor ?: storedColor))
+                    }
+                }
                 if (sceneActions.length() > 0) {
                     val scenePrefs = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
                     val isNewRoom = (0 until sceneActions.length()).any {
