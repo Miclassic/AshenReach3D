@@ -1090,7 +1090,8 @@ class MainActivity : Activity() {
                     })
                     val failures = mutableListOf<String>()
                     if (eligible.isEmpty()) {
-                        throw Exception("Оба провайдера временно недоступны по полученным лимитам или cooldown. Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся.")
+                        val unavailable = if (providers.size == 1) "Настроенный провайдер ${providers.first().first}" else "Оба настроенных провайдера"
+                        throw Exception("$unavailable временно недоступны по полученным лимитам или cooldown. Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся.")
                     }
                     for ((providerName, endpoint, credentialAndModel) in eligible) {
                         val separator = credentialAndModel.indexOf('|')
@@ -1289,7 +1290,7 @@ class MainActivity : Activity() {
                     raw = compactResult.second
                     activeProvider = compactResult.third
                 }
-                if (isViewportReview && code == 413 && imageForModel != null) {
+                if (code == 413 && imageForModel != null) {
                     val factor = 512f / maxOf(imageForModel.width, imageForModel.height).toFloat()
                     val retryBitmap = Bitmap.createScaledBitmap(imageForModel,
                         (imageForModel.width * factor).toInt().coerceAtLeast(1),
@@ -1313,7 +1314,7 @@ class MainActivity : Activity() {
                     activeProvider = retryResult.third
                 }
                 if (code !in 200..299) {
-                    if (isViewportReview && code == 413) throw Exception("VISUAL_REVIEW_LIMIT")
+                    if (code == 413 && imageForModel != null) throw Exception("IMAGE_REQUEST_LIMIT")
                     throw Exception("$activeProvider HTTP $code: ${raw.take(350)}")
                 }
                 val responseRoot = try { JSONObject(raw) } catch (e: Exception) {
@@ -1335,7 +1336,9 @@ class MainActivity : Activity() {
                 val responseText = when (contentValue) {
                     is String -> contentValue
                     is JSONArray -> (0 until contentValue.length()).mapNotNull { i ->
-                        contentValue.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() }
+                        val part = contentValue.optJSONObject(i) ?: return@mapNotNull null
+                        if (part.optString("type") !in setOf("text", "output_text")) return@mapNotNull null
+                        part.optString("text").takeIf { it.isNotBlank() }
                     }.joinToString("\n")
                     else -> ""
                 }.trim()
@@ -1343,9 +1346,10 @@ class MainActivity : Activity() {
                     val finishReason = firstChoice.optString("finish_reason", "не указан")
                     throw Exception(if (finishReason == "length") "Провайдер исчерпал лимит генерации до завершения ответа (finish_reason=length). Запрос автоматически проверен на втором провайдере, если он доступен." else "Провайдер вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
                 }
-                val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
+                val jsonText = extractFirstJsonObject(responseText).orEmpty()
                 val parsed = try {
-                    JSONObject(jsonText.substringBeforeLast("}") + "}")
+                    if (jsonText.isBlank()) throw org.json.JSONException("No complete JSON object found")
+                    JSONObject(jsonText)
                 } catch (e: Exception) {
                     throw Exception("Модель вернула ответ, который не удалось разобрать как JSON: ${responseText.take(300)}", e)
                 }
@@ -1370,11 +1374,21 @@ class MainActivity : Activity() {
                         )
                         if (reviewResult.first in 200..299) {
                             val reviewRoot = JSONObject(reviewResult.second)
-                            val reviewContent = reviewRoot.optJSONArray("choices")
-                                ?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
-                            val reviewJson = JSONObject(reviewContent.substringAfter("{", "").let {
-                                if (it.isNotEmpty()) "{$it" else reviewContent
-                            }.substringBeforeLast("}") + "}")
+                            val reviewMessage = reviewRoot.optJSONArray("choices")
+                                ?.optJSONObject(0)?.optJSONObject("message")
+                            val reviewValue = reviewMessage?.opt("content")
+                            val reviewContent = when (reviewValue) {
+                                is String -> reviewValue
+                                is JSONArray -> (0 until reviewValue.length()).mapNotNull { i ->
+                                    val part = reviewValue.optJSONObject(i) ?: return@mapNotNull null
+                                    if (part.optString("type") !in setOf("text", "output_text")) return@mapNotNull null
+                                    part.optString("text").takeIf { it.isNotBlank() }
+                                }.joinToString("\n")
+                                else -> ""
+                            }
+                            val reviewJsonText = extractFirstJsonObject(reviewContent)
+                                ?: throw org.json.JSONException("No complete review JSON object")
+                            val reviewJson = JSONObject(reviewJsonText)
                             val issues = reviewJson.optJSONArray("issues") ?: JSONArray()
                             val findings = (0 until issues.length()).mapNotNull { i ->
                                 issues.optString(i).takeIf { it.isNotBlank() }
@@ -1476,7 +1490,7 @@ runOnUiThread {
                     if (pending.length() > 0) showPlanActions() else if (sceneActions.length() == 0) status.text = "Ожидаю следующую команду"
                 }
             } catch (e: Exception) {
-                val reason = if (e.message == "VISUAL_REVIEW_LIMIT") "проверка не выполнена: лимит запроса OpenRouter даже после уменьшения кадра"
+                val reason = if (e.message == "IMAGE_REQUEST_LIMIT") "изображение слишком велико даже после уменьшения размера; попробуй отправить кадр меньшего размера"
                     else (e.message ?: e.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
