@@ -463,6 +463,11 @@ class MainActivity : Activity() {
         return result
     }
 
+    private fun cleanAssistantField(value: String): String {
+        val cleaned = value.trim()
+        return if (cleaned.isEmpty() || cleaned == "[]" || cleaned == "{}" || cleaned.equals("null", ignoreCase = true)) "" else cleaned
+    }
+
     private fun styledAshenText(source: String): CharSequence {
         val text = android.text.SpannableStringBuilder(source)
         val patterns = listOf(
@@ -931,10 +936,10 @@ class MainActivity : Activity() {
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
-                var reply = parsed.optString("reply", "Готово.")
-                val details = parsed.optString("details", "")
-                val important = parsed.optString("important", "")
-                val watch = parsed.optString("watch", "")
+                var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
+                val details = cleanAssistantField(parsed.optString("details", ""))
+                val important = cleanAssistantField(parsed.optString("important", ""))
+                val watch = cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
