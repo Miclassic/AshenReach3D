@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for Groq request-budget safeguards."""
+"""Offline tests for OpenRouter request-budget safeguards."""
 import unittest
 
 import repair
@@ -15,7 +15,7 @@ class RequestBudgetTests(unittest.TestCase):
         self.assertGreater(repair.validate_request_budget(messages), 0)
 
     def test_request_budget_rejects_oversized_prompt_before_network_call(self):
-        messages = [{"role": "user", "content": "x" * 18000}]
+        messages = [{"role": "user", "content": "x" * 40000}]
         with self.assertRaisesRegex(RuntimeError, "no API request was sent"):
             repair.validate_request_budget(messages)
 
@@ -56,6 +56,28 @@ object ReferenceResearch {
         self.assertNotIn("triangle.frag", str(index))
         self.assertLess(len(files[target]), 1800)
 
+    def test_large_explicit_target_uses_focused_function_context(self):
+        target = "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt"
+        source = ("package com.ashen.ai\n"
+                  "object EngineStudioActivity {\n"
+                  "    fun setObjectColor(color: Int) {\n"
+                  "        currentColor = color\n"
+                  "    }\n"
+                  "    fun unrelatedFunction() { println(\"unrelated\") }\n"
+                  "}\n" + ("// unrelated source padding\n" * 700))
+        task = ("Extend setObjectColor(color: Int) in " + target +
+                " to apply the selected component material.")
+        from unittest.mock import patch
+        with patch.object(repair, "tracked_sources", return_value=[target]), \
+             patch.object(repair.pathlib.Path, "read_text", return_value=source), \
+             patch.dict(repair.os.environ, {"ASHEN_TARGET_FILES": target}):
+            files, index = repair.context_files([target], task)
+        self.assertEqual(list(files), [target])
+        self.assertIn("FOCUSED TARGET CONTEXT", files[target])
+        self.assertIn("fun setObjectColor", files[target])
+        self.assertNotIn("unrelatedFunction", files[target])
+        self.assertLess(len(files[target]), repair.MAX_TOTAL)
+
     def test_diff_parser_strips_apply_patch_end_of_file_sentinel(self):
         patch = "\n".join([
             "diff --git a/example.kt b/example.kt",
@@ -71,9 +93,56 @@ object ReferenceResearch {
         self.assertNotIn("*** End of File ***", normalized)
         self.assertIn("+new", normalized)
 
+    def test_unit_test_sources_are_editable_by_repair_agent(self):
+        test_path = "app/src/test/java/com/ashen/ai/ComponentColorTest.kt"
+        self.assertIn("app/src/test/java/", repair.ALLOWED_PREFIXES)
+        self.assertTrue(any(test_path.startswith(prefix) for prefix in repair.ALLOWED_PREFIXES))
+
+    def test_context_budget_is_bounded_for_prompt_preflight(self):
+        self.assertEqual(repair.MAX_TOTAL, 7500)
+        self.assertLess(repair.MAX_TOTAL, 12000)
+
+    def test_component_color_context_prefers_real_engine_sources_over_tests(self):
+        from unittest.mock import patch
+
+        mesh = "app/src/main/java/com/ashen/ai/MeshData.kt"
+        activity = "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt"
+        test = "app/src/test/java/com/ashen/ai/SceneContextDiagnosticsTest.kt"
+        sources = {
+            mesh: """package com.ashen.ai
+data class MeshSubmesh(val materialSlot: Int)
+data class PbrMaterial(val baseColorR: Float)
+data class SceneComponent(val meshId: String?)
+fun validateComponentMaterials() = triangleMaterialSlots
+""",
+            activity: """package com.ashen.ai
+private fun uploadMesh(obj: StudioObject) = NativeEngineBridge.nativeSetObjectMesh()
+private fun applyProceduralMaterial(obj: StudioObject, material: PbrMaterial) {}
+private fun createStandardChair() = modernChair()
+""",
+            test: """package com.ashen.ai
+class SceneContextDiagnosticsTest {
+    fun testSceneContextDiagnostics() { /* scene context diagnostics */ }
+}
+"""
+        }
+        task = ("Implement per-component color and independent material assignment "
+                "for the scene model; add regression tests.")
+        with patch.object(repair.pathlib.Path, "read_text", autospec=True,
+                          side_effect=lambda self, **kwargs: sources[str(self)]):
+            files, index = repair.context_files([test, activity, mesh], task)
+        self.assertIn(mesh, files)
+        self.assertIn(activity, files)
+        self.assertLess(list(files).index(mesh), list(files).index(test)
+                        if test in files else len(files))
+        self.assertLess(list(files).index(activity), list(files).index(test)
+                        if test in files else len(files))
+        self.assertTrue(any("MeshData.kt" in item["path"] for item in index))
+        self.assertTrue(any("EngineStudioActivity.kt" in item["path"] for item in index))
+
     def test_completion_budget_is_bounded(self):
         self.assertEqual(repair.MAX_COMPLETION_TOKENS, 1024)
-        self.assertEqual(repair.MAX_PROMPT_TOKENS + repair.MAX_COMPLETION_TOKENS, 6624)
+        self.assertEqual(repair.MAX_PROMPT_TOKENS + repair.MAX_COMPLETION_TOKENS, 13024)
 
 
 if __name__ == "__main__":
