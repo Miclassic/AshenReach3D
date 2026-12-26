@@ -891,7 +891,7 @@ class MainActivity : Activity() {
                 }
                 messages.put(userMessage)
                 // Keep completion budgets bounded for free OpenRouter routing.
-                val outputTokenBudget = if (imageForModel != null) 750 else 900
+                val outputTokenBudget = if (imageForModel != null) 1400 else 2000
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))
@@ -957,7 +957,7 @@ class MainActivity : Activity() {
                 }.trim()
                 if (responseText.isBlank()) {
                     val finishReason = firstChoice.optString("finish_reason", "не указан")
-                    throw Exception("OpenRouter вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
+                    throw Exception(if (finishReason == "length") "OpenRouter исчерпал лимит генерации до начала текстового ответа (finish_reason=length). Увеличен лимит вывода; повтори запрос. Если повторится, потребуется сменить бесплатную модель маршрутизатора." else "OpenRouter вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
                 }
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = try {
