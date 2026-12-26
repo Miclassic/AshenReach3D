@@ -58,7 +58,7 @@ class PlannerResponseTests(unittest.TestCase):
 
     def test_task_colon(self):
         task = "Fix null handling in the scene object selection path."
-        self.assertEqual(autonomous.parse_planner_response("TASK: " + task), task)
+        self.assertEqual(autonomous.parse_planner_response("TASK: " + task), task.rstrip())
 
     def test_lowercase_markdown_bullet(self):
         task = "Add bounds validation before updating the selected scene object."
