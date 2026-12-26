@@ -49,6 +49,8 @@ class DualProviderTests(unittest.TestCase):
         self.assertEqual(request.full_url, client.PROVIDERS["groq"]["url"])
         self.assertEqual(request.get_header("Authorization"), "Bearer groq-test-key")
         self.assertEqual(json.loads(request.data)["model"], "openai/gpt-oss-20b")
+        self.assertEqual(json.loads(request.data)["max_completion_tokens"], 64)
+        self.assertNotIn("max_tokens", json.loads(request.data))
         self.assertEqual(result["_ashen_provider"], "groq")
 
     def test_reviewer_prefers_openrouter(self):
