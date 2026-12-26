@@ -378,7 +378,7 @@ def ask(messages):
         )
     fence = chr(96) * 3
     content = re.sub(
-        r"^" + re.escape(fence) + r"(?:diff|patch)?\\s*|\\s*" +
+        r"^" + re.escape(fence) + r"(?:diff|patch)?\s*|\s*" +
         re.escape(fence) + r"$", "", content, flags=re.IGNORECASE
     ).strip()
     start = content.find("diff --git ")
