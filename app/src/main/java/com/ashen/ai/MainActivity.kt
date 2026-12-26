@@ -1149,7 +1149,7 @@ runOnUiThread {
                     }
                     404 -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
-                        addMessage("Ashen AI", "GitHub не нашёл автономный workflow в main. Проверь, что PR #29 уже находится в основной ветке и workflow активен. Платного резервного сервиса нет.")
+                        addMessage("Ashen AI", "GitHub не нашёл dispatch bridge в основной ветке main. Проверь, что .github/workflows/ashen-agent-dispatch.yml присутствует в Miclassic/AshenReach3D и токен имеет доступ к репозиторию.")
                         status.text = "Автономный режим ещё не активирован"
                     }
                     403 -> {
@@ -1159,7 +1159,7 @@ runOnUiThread {
                     422 -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         playEventSound("error")
-                        addMessage("Ashen AI", "GitHub отклонил запуск workflow ID 469128784 при ref=main (HTTP 422). Состояние workflow в репозитории: active; серверный ответ: " + detail.take(500) + " Проверь, что workflow bridge уже добавлен в основную ветку main.")
+                        addMessage("Ashen AI", "GitHub отклонил основной workflow_dispatch и резервный repository_dispatch (HTTP 422). Ответ резервного запроса: " + detail.take(500) + " Проверь регистрацию bridge в main и разрешение Contents: Read and write у fine-grained token.")
                         status.text = "GitHub отклонил запуск workflow"
                     }
                     else -> {
