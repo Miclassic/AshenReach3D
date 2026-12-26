@@ -1389,13 +1389,33 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         when (material) {
             "wood" -> {
                 for (i in 0..15) {
-                    paint.color = palette[1 + (i % 2)]
-                    paint.strokeWidth = if (i % 4 == 0) 2.2f else 0.8f
+                    paint.color = when (i % 4) { 0 -> 0xffb78350.toInt(); 1 -> palette[1]; 2 -> palette[2]; else -> 0xff3d2618.toInt() }
+                    paint.strokeWidth = if (i % 4 == 0) 2.4f else 0.9f
                     val y = i * 2f + ((i * 3) % 3)
                     canvas.drawLine(0f, y, 32f, y + ((i % 3) - 1), paint)
                 }
-                paint.color = 0xffb78a55.toInt(); paint.strokeWidth = 1.1f
+                paint.style = Paint.Style.STROKE
+                for (k in 0..2) {
+                    paint.color = if (k % 2 == 0) 0xffc18a52.toInt() else 0xff24170f.toInt()
+                    paint.strokeWidth = 0.8f
+                    val x = 7f + k * 11f
+                    val y = 5f + (k % 2) * 17f
+                    canvas.drawOval(x, y, x + 5f, y + 2.4f, paint)
+                    canvas.drawOval(x + 1f, y + 0.5f, x + 4f, y + 1.9f, paint)
+                }
+                paint.style = Paint.Style.FILL
+                paint.color = 0xffd0a06a.toInt(); paint.strokeWidth = 1.1f
                 for (x in 2..30 step 6) canvas.drawLine(x.toFloat(), 0f, x.toFloat() + 2f, 32f, paint)
+            }
+            "wall" -> {
+                for (i in 0..15) {
+                    paint.color = if (i % 3 == 0) palette[0] else if (i % 2 == 0) palette[2] else palette[1]
+                    paint.strokeWidth = if (i % 4 == 0) 1.5f else 0.6f
+                    val x = i * 2f
+                    canvas.drawLine(x, 0f, x + ((i % 3) - 1), 32f, paint)
+                }
+                paint.color = 0xffb3a493.toInt(); paint.strokeWidth = 0.7f
+                for (y in 3..29 step 7) canvas.drawLine(0f, y.toFloat(), 32f, y.toFloat() + 1f, paint)
             }
             "fabric" -> {
                 for (i in 0..31 step 2) {
