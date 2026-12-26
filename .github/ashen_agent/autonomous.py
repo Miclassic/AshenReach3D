@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Free-tier, bounded ASHEN autonomous development coordinator."""
-import json, os, re, subprocess, sys, urllib.error, urllib.request
+import json, os, re, subprocess, sys, time, urllib.error, urllib.request
 
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
@@ -24,18 +24,29 @@ def ask(system, prompt, max_tokens):
         "Content-Type":"application/json", "Accept":"application/json",
         "User-Agent":"ASHEN-Free-Autonomous-Developer/1.0"
     })
-    try:
-        with urllib.request.urlopen(req, timeout=75) as response:
-            data = json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
+    for attempt in range(2):
         try:
-            detail = json.loads(body).get("error", {}).get("message", body)
-        except (ValueError, AttributeError):
-            detail = body or str(exc)
-        raise RuntimeError(f"Groq API HTTP {exc.code}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"Free model endpoint unavailable: {exc.reason}") from exc
+            with urllib.request.urlopen(req, timeout=75) as response:
+                data = json.loads(response.read())
+            break
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            if exc.code == 429 and attempt == 0:
+                try:
+                    wait_seconds = int(exc.headers.get("Retry-After", "65"))
+                except (TypeError, ValueError):
+                    wait_seconds = 65
+                wait_seconds = max(10, min(wait_seconds, 90))
+                print(f"Groq free-tier rate limit; waiting {wait_seconds}s before one retry.")
+                time.sleep(wait_seconds)
+                continue
+            try:
+                detail = json.loads(body).get("error", {}).get("message", body)
+            except (ValueError, AttributeError):
+                detail = body or str(exc)
+            raise RuntimeError(f"Groq API HTTP {exc.code}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Free model endpoint unavailable: {exc.reason}") from exc
     choices = data.get("choices") or []
     message = (choices[0].get("message") or {}) if choices else {}
     answer = (message.get("content") or "").strip()
@@ -62,7 +73,7 @@ def plan(goal, state, completed):
     prompt = ("USER GOAL:\n"+goal[:2500]+"\n\nCOMPLETED TASKS:\n"+
               ("\n".join(completed) if completed else "(none)")+
               "\n\nREPOSITORY EVIDENCE:\n"+state[:12500])
-    answer = ask(system,prompt,500)
+    answer = ask(system,prompt,150)
     if answer.strip().upper() == "DONE":
         return None
     match = re.search(r"(?im)^TASK:\\s*(.+)$",answer)
@@ -78,7 +89,7 @@ def review(task, patch, build_log, test_log):
     prompt = ("TASK:\n"+task+"\n\nPATCH:\n"+patch[:13500]+
               "\n\nBUILD LOG:\n"+build_log[-3500:]+
               "\n\nUNIT TEST LOG:\n"+test_log[-4500:])
-    return ask(system,prompt,450).strip()
+    return ask(system,prompt,100).strip()
 
 def main():
     if not os.environ.get("GROQ_API_KEY"):
