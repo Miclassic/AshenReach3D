@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Free-tier, bounded ASHEN autonomous development coordinator."""
+"""Deterministic, budgeted ASHEN coordinator with Groq/OpenRouter failover."""
 import base64, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
 
 sys.path.insert(0, str(pathlib.Path('.github/ashen_agent').resolve()))
