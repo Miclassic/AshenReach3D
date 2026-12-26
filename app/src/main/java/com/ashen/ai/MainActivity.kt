@@ -24,6 +24,21 @@ import java.util.Locale
 
 class MainActivity : Activity() {
     private val prefs by lazy { val mk = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(); EncryptedSharedPreferences.create(this, "ashen_ai_secure", mk, EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM) }
+
+    // Migrate the former single-key setting by provider prefix.
+    private fun resolvedGroqApiKey(): String {
+        val explicit = prefs.getString("groq_api_key", "").orEmpty().trim()
+        if (explicit.isNotBlank()) return explicit
+        val legacy = prefs.getString("api_key", "").orEmpty().trim()
+        return if (legacy.startsWith("gsk_")) legacy else ""
+    }
+
+    private fun resolvedOpenRouterApiKey(): String {
+        val explicit = resolvedOpenRouterApiKey().orEmpty().trim()
+        if (explicit.isNotBlank()) return explicit
+        val legacy = prefs.getString("api_key", "").orEmpty().trim()
+        return if (legacy.startsWith("sk-or-")) legacy else ""
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var log: LinearLayout
     private lateinit var input: EditText
@@ -347,8 +362,8 @@ class MainActivity : Activity() {
             menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
             menu.add("Управление экраном").setOnMenuItemClickListener { showAccessibilityHelp(); true }
             menu.add("Статус подключения").setOnMenuItemClickListener {
-                val groqSaved = (prefs.getString("groq_api_key", prefs.getString("api_key", "")) ?: "").isNotBlank()
-                val openRouterSaved = (prefs.getString("openrouter_api_key", "") ?: "").isNotBlank()
+                val groqSaved = (resolvedGroqApiKey()).isNotBlank()
+                val openRouterSaved = (resolvedOpenRouterApiKey()).isNotBlank()
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("Состояние Ashen")
                     .setMessage(status.text.toString() + "\n\nGroq: " +
@@ -973,8 +988,8 @@ class MainActivity : Activity() {
             }
         }
 
-        val groqKey = prefs.getString("groq_api_key", prefs.getString("api_key", "")) ?: ""
-        val openRouterKey = prefs.getString("openrouter_api_key", "") ?: ""
+        val groqKey = resolvedGroqApiKey()
+        val openRouterKey = resolvedOpenRouterApiKey()
         if (groqKey.isBlank() && openRouterKey.isBlank()) {
             AgentAccessibilityService.instance?.onCaptureConsumed()
             addMessage("Ashen AI", "Добавь хотя бы один API-ключ — Groq или OpenRouter — в «Настройки».")
@@ -1474,7 +1489,7 @@ runOnUiThread {
                 }
                 return
             }
-            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/469128784/dispatches").openConnection() as HttpURLConnection).apply {
+            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-agent-dispatch.yml/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 20000
@@ -1939,8 +1954,8 @@ runOnUiThread {
 
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
-        val groqKey = EditText(this).apply { hint = "Groq API Key (gsk_...)"; inputType = 129; setText(prefs.getString("groq_api_key", prefs.getString("api_key", ""))) }
-        val openRouterKey = EditText(this).apply { hint = "OpenRouter API Key (sk-or-...)"; inputType = 129; setText(prefs.getString("openrouter_api_key", "")) }
+        val groqKey = EditText(this).apply { hint = "Groq API Key (gsk_...)"; inputType = 129; setText(resolvedGroqApiKey()) }
+        val openRouterKey = EditText(this).apply { hint = "OpenRouter API Key (sk-or-...)"; inputType = 129; setText(resolvedOpenRouterApiKey()) }
         val modelInfo = TextView(this).apply {
             text = "Groq: GPT-OSS 120B для текста и Qwen 3.8 27B для изображений. OpenRouter: Free Router. Выбор учитывает известный остаток токенов и временную недоступность; при превышении размера запрос не дублируется без изменений."
             textSize = 13f
