@@ -831,7 +831,7 @@ class MainActivity : Activity() {
         if (visualAnalysis) beginScan()
         worker.execute {
             try {
-                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false): Triple<Int, String, String> {
+                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null): Triple<Int, String, String> {
                     val imageRequest = requestBody.toString().contains("\"image_url\"")
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
                         (requestBody.optJSONArray("messages")?.toString()?.length ?: 0) / 3).coerceAtLeast(1)
@@ -845,6 +845,7 @@ class MainActivity : Activity() {
                     }
                     val now = System.currentTimeMillis()
                     val eligible = providers.filter { provider ->
+                        if (provider.first == excludedProvider) return@filter false
                         val cooldown = providerCooldownUntil[provider.first] ?: 0L
                         val observedAt = providerRemainingObservedAt[provider.first] ?: 0L
                         val remaining = if (now - observedAt <= 60000L) providerRemainingTokens[provider.first] else null
@@ -1054,9 +1055,50 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     throw Exception("Модель вернула ответ, который не удалось разобрать как JSON: ${responseText.take(300)}", e)
                 }
+                var independentReviewDetails = ""
+                val needsIndependentReview = !isViewportReview && imageForModel == null &&
+                    groqKey.isNotBlank() && openRouterKey.isNotBlank() &&
+                    (prompt.length >= 350 || sceneContext.isNotBlank() || webContext.isNotBlank() || wantsReferences)
+                if (needsIndependentReview) {
+                    try {
+                        val reviewSystem = "Ты — независимый проверяющий ответов Ashen. Сравни запрос пользователя с предложенным JSON-ответом. Не переписывай ответ и не создавай actions. Ищи только существенные пропуски, противоречия и неподтверждённые заявления. Верни строго JSON: {\\"issues\\":[\\\"...\\"]}. Если существенных проблем нет, верни пустой issues."
+                        val reviewMessages = JSONArray()
+                            .put(JSONObject().put("role", "system").put("content", reviewSystem))
+                            .put(JSONObject().put("role", "user").put("content",
+                                "ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\\n" + prompt.take(1800) +
+                                "\\n\\nПРЕДЛОЖЕННЫЙ ОТВЕТ:\\n" + parsed.toString().take(5000)))
+                        val reviewBody = JSONObject().put("model", "openrouter/free")
+                            .put("messages", reviewMessages).put("temperature", 0.1)
+                            .put("max_tokens", 350)
+                            .put("response_format", JSONObject().put("type", "json_object"))
+                        val reviewResult = executeProviderRequest(
+                            reviewBody, excludedProvider = activeProvider
+                        )
+                        if (reviewResult.first in 200..299) {
+                            val reviewRoot = JSONObject(reviewResult.second)
+                            val reviewContent = reviewRoot.optJSONArray("choices")
+                                ?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+                            val reviewJson = JSONObject(reviewContent.substringAfter("{", "").let {
+                                if (it.isNotEmpty()) "{$it" else reviewContent
+                            }.substringBeforeLast("}") + "}")
+                            val issues = reviewJson.optJSONArray("issues") ?: JSONArray()
+                            val findings = (0 until issues.length()).mapNotNull { i ->
+                                issues.optString(i).takeIf { it.isNotBlank() }
+                            }
+                            if (findings.isNotEmpty()) {
+                                independentReviewDetails = "Независимая проверка вторым провайдером обнаружила замечания: " +
+                                    findings.take(3).joinToString("; ")
+                            }
+                        }
+                    } catch (reviewError: Exception) {
+                        // A failed optional review must not discard the primary valid answer.
+                        independentReviewDetails = "Второй провайдер не смог завершить независимую проверку; основной ответ сохранён."
+                    }
+                }
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
                 var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
-                val details = cleanAssistantField(parsed.optString("details", ""))
+                val baseDetails = cleanAssistantField(parsed.optString("details", ""))
+                val details = listOf(baseDetails, independentReviewDetails).filter { it.isNotBlank() }.joinToString("\\n")
                 val important = cleanAssistantField(parsed.optString("important", ""))
                 val watch = cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
