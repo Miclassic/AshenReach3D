@@ -87,15 +87,58 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashCapture()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         // Keep the chat composer visible above the software keyboard instead of panning it off-screen.
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildUi()
         initializeNativeEngine()
+        showPreviousCrashIfAny()
         if (!handleVisualCapture()) {
             addMessage("Ashen AI", "Привет! Я Ashen. Помогаю с повседневными задачами и созданием проектов в ASHEN ENGINE.")
         }
+    }
+
+    private fun installCrashCapture() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val trace = android.util.Log.getStackTraceString(error).take(24000)
+                getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
+                    .putString("last_uncaught_crash", trace)
+                    .putLong("last_uncaught_crash_at", System.currentTimeMillis())
+                    .apply()
+            } catch (_: Throwable) {
+                // Crash capture must never replace Android's original crash handler.
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    private fun showPreviousCrashIfAny() {
+        val diagnostics = getSharedPreferences("ashen_diagnostics", MODE_PRIVATE)
+        val trace = diagnostics.getString("last_uncaught_crash", null) ?: return
+        diagnostics.edit().remove("last_uncaught_crash").apply()
+        val scroll = ScrollView(this)
+        val details = TextView(this).apply {
+            text = trace
+            textSize = 11f
+            setTextIsSelectable(true)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        scroll.addView(details)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Сохранён системный отчёт о вылете")
+            .setMessage("Это стек предыдущего аварийного завершения. Скопируй его и отправь в чат — по нему можно найти точную строку кода.")
+            .setView(scroll)
+            .setPositiveButton("Копировать отчёт") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Ashen crash report", trace))
+                Toast.makeText(this, "Отчёт скопирован", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
     }
 
     private fun initializeNativeEngine() {
@@ -1067,8 +1110,11 @@ runOnUiThread {
             runOnUiThread {
                 when (code) {
                     204 -> {
-                        prefs.edit().putLong("autonomous_dispatch_since", dispatchStartedAt)
-                            .putLong("autonomous_run_id", -1L).apply()
+                        try {
+                            getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit()
+                                .putLong("autonomous_dispatch_since", dispatchStartedAt)
+                                .putLong("autonomous_run_id", -1L).apply()
+                        } catch (_: Throwable) { /* Progress tracking is optional; dispatch already succeeded. */ }
                         addMessage("Ashen AI", "Автономная сессия принята GitHub Actions. Координатор выберет до $maxTasks задач; после реализации запустятся сборка, unit-тесты и независимая проверка. Принятые изменения попадут только в Draft PR — автоматического слияния и релиза нет. Здесь появятся этапы GitHub Actions по мере их выполнения.")
                         playEventSound("start")
                         status.text = "Автономная сессия запущена · отслеживаю ход"
@@ -1092,7 +1138,12 @@ runOnUiThread {
                 }
             }
         } catch (e: Exception) {
-            prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+            // Do not touch EncryptedSharedPreferences again while handling a possible
+            // keystore/preference failure. Tracking state is non-critical.
+            try {
+                getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit()
+                    .remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+            } catch (_: Throwable) { }
             runOnUiThread {
                 playEventSound("error")
                 addMessage("Ashen AI", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
