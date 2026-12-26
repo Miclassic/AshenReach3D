@@ -1025,7 +1025,8 @@ class MainActivity : Activity() {
                     val compactBody = JSONObject(body.toString())
                         .put("messages", compactMessages)
                         .put("max_tokens", 900)
-                    val compactResult = executeProviderRequest(compactBody, allowReducedPayloadRetry = true)
+                    val reducedRetryProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
+                    val compactResult = executeProviderRequest(compactBody, allowReducedPayloadRetry = true, excludedProvider = reducedRetryProvider)
                     code = compactResult.first
                     raw = compactResult.second
                     activeProvider = compactResult.third
@@ -1047,7 +1048,8 @@ class MainActivity : Activity() {
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
                         .put("temperature", 0.2).put("max_tokens", 600)
                         .put("response_format", JSONObject().put("type", "json_object"))
-                    val retryResult = executeProviderRequest(retryBody, allowReducedPayloadRetry = true)
+                    val reducedImageRetryProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
+                    val retryResult = executeProviderRequest(retryBody, allowReducedPayloadRetry = true, excludedProvider = reducedImageRetryProvider)
                     code = retryResult.first
                     raw = retryResult.second
                     activeProvider = retryResult.third
