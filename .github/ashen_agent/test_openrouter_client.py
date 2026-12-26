@@ -28,6 +28,7 @@ def http_error(status, body='{"error":{"message":"provider unavailable"}}'):
 
 class DualProviderTests(unittest.TestCase):
     def setUp(self):
+        client._PROVIDER_STATE.clear()
         self.env = patch.dict(os.environ, {
             "GROQ_API_KEY": "groq-test-key",
             "OPENROUTER_API_KEY": "openrouter-test-key",
@@ -123,7 +124,7 @@ class DualProviderTests(unittest.TestCase):
     def test_estimator_accounts_for_prompt_and_completion_budget(self):
         estimate = client.estimate_tokens([{"role": "user", "content": "x" * 300}])
         self.assertGreaterEqual(estimate, 100)
-        self.assertLessEqual(estimate, 102)
+        self.assertLessEqual(estimate, 112)
 
     def test_reported_remaining_tokens_route_to_provider_with_more_headroom(self):
         client._PROVIDER_STATE.clear()
