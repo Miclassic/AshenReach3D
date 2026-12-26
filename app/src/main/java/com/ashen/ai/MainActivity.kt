@@ -832,9 +832,16 @@ class MainActivity : Activity() {
         worker.execute {
             try {
                 fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null): Triple<Int, String, String> {
-                    val imageRequest = requestBody.toString().contains("\"image_url\"")
+                    val serializedMessages = requestBody.optJSONArray("messages")?.toString().orEmpty()
+                    val imageRequest = serializedMessages.contains("\"image_url\"")
+                    // Base64 image bytes are not text tokens. Estimate their vision budget
+                    // separately so a large encoded bitmap does not falsely exhaust TPM headroom.
+                    val tokenEstimateText = if (imageRequest) {
+                        serializedMessages.replace(Regex("data:image/[^;]+;base64,[A-Za-z0-9+/=]+"), "<image_payload>")
+                    } else serializedMessages
+                    val imageCount = if (imageRequest) Regex("\"image_url\"").findAll(serializedMessages).count() else 0
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
-                        ((requestBody.optJSONArray("messages")?.toString()?.length ?: 0) + 1) / 2).coerceAtLeast(1)
+                        (tokenEstimateText.length + 1) / 2 + imageCount * 4096).coerceAtLeast(1)
                     val providers = mutableListOf<Triple<String, String, String>>()
                     if (groqKey.isNotBlank()) {
                         val groqModel = if (imageRequest) "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
