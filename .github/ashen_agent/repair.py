@@ -116,8 +116,18 @@ def context_files(paths, task):
                 "\n".join(f"{number}: {line}" for number, line in enumerate(lines, 1))
             )
             if total + len(excerpt) > MAX_TOTAL:
+                # Large engine files are common. Keep the requested file exact, but
+                # narrow its context to imports/types and the named function rather
+                # than refusing every feature task that touches a large activity or
+                # native renderer translation unit.
+                focused = focused_symbol_excerpt(path, lines, task)
+                excerpt = (
+                    f"--- FOCUSED TARGET CONTEXT: {path}, source lines={len(lines)} ---\n" +
+                    focused
+                )
+            if total + len(excerpt) > MAX_TOTAL:
                 raise RuntimeError(
-                    f"Complete target file {path} needs {len(excerpt)} chars; "
+                    f"Focused target context for {path} needs {len(excerpt)} chars; "
                     f"safe context budget is {MAX_TOTAL}. No API request was sent."
                 )
             files[path] = excerpt
