@@ -1085,7 +1085,7 @@ runOnUiThread {
                 }
                 return
             }
-            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-agent-dispatch.yml/dispatches").openConnection() as HttpURLConnection).apply {
+            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/469128784/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 20000
@@ -1129,7 +1129,7 @@ runOnUiThread {
                     422 -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         playEventSound("error")
-                        addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 422) через новый dispatch workflow (ashen-agent-dispatch.yml) при ref=main. GitHub ответил: " + detail.take(500) + " Проверь, что workflow bridge уже добавлен в основную ветку main.")
+                        addMessage("Ashen AI", "GitHub отклонил запуск workflow ID 469128784 при ref=main (HTTP 422). Состояние workflow в репозитории: active; серверный ответ: " + detail.take(500) + " Проверь, что workflow bridge уже добавлен в основную ветку main.")
                         status.text = "GitHub отклонил запуск workflow"
                     }
                     else -> {
