@@ -338,8 +338,8 @@ def run_diagnostics():
     native = loaded.get("app/src/main/cpp/native_engine.cpp", "")
     cmake = loaded.get("app/src/main/cpp/CMakeLists.txt", "")
     if bridge and native:
-        kotlin_methods = set(re.findall(r"\\bexternal\\s+fun\\s+(native\\w+)\\s*\\(", bridge))
-        jni_methods = set(re.findall(r"Java_com_ashen_ai_NativeEngineBridge_(native\\w+)\\s*\\(", native))
+        kotlin_methods = set(re.findall(r"\bexternal\s+fun\s+(native\w+)\s*\(", bridge))
+        jni_methods = set(re.findall(r"Java_com_ashen_ai_NativeEngineBridge_(native\w+)\s*\(", native))
         missing_jni = sorted(kotlin_methods - jni_methods)
         extra_jni = sorted(jni_methods - kotlin_methods)
         if missing_jni:
