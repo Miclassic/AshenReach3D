@@ -16,10 +16,10 @@ DEFAULT_PLANNER_FALLBACK_MODEL = "openrouter/free"
 
 def _model_chain(purpose="agent"):
     if purpose == "planner":
-        primary = os.getenv("ASHEN_PLANNER_MODEL", DEFAULT_PLANNER_MODEL).strip()
-        fallback = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", DEFAULT_PLANNER_FALLBACK_MODEL).strip()
+        primary = os.getenv("ASHEN_PLANNER_MODEL", "").strip() or DEFAULT_PLANNER_MODEL
+        fallback = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", "").strip() or DEFAULT_PLANNER_FALLBACK_MODEL
     elif purpose == "planner-retry":
-        primary = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", DEFAULT_PLANNER_FALLBACK_MODEL).strip()
+        primary = os.getenv("ASHEN_PLANNER_FALLBACK_MODEL", "").strip() or DEFAULT_PLANNER_FALLBACK_MODEL
         fallback = ""
     else:
         primary = os.getenv("ASHEN_AGENT_MODEL", DEFAULT_MODEL).strip()
