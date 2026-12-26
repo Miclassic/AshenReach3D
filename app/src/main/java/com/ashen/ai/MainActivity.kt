@@ -87,15 +87,58 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashCapture()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         // Keep the chat composer visible above the software keyboard instead of panning it off-screen.
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildUi()
         initializeNativeEngine()
+        showPreviousCrashIfAny()
         if (!handleVisualCapture()) {
             addMessage("Ashen AI", "Привет! Я Ashen. Помогаю с повседневными задачами и созданием проектов в ASHEN ENGINE.")
         }
+    }
+
+    private fun installCrashCapture() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val trace = android.util.Log.getStackTraceString(error).take(24000)
+                getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
+                    .putString("last_uncaught_crash", trace)
+                    .putLong("last_uncaught_crash_at", System.currentTimeMillis())
+                    .apply()
+            } catch (_: Throwable) {
+                // Crash capture must never replace Android's original crash handler.
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    private fun showPreviousCrashIfAny() {
+        val diagnostics = getSharedPreferences("ashen_diagnostics", MODE_PRIVATE)
+        val trace = diagnostics.getString("last_uncaught_crash", null) ?: return
+        diagnostics.edit().remove("last_uncaught_crash").apply()
+        val scroll = ScrollView(this)
+        val details = TextView(this).apply {
+            text = trace
+            textSize = 11f
+            setTextIsSelectable(true)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        scroll.addView(details)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Сохранён системный отчёт о вылете")
+            .setMessage("Это стек предыдущего аварийного завершения. Скопируй его и отправь в чат — по нему можно найти точную строку кода.")
+            .setView(scroll)
+            .setPositiveButton("Копировать отчёт") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Ashen crash report", trace))
+                Toast.makeText(this, "Отчёт скопирован", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
     }
 
     private fun initializeNativeEngine() {
@@ -703,6 +746,29 @@ class MainActivity : Activity() {
         if (prompt.isEmpty()) return
         val imageForRequest = visualCapture
 
+        // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
+        if (imageForRequest == null && AutonomousIntentRouter.shouldDispatch(prompt)) {
+            input.setText("")
+            addMessage("Ты", prompt)
+            status.text = "Передаю задачу автономному агенту…"
+            try {
+                worker.execute {
+                    try {
+                        dispatchAutonomousAgent(prompt, 2)
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            addMessage("Ashen AI", "Не удалось запустить автономную задачу: ${error.javaClass.simpleName}. Проверь настройки GitHub и повтори попытку.")
+                            status.text = "Ошибка запуска автономного режима"
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                addMessage("Ashen AI", "Не удалось запустить фоновую задачу: ${error.javaClass.simpleName}")
+                status.text = "Ошибка запуска автономного режима"
+            }
+            return
+        }
+
         // Handle app + text-entry requests locally, without relying on the model.
         val composeMatch = Regex("""(?iu)^\s*(?:пожалуйста[,]?\s*)?(?:открой|открыть|запусти|запустить)\s+(?:мне\s+)?(?:приложение\s+)?(.+?)\s+и\s+(?:напиши|введи|набери)\s+(?:там\s+)?[«"']?(.+?)[»"']?\s*[.!?]*$""").find(prompt)
         if (composeMatch != null) {
@@ -1007,16 +1073,18 @@ runOnUiThread {
 
     private fun dispatchAutonomousAgent(goal: String, maxTasks: Int) {
         val dispatchStartedAt = System.currentTimeMillis()
-        val token = prefs.getString("github_token", "") ?: ""
-        if (token.isBlank()) {
-            runOnUiThread {
-                addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужен доступ Actions: Read and write только к Miclassic/AshenReach3D.")
-                status.text = "GitHub не подключён"
-            }
-            return
-        }
         var connection: HttpURLConnection? = null
         try {
+            // Access encrypted preferences inside the guarded block: keystore or
+            // preference failures must be reported, never escape the worker thread.
+            val token = prefs.getString("github_token", "") ?: ""
+            if (token.isBlank()) {
+                runOnUiThread {
+                    addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужен доступ Actions: Read and write только к Miclassic/AshenReach3D.")
+                    status.text = "GitHub не подключён"
+                }
+                return
+            }
             connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-autonomous.yml/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
@@ -1042,15 +1110,18 @@ runOnUiThread {
             runOnUiThread {
                 when (code) {
                     204 -> {
-                        prefs.edit().putLong("autonomous_dispatch_since", dispatchStartedAt)
-                            .putLong("autonomous_run_id", -1L).apply()
+                        try {
+                            getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit()
+                                .putLong("autonomous_dispatch_since", dispatchStartedAt)
+                                .putLong("autonomous_run_id", -1L).apply()
+                        } catch (_: Throwable) { /* Progress tracking is optional; dispatch already succeeded. */ }
                         addMessage("Ashen AI", "Автономная сессия принята GitHub Actions. Координатор выберет до $maxTasks задач; после реализации запустятся сборка, unit-тесты и независимая проверка. Принятые изменения попадут только в Draft PR — автоматического слияния и релиза нет. Здесь появятся этапы GitHub Actions по мере их выполнения.")
                         playEventSound("start")
                         status.text = "Автономная сессия запущена · отслеживаю ход"
                         startAutonomousTracking(dispatchStartedAt)
                     }
                     404 -> {
-                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         addMessage("Ashen AI", "GitHub не нашёл автономный workflow в main. Проверь, что PR #29 уже находится в основной ветке и workflow активен. Платного резервного сервиса нет.")
                         status.text = "Автономный режим ещё не активирован"
                     }
@@ -1059,7 +1130,7 @@ runOnUiThread {
                         status.text = "Недостаточно прав GitHub"
                     }
                     else -> {
-                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         playEventSound("error")
                         addMessage("Ashen AI", "GitHub не принял автономную сессию (HTTP $code). " + detail.take(500))
                         status.text = "Ошибка запуска автономного режима"
@@ -1067,7 +1138,12 @@ runOnUiThread {
                 }
             }
         } catch (e: Exception) {
-            prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+            // Do not touch EncryptedSharedPreferences again while handling a possible
+            // keystore/preference failure. Tracking state is non-critical.
+            try {
+                getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit()
+                    .remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+            } catch (_: Throwable) { }
             runOnUiThread {
                 playEventSound("error")
                 addMessage("Ashen AI", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
@@ -1079,19 +1155,19 @@ runOnUiThread {
     }
 
     private fun startAutonomousTracking(startedAt: Long) {
-        if (startedAt > 0L && prefs.getLong("autonomous_dispatch_since", 0L) != startedAt) {
+        if (startedAt > 0L && getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_dispatch_since", 0L) != startedAt) {
             seenAutonomousEvents.clear()
             lastAutonomousProgress = ""
             lastAutonomousLogPoll = 0L
         }
-        if (startedAt > 0L) prefs.edit().putLong("autonomous_dispatch_since", startedAt).apply()
+        if (startedAt > 0L) getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().putLong("autonomous_dispatch_since", startedAt).apply()
         if (!activityResumed) return
         progressHandler.removeCallbacks(autonomousPoll)
         progressHandler.post(autonomousPoll)
     }
 
     private fun resumeAutonomousTracking() {
-        val startedAt = prefs.getLong("autonomous_dispatch_since", 0L)
+        val startedAt = getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_dispatch_since", 0L)
         if (startedAt > 0L) startAutonomousTracking(startedAt)
     }
 
@@ -1167,8 +1243,8 @@ runOnUiThread {
             try {
                 val token = prefs.getString("github_token", "") ?: ""
                 if (token.isBlank()) throw IllegalStateException("GitHub token is missing")
-                var runId = prefs.getLong("autonomous_run_id", -1L)
-                val since = prefs.getLong("autonomous_dispatch_since", 0L)
+                var runId = getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_run_id", -1L)
+                val since = getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_dispatch_since", 0L)
                 if (runId <= 0L) {
                     val listing = githubGetJson("actions/workflows/ashen-autonomous.yml/runs?branch=main&event=workflow_dispatch&per_page=10", token)
                     val runs = listing.optJSONArray("workflow_runs") ?: JSONArray()
@@ -1178,7 +1254,7 @@ runOnUiThread {
                         if (created >= since - 30000L && candidate.optString("head_branch") == "main") {
                             runId = candidate.optLong("id", -1L)
                             if (runId > 0L) {
-                                prefs.edit().putLong("autonomous_run_id", runId).apply()
+                                getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().putLong("autonomous_run_id", runId).apply()
                                 break
                             }
                         }
@@ -1263,7 +1339,7 @@ runOnUiThread {
                     }
                     if (allJobsComplete) {
                         val success = failedStep.isBlank() && failedJob.isBlank()
-                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         runOnUiThread {
                             addMessage("Ход разработки", if (success) "Сессия #$runId завершена. Итоговый результат и Draft PR проверь в GitHub Actions." else "Сессия #$runId завершилась с ошибкой. Изменения не считаются принятыми без успешных тестов и ревью.")
                             playEventSound(if (success) "success" else "error")
@@ -1278,7 +1354,7 @@ runOnUiThread {
                 }
             } finally {
                 autonomousPollInFlight.set(false)
-                if (activityResumed && prefs.getLong("autonomous_dispatch_since", 0L) > 0L) {
+                if (activityResumed && getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_dispatch_since", 0L) > 0L) {
                     progressHandler.postDelayed(autonomousPoll, 20000L)
                 }
             }
