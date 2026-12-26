@@ -644,6 +644,12 @@ class MainActivity : Activity() {
             Regex("purple|фиолетов\\w*").containsMatchIn(text) -> "purple"
             Regex("orange|оранжев\\w*").containsMatchIn(text) -> "orange"
             Regex("cream|кремов\\w*").containsMatchIn(text) -> "cream"
+            Regex("pink|розов\\w*").containsMatchIn(text) -> "pink"
+            Regex("brown|коричнев\\w*").containsMatchIn(text) -> "brown"
+            Regex("gray|grey|сер\\w*").containsMatchIn(text) -> "gray"
+            Regex("silver|серебр\\w*").containsMatchIn(text) -> "silver"
+            Regex("gold|золот\\w*").containsMatchIn(text) -> "gold"
+            Regex("teal|бирюз\\w*").containsMatchIn(text) -> "teal"
             else -> null
         }
     }
@@ -872,8 +878,9 @@ class MainActivity : Activity() {
                     for (i in 0 until sceneActions.length()) {
                         val action = sceneActions.optJSONObject(i) ?: continue
                         when (action.optString("type")) {
-                            "create_room_demo" -> if (!action.has("shade_color")) action.put("shade_color", explicitColor ?: "green")
-                            "redesign_lamp" -> if (!action.has("shade_color") && explicitColor != null) action.put("shade_color", explicitColor)
+                            "create_room_demo" -> if (explicitColor != null) action.put("shade_color", explicitColor)
+                                else if (!action.has("shade_color")) action.put("shade_color", "green")
+                            "redesign_lamp" -> if (explicitColor != null) action.put("shade_color", explicitColor)
                         }
                     }
                     val editor = scenePrefs.edit()
