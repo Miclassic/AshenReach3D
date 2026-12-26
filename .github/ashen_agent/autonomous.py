@@ -200,7 +200,7 @@ def plan(goal, state, completed, skipped=None):
 
 def is_noop_response(output):
     """Identify explicit model no-op responses so the planner can choose another task."""
-    text = str(output or "").lower()
+    text = re.sub(r"[_\\-]+", " ", str(output or "").lower())
     markers = (
         "groq returned no unified diff:",
         "no changes needed",
