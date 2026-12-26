@@ -65,14 +65,30 @@ def event(role, message):
         PROGRESS_SHA = None
         print("ASHEN_PROGRESS_CHANNEL_WARNING: " + str(exc)[:240], flush=True)
 
+def task_limit(value=None):
+    """Parse the externally requested task count and clamp it to the supported range."""
+    try:
+        return max(1, min(4, int(os.getenv("ASHEN_MAX_TASKS", "1") if value is None else value)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def redact_secrets(value):
+    """Remove provider and GitHub credentials before any output reaches progress logs."""
+    output = re.sub(r"(?i)(Bearer\\s+)[^\\s\\\"']+", r"\\1[REDACTED]", str(value))
+    return re.sub(
+        r"(?i)(?:gsk_|sk-or-|github_pat_|gh[pousr]_)[A-Za-z0-9_]{8,}",
+        "[REDACTED_TOKEN]", output
+    )
+
+
 def run(cmd, check=True, timeout=900, env=None):
     # Publish actual shell activity; never include environment values.
     command = " ".join(str(part) for part in cmd)
     event("COMMAND", "$ " + command[:420])
     p = subprocess.run(cmd, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=timeout, env=env)
-    output = re.sub(r"(?i)(Bearer\s+)[^\s\"']+", r"\1[REDACTED]", p.stdout)
-    output = re.sub(r"(?i)(?:gsk_|sk-or-|github_pat_|gh[pousr]_)[A-Za-z0-9_]{8,}", "[REDACTED_TOKEN]", output)
+    output = redact_secrets(p.stdout)
     if output.strip():
         event("OUTPUT", output.strip()[-580:])
     event("COMMAND_RESULT", f"exit={p.returncode}")
@@ -513,10 +529,7 @@ def main():
         return
     if not (os.environ.get("GROQ_API_KEY") or os.environ.get("OPENROUTER_API_KEY")):
         raise RuntimeError("Both GROQ_API_KEY and OPENROUTER_API_KEY are missing; configure at least one Actions secret.")
-    try:
-        limit = max(1, min(4, int(os.getenv("ASHEN_MAX_TASKS", "1"))))
-    except (TypeError, ValueError):
-        limit = 1
+    limit = task_limit()
     completed, skipped, accepted = [], [], 0
     event("SYSTEM", f"Автономная сессия запущена; детерминированный планировщик; лимит задач: {limit}; LLM budget: developer + reviewer.")
     for index in range(limit):
