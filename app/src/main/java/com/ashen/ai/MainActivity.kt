@@ -112,7 +112,6 @@ class MainActivity : Activity() {
     private fun showPreviousCrashReport() {
         val crashPrefs = getSharedPreferences("ashen_crash", MODE_PRIVATE)
         val report = crashPrefs.getString("last_crash", null) ?: return
-        crashPrefs.edit().remove("last_crash").remove("last_crash_at").apply()
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -146,6 +145,7 @@ class MainActivity : Activity() {
             topMargin = dp(8)
             bottomMargin = dp(10)
         })
+        crashPrefs.edit().remove("last_crash").remove("last_crash_at").apply()
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
