@@ -278,12 +278,133 @@ def review(task, patch, build_log, test_log):
               "\n\nUNIT TEST LOG:\n"+test_log[-4500:])
     return ask(system,prompt,384).strip()
 
+
+DIAGNOSTIC_SOURCE_FILES = (
+    "app/src/main/java/com/ashen/ai/MainActivity.kt",
+    "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt",
+    "app/src/main/java/com/ashen/ai/NativeEngineBridge.kt",
+    "app/src/main/cpp/native_engine.cpp",
+    "app/src/main/cpp/CMakeLists.txt",
+    "app/src/main/cpp/shaders_spv.h",
+    "app/src/test/java/com/ashen/ai/SceneContextDiagnosticsTest.kt",
+    "app/src/test/java/com/ashen/ai/ProceduralModelingTest.kt",
+    "app/src/test/java/com/ashen/ai/ProceduralKeyboardTest.kt",
+    ".github/ashen_agent/repair.py",
+)
+
+
+def is_diagnostic_goal(goal):
+    """Recognize explicit diagnostics requests without asking the planner for a TODO."""
+    text = str(goal or "").lower()
+    return any(term in text for term in (
+        "диагност", "проверк", "аудит", "найди ошибки", "найти ошибки",
+        "проверь код", "проверить код", "inspect the code", "run diagnostics",
+        "diagnose", "diagnostic", "audit the code", "check the code",
+    ))
+
+
+def run_diagnostics():
+    """Read real engine sources, check the JNI boundary, then run tests and APK build."""
+    event("SYSTEM", "Режим диагностики: планировщик задач отключён; проверяются реальные исходники.")
+    _, head = run(["git", "rev-parse", "HEAD"])
+    event("ARCHITECT", "Исходная ревизия: " + head.strip()[:12])
+
+    tracked_code, tracked_output = run(["git", "ls-files"])
+    tracked = set(tracked_output.splitlines())
+    loaded = {}
+    missing_files = []
+    active_coordinator = pathlib.Path(__file__)
+    source_paths = [(".github/ashen_agent/autonomous.py", active_coordinator)]
+    source_paths.extend((path, pathlib.Path(path)) for path in DIAGNOSTIC_SOURCE_FILES)
+    for label, path in source_paths:
+        if label != ".github/ashen_agent/autonomous.py" and label not in tracked:
+            missing_files.append(label)
+            event("ERROR", "Ожидаемый диагностический файл отсутствует в git: " + label)
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            missing_files.append(label)
+            event("ERROR", "Не удалось прочитать " + label + ": " + str(exc)[:180])
+            continue
+        loaded[label] = content
+        digest = __import__("hashlib").sha256(content.encode("utf-8")).hexdigest()
+        event("OUTPUT", "FILE_READ " + label + " · строк: " +
+              str(len(content.splitlines())) + " · байт: " +
+              str(len(content.encode("utf-8"))) + " · sha256: " + digest[:16])
+
+    checks_failed = bool(missing_files)
+    bridge = loaded.get("app/src/main/java/com/ashen/ai/NativeEngineBridge.kt", "")
+    native = loaded.get("app/src/main/cpp/native_engine.cpp", "")
+    cmake = loaded.get("app/src/main/cpp/CMakeLists.txt", "")
+    if bridge and native:
+        kotlin_methods = set(re.findall(r"\\bexternal\\s+fun\\s+(native\\w+)\\s*\\(", bridge))
+        jni_methods = set(re.findall(r"Java_com_ashen_ai_NativeEngineBridge_(native\\w+)\\s*\\(", native))
+        missing_jni = sorted(kotlin_methods - jni_methods)
+        extra_jni = sorted(jni_methods - kotlin_methods)
+        if missing_jni:
+            checks_failed = True
+        event("TESTER", "JNI boundary: Kotlin external=" + str(len(kotlin_methods)) +
+              ", C++ exports=" + str(len(jni_methods)) +
+              ", missing exports=" + (", ".join(missing_jni) if missing_jni else "none") +
+              ", unmatched C++ exports=" + (", ".join(extra_jni) if extra_jni else "none"))
+    else:
+        checks_failed = True
+        event("ERROR", "JNI boundary check skipped: bridge or native_engine.cpp was not read.")
+    if cmake:
+        included = "native_engine.cpp" in cmake
+        event("TESTER", "CMake includes native_engine.cpp: " + ("YES" if included else "NO"))
+        if not included:
+            checks_failed = True
+
+    event("TESTER", "Запускаю offline-тесты самого автономного агента.")
+    agent_code, agent_log = run(
+        ["python3", "-m", "unittest", "discover", "-s", ".github/ashen_agent", "-p", "test_*.py"],
+        check=False, timeout=300)
+    if agent_code != 0:
+        checks_failed = True
+        event("ERROR", "Offline-тесты агента завершились с ошибкой (exit=" + str(agent_code) + ").")
+
+    event("TESTER", "Запускаю Android unit tests: ./gradlew testDebugUnitTest")
+    unit_code, unit_log = run(["./gradlew", "testDebugUnitTest"], check=False, timeout=2400)
+    if unit_code != 0:
+        checks_failed = True
+        event("ERROR", "Android unit tests завершились с ошибкой (exit=" + str(unit_code) + ").")
+    else:
+        event("TESTER", "Android unit tests: BUILD SUCCESSFUL.")
+
+    event("TESTER", "Запускаю сборку APK: ./gradlew assembleDebug")
+    build_code, build_log = run(["./gradlew", "assembleDebug"], check=False, timeout=2400)
+    apk = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk")
+    apk_ok = build_code == 0 and apk.is_file() and apk.stat().st_size > 0
+    if not apk_ok:
+        checks_failed = True
+        event("ERROR", "APK build/artifact validation failed (exit=" + str(build_code) + ").")
+    else:
+        digest = __import__("hashlib").sha256(apk.read_bytes()).hexdigest()
+        event("TESTER", "APK VERIFIED · bytes=" + str(apk.stat().st_size) +
+              " · sha256=" + digest)
+
+    event("OUTPUT", "DIAGNOSTIC SUMMARY · source files read=" + str(len(loaded)) +
+          " · missing files=" + str(len(missing_files)) +
+          " · agent tests exit=" + str(agent_code) +
+          " · Android tests exit=" + str(unit_code) +
+          " · APK build exit=" + str(build_code) +
+          " · APK verified=" + ("YES" if apk_ok else "NO"))
+    if checks_failed:
+        event("ERROR", "Диагностика завершилась с подтверждёнными ошибками; результат не объявляется успешным.")
+        raise RuntimeError("ASHEN diagnostics found failures. See the command output and test logs above.")
+    event("DONE", "Диагностика завершена: исходники прочитаны, проверки пройдены, APK собран и проверен.")
+
 def main():
-    if not os.environ.get("GROQ_API_KEY"):
-        raise RuntimeError("GROQ_API_KEY is missing. No paid fallback exists.")
     goal = os.environ.get("ASHEN_GOAL","").strip()
     if not goal:
         raise RuntimeError("ASHEN_GOAL is empty.")
+    if is_diagnostic_goal(goal):
+        run_diagnostics()
+        return
+    if not os.environ.get("GROQ_API_KEY"):
+        raise RuntimeError("GROQ_API_KEY is missing. No paid fallback exists.")
     limit = max(1,min(4,int(os.environ.get("ASHEN_MAX_TASKS","2"))))
     completed, skipped, accepted = [], [], 0
     event("SYSTEM", f"Автономная сессия запущена; лимит задач: {limit}.")
