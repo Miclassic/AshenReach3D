@@ -75,15 +75,78 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashReporter()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         // Keep the chat composer visible above the software keyboard instead of panning it off-screen.
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildUi()
+        showPreviousCrashReport()
         initializeNativeEngine()
         if (!handleVisualCapture()) {
             addMessage("Ashen AI", "Привет! Я Ashen. Помогаю с повседневными задачами и созданием проектов в ASHEN ENGINE.")
         }
+    }
+
+    private fun installCrashReporter() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val report = buildString {
+                    append("Thread: ").append(thread.name).append('\n')
+                    append("Device: ").append(android.os.Build.MANUFACTURER).append(' ')
+                        .append(android.os.Build.MODEL).append('\n')
+                    append("Android: ").append(android.os.Build.VERSION.RELEASE)
+                        .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n\n")
+                    append(android.util.Log.getStackTraceString(error))
+                }.take(48000)
+                getSharedPreferences("ashen_crash", MODE_PRIVATE).edit()
+                    .putString("last_crash", report)
+                    .putLong("last_crash_at", System.currentTimeMillis())
+                    .commit()
+            } catch (_: Throwable) { }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    private fun showPreviousCrashReport() {
+        val crashPrefs = getSharedPreferences("ashen_crash", MODE_PRIVATE)
+        val report = crashPrefs.getString("last_crash", null) ?: return
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(0xff30251f.toInt(), 14)
+        }
+        card.addView(TextView(this).apply {
+            text = "ОТЧЁТ О ПАДЕНИИ"
+            setTextColor(gold)
+            textSize = 12f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        val details = TextView(this).apply {
+            text = report
+            setTextColor(0xfff0f0f0.toInt())
+            textSize = 10f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val scroll = ScrollView(this).apply { addView(details) }
+        card.addView(scroll, LinearLayout.LayoutParams(-1, dp(220)))
+        card.addView(Button(this).apply {
+            text = "Скопировать"
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Ashen crash report", report))
+                Toast.makeText(this@MainActivity, "Отчёт скопирован", Toast.LENGTH_SHORT).show()
+            }
+        })
+        log.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(10)
+        })
+        crashPrefs.edit().remove("last_crash").remove("last_crash_at").apply()
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun initializeNativeEngine() {
@@ -462,14 +525,16 @@ class MainActivity : Activity() {
                 setTextColor(0xffaeb7c5.toInt())
                 setPadding(0, 0, 0, dp(5))
             })
-            val preview = android.widget.ImageView(this).apply {
-                setImageBitmap(screenshot)
-                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                setBackgroundColor(0xff11151c.toInt())
-                adjustViewBounds = true
-                maxHeight = dp(190)
+            if (!screenshot.isRecycled) {
+                val preview = android.widget.ImageView(this).apply {
+                    setImageBitmap(screenshot)
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    setBackgroundColor(0xff11151c.toInt())
+                    adjustViewBounds = true
+                    maxHeight = dp(190)
+                }
+                bubble.addView(preview, LinearLayout.LayoutParams(-1, dp(160)).apply { bottomMargin = dp(10) })
             }
-            bubble.addView(preview, LinearLayout.LayoutParams(-1, dp(160)).apply { bottomMargin = dp(10) })
         }
         bubble.addView(TextView(this).apply {
             text = styledAshenText(summary)
@@ -904,25 +969,35 @@ class MainActivity : Activity() {
                     historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 }
 runOnUiThread {
-                    AgentAccessibilityService.instance?.onCaptureConsumed()
-                    endScan()
-                    pending = actions
-                    saveConversationTurn(prompt, historyReply)
-                    addAshenMessage(reply, details, important, watch, imageForRequest)
-                    if (sceneActions.length() > 0) {
-                        status.text = "ASHEN ENGINE · применяю изменения сцены"
-                        startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java).putExtra("ashen_scene_actions", sceneActions.toString()))
+                    try {
+                        AgentAccessibilityService.instance?.onCaptureConsumed()
+                        endScan()
+                        pending = actions
+                        saveConversationTurn(prompt, historyReply)
+                        addAshenMessage(reply, details, important, watch, imageForRequest)
+                        if (sceneActions.length() > 0) {
+                            status.text = "ASHEN ENGINE · применяю изменения сцены"
+                            startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java).putExtra("ashen_scene_actions", sceneActions.toString()))
+                        }
+                        if (pending.length() > 0) showPlanActions() else if (sceneActions.length() == 0) status.text = "Ожидаю следующую команду"
+                    } catch (t: Throwable) {
+                        endScan()
+                        status.text = "Ошибка отображения ответа"
+                        addMessage("Ashen AI", "Не удалось отобразить ответ: ${t.javaClass.simpleName}: ${t.message ?: "без подробностей"}")
                     }
-                    if (pending.length() > 0) showPlanActions() else if (sceneActions.length() == 0) status.text = "Ожидаю следующую команду"
                 }
-            } catch (e: Exception) {
-                val reason = if (e.message == "VISUAL_REVIEW_LIMIT") "проверка не выполнена: лимит запроса Groq даже после уменьшения кадра"
-                    else (e.message ?: e.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
+            } catch (t: Throwable) {
+                val reason = if (t.message == "VISUAL_REVIEW_LIMIT") "проверка не выполнена: лимит запроса Groq даже после уменьшения кадра"
+                    else (t.message ?: t.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
                 runOnUiThread {
-                    AgentAccessibilityService.instance?.onCaptureConsumed()
-                    endScan()
-                    status.text = "Ошибка запроса к ИИ"
-                    addMessage("Ashen AI", "Не удалось получить ответ (${e.javaClass.simpleName}). Причина: $reason")
+                    try {
+                        AgentAccessibilityService.instance?.onCaptureConsumed()
+                        endScan()
+                        status.text = "Ошибка запроса к ИИ"
+                        addMessage("Ashen AI", "Не удалось получить ответ (${t.javaClass.simpleName}). Причина: $reason")
+                    } catch (_: Throwable) {
+                        status.text = "Критическая ошибка обработки ответа"
+                    }
                 }
             }
         }
@@ -1042,7 +1117,10 @@ runOnUiThread {
 
     private fun showPlanActions() {
         val names = mutableListOf<String>()
-        for (i in 0 until pending.length()) names.add("• " + pending.getJSONObject(i).optString("label", pending.getJSONObject(i).optString("type")))
+        for (i in 0 until pending.length()) {
+            val item = pending.optJSONObject(i) ?: continue
+            names.add("• " + item.optString("label", item.optString("type")))
+        }
         addMessage("План к подтверждению", names.joinToString("\n"))
         val row = LinearLayout(this)
         val yes = Button(this).apply { text = "Подтвердить и выполнить"; setOnClickListener { executePending(); log.removeView(row) } }
@@ -1061,7 +1139,7 @@ runOnUiThread {
         val actions = pending
         pending = JSONArray()
         for (i in 0 until actions.length()) {
-            val a = actions.getJSONObject(i)
+            val a = actions.optJSONObject(i) ?: continue
             val type = a.optString("type")
             val ok = when (type) {
                 "run_code_agent" -> {
