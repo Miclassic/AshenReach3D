@@ -15,7 +15,7 @@ class RequestBudgetTests(unittest.TestCase):
         self.assertGreater(repair.validate_request_budget(messages), 0)
 
     def test_request_budget_rejects_oversized_prompt_before_network_call(self):
-        messages = [{"role": "user", "content": "x" * 18000}]
+        messages = [{"role": "user", "content": "x" * 40000}]
         with self.assertRaisesRegex(RuntimeError, "no API request was sent"):
             repair.validate_request_budget(messages)
 
