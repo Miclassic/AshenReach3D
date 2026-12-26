@@ -126,7 +126,7 @@ def plan(goal, state, completed):
     prompt = ("USER GOAL:\n"+goal[:2500]+"\n\nCOMPLETED TASKS:\n"+
               ("\n".join(completed) if completed else "(none)")+
               "\n\nREPOSITORY EVIDENCE:\n"+state[:12500])
-    answer = ask(system,prompt,150)
+    answer = ask(system,prompt,512)
     if answer.strip().upper() == "DONE":
         return None
     match = re.search(r"(?im)^TASK:\\s*(.+)$",answer)
@@ -142,7 +142,7 @@ def review(task, patch, build_log, test_log):
     prompt = ("TASK:\n"+task+"\n\nPATCH:\n"+patch[:13500]+
               "\n\nBUILD LOG:\n"+build_log[-3500:]+
               "\n\nUNIT TEST LOG:\n"+test_log[-4500:])
-    return ask(system,prompt,100).strip()
+    return ask(system,prompt,384).strip()
 
 def main():
     if not os.environ.get("GROQ_API_KEY"):
