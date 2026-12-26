@@ -287,7 +287,7 @@ def plan(goal, state, completed, skipped=None):
               "\n\nREJECTED OR NO-OP TASKS (do not repeat):\n" +
               ("\n".join(skipped[-8:]) if skipped else "(none)") +
               "\n\nREPOSITORY EVIDENCE:\n" + state[:12500])
-    answer = ask(system, prompt, 512, purpose="planner")
+    answer = ask(system, prompt, 1024, purpose="planner")
     try:
         return parse_planner_response(answer)
     except ValueError as first_error:
@@ -299,7 +299,7 @@ def plan(goal, state, completed, skipped=None):
         retry_system = system + "\n\nSTRICT OUTPUT: Return exactly one line beginning TASK: followed by a single concrete task, or exactly DONE. Do not narrate, simulate tools, emit XML, or use tool-call syntax."
         try:
             retry_answer = ask(
-                retry_system, prompt, 384, purpose="planner-retry"
+                retry_system, prompt, 1024, purpose="planner-retry"
             )
             return parse_planner_response(retry_answer)
         except Exception as retry_error:
