@@ -8,6 +8,11 @@ on:
         required: true
         default: "Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements to reliability, correctness, scene editing and rendering. Implement them one at a time, test each change and stop when no safe task remains."
         type: string
+      target_branch:
+        description: "Existing ASHEN development branch to work on"
+        required: true
+        default: "ashen/deterministic-chair-builder"
+        type: string
       max_tasks:
         description: "Maximum independently reviewed tasks in this run"
         required: true
@@ -32,7 +37,7 @@ jobs:
       - name: Checkout the active ASHEN development branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ashen/deterministic-chair-builder
+          ref: ${{ inputs.target_branch }}
           fetch-depth: 0
 
       - name: Validate agent scripts
@@ -80,8 +85,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ASHEN_GOAL_FOR_PR: ${{ inputs.goal }}
+          ASHEN_TARGET_BRANCH: ${{ inputs.target_branch }}
         run: |
-          BASE_BRANCH="ashen/deterministic-chair-builder"
+          BASE_BRANCH="$ASHEN_TARGET_BRANCH"
+          case "$BASE_BRANCH" in
+            ashen/*) ;;
+            *) echo "Refusing to modify a non-ASHEN branch."; exit 1 ;;
+          esac
           git fetch origin "$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
           COUNT="$(git rev-list --count "origin/$BASE_BRANCH"..HEAD)"
           if ! git merge-base --is-ancestor "origin/$BASE_BRANCH" HEAD; then
