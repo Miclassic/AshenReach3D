@@ -117,5 +117,44 @@ class DualProviderTests(unittest.TestCase):
         self.assertEqual(client.response_text({"choices":[]}), "")
 
 
+
+    def test_estimator_accounts_for_prompt_and_completion_budget(self):
+        estimate = client.estimate_tokens([{"role": "user", "content": "x" * 300}])
+        self.assertGreaterEqual(estimate, 100)
+        self.assertLessEqual(estimate, 102)
+
+    def test_reported_remaining_tokens_route_to_provider_with_more_headroom(self):
+        client._PROVIDER_STATE.clear()
+        client._record_headers("groq", {"x-ratelimit-remaining-tokens": "500"}, 200)
+        client._record_headers("openrouter", {"x-ratelimit-remaining-tokens": "9000"}, 200)
+        ordered, skipped = client._ordered_candidates(["groq", "openrouter"], 1000)
+        self.assertEqual(ordered, ["openrouter"])
+        self.assertEqual(skipped, ["groq(insufficient-reported-token-budget)"])
+
+    def test_retry_after_sets_provider_cooldown(self):
+        client._PROVIDER_STATE.clear()
+        state = client._record_headers("groq", {"retry-after": "45"}, 429)
+        self.assertGreater(state["cooldown_until"], __import__("time").time() + 40)
+
+    def test_non_retryable_oversize_is_not_replayed_to_second_provider(self):
+        client._PROVIDER_STATE.clear()
+        error = http_error(413, '{"error":{"message":"payload too large"}}')
+        error.headers = {"X-Should-Retry": "false"}
+        with patch.object(client.urllib.request, "urlopen", side_effect=error) as call:
+            with self.assertRaisesRegex(RuntimeError, "no unchanged replay"):
+                client.chat_completion([{"role": "user", "content": "large"}], 64, 0.1)
+        self.assertEqual(call.call_count, 1)
+
+    def test_finish_reason_length_is_not_accepted_as_success(self):
+        truncated = io.BytesIO(json.dumps({
+            "choices": [{"message": {"content": "partial"}, "finish_reason": "length"}]
+        }).encode())
+        truncated.headers = {}
+        with patch.object(client.urllib.request, "urlopen",
+                          side_effect=[truncated, response("complete")]) as call:
+            result = client.chat_completion([], 64, 0.1, "developer")
+        self.assertEqual(result["_ashen_provider"], "openrouter")
+        self.assertEqual(call.call_count, 2)
+
 if __name__ == "__main__":
     unittest.main()
