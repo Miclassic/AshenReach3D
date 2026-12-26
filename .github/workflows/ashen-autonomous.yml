@@ -11,7 +11,7 @@ on:
       target_branch:
         description: "Existing ASHEN development branch to work on"
         required: true
-        default: "ashen/deterministic-chair-builder"
+        default: "ashen/reference-ingestion-and-model-quality"
         type: string
       max_tasks:
         description: "Maximum independently reviewed tasks in this run"
