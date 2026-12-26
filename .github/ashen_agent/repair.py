@@ -93,6 +93,8 @@ def context_files(paths, task):
             r"create[A-Z]\w*|init[A-Z]\w*|cleanup[A-Z]\w*)"
         )
         for score, p, lines in native:
+            if p in files:
+                continue
             hits = [i for i, line in enumerate(lines) if resource_api.search(line)]
             spans = []
             # Include renderer handle declarations plus every resource lifecycle
@@ -129,7 +131,7 @@ def context_files(paths, task):
                     for start, end in spans
                 ]
                 excerpt = "\n\n".join(chunks)
-            if len(excerpt) > MAX_TOTAL:
+            if len(excerpt) > MAX_TOTAL - total:
                 raise RuntimeError(
                     f"Vulkan lifecycle index for {p} is {len(excerpt)} chars, "
                     f"above safe context budget {MAX_TOTAL}; no request sent."
