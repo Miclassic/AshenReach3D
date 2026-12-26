@@ -131,10 +131,10 @@ def main():
     if not goal:
         raise RuntimeError("ASHEN_GOAL is empty.")
     limit = max(1,min(4,int(os.environ.get("ASHEN_MAX_TASKS","2"))))
-    completed, accepted = [], 0
+    completed, skipped, accepted = [], [], 0
     for index in range(limit):
         try:
-            task = plan(goal,snapshot(),completed)
+            task = plan(goal,snapshot(),completed + ["REJECTED/NO-OP: " + item for item in skipped])
         except Exception as exc:
             print("PLANNER_STOPPED: "+str(exc))
             break
@@ -143,8 +143,35 @@ def main():
             break
         print(f"AUTONOMOUS_TASK_{index+1}: {task}",flush=True)
         base = run(["git","rev-parse","HEAD"])[1].strip()
+        target_match = re.search(
+            r"(app/src/main/[A-Za-z0-9_./-]+\.(?:kt|cpp|h|vert|frag))", task)
+        target_file = target_match.group(1) if target_match else ""
+        if target_file:
+            target_path = pathlib.Path(target_file)
+            target_source = target_path.read_text(errors="replace") if target_path.is_file() else ""
+            symbol_match = re.search(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", task)
+            if not target_source:
+                skipped.append(task + " [target file missing]")
+                print("TASK_SKIPPED_MISSING_TARGET: " + target_file, flush=True)
+                continue
+            if symbol_match:
+                symbol = symbol_match.group(1)
+                declaration = re.search(
+                    r"(?m)^\s*(?:(?:private|internal|protected|public)\s+)*(?:suspend\s+)?fun\s+"+
+                    re.escape(symbol)+r"\s*\(", target_source)
+                if declaration:
+                    next_declaration = re.search(
+                        r"(?m)^\s*(?:(?:private|internal|protected|public)\s+)*(?:suspend\s+)?fun\s+",
+                        target_source[declaration.end():])
+                    body_end = declaration.end() + next_declaration.start() if next_declaration else len(target_source)
+                    function_body = target_source[declaration.start():body_end]
+                    if not re.search(r"TODO|FIXME|XXX|NotImplementedError", function_body):
+                        skipped.append(task + " [symbol exists without defect marker in its implementation]")
+                        print("TASK_SKIPPED_ALREADY_IMPLEMENTED: " + task, flush=True)
+                        continue
         env = os.environ.copy()
         env["ASHEN_TASK"] = task
+        env["ASHEN_TARGET_FILES"] = target_file
         env["ASHEN_MAX_ROUNDS"] = "2"
         try:
             code, build = run([sys.executable,".github/ashen_agent/repair.py"],
