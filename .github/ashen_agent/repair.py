@@ -6,7 +6,10 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 18000
+MAX_TOTAL = 12000
+MAX_PROMPT_TOKENS = 5600
+MAX_COMPLETION_TOKENS = 1024
+TOKEN_CHARS_PER_TOKEN = 3  # Conservative preflight estimate; no tokenizer dependency.
 ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
@@ -167,11 +170,37 @@ def context_files(paths, task):
             total += len(excerpt)
     return files, index[:24]
 
+def estimate_prompt_tokens(messages):
+    """Conservative, dependency-free estimate for the serialized prompt size."""
+    serialized = json.dumps(messages, ensure_ascii=False, separators=(",", ":"))
+    return (len(serialized) + TOKEN_CHARS_PER_TOKEN - 1) // TOKEN_CHARS_PER_TOKEN
+
+
+def validate_request_budget(messages, max_completion_tokens=MAX_COMPLETION_TOKENS):
+    """Reject requests that leave too little headroom under the free-tier TPM cap."""
+    prompt_tokens = estimate_prompt_tokens(messages)
+    if prompt_tokens > MAX_PROMPT_TOKENS:
+        raise RuntimeError(
+            f"Prompt preflight stopped before Groq: estimated {prompt_tokens} prompt tokens; "
+            f"safe limit is {MAX_PROMPT_TOKENS}. Reduce task scope; no API request was sent."
+        )
+    total = prompt_tokens + max_completion_tokens
+    if total > 7000:
+        raise RuntimeError(
+            f"Groq request preflight stopped: estimated prompt plus completion budget "
+            f"is {total} tokens; safe limit is 7000. No API request was sent."
+        )
+    return prompt_tokens
+
+
 def ask(messages):
     # Avoid Groq's constrained JSON mode: gpt-oss can fail its JSON decoder
     # on long unified diffs even when the model can produce the requested patch.
+    estimated_prompt_tokens = validate_request_budget(messages)
+    print(f"GROQ_REQUEST_PREFLIGHT: about {estimated_prompt_tokens} prompt tokens; "
+          f"completion cap {MAX_COMPLETION_TOKENS}.", flush=True)
     payload = json.dumps({"model": MODEL, "temperature": 0.1,
-        "max_completion_tokens": 1536, "reasoning_effort": "low",
+        "max_completion_tokens": MAX_COMPLETION_TOKENS, "reasoning_effort": "low",
         "include_reasoning": False, "messages": messages}).encode()
     req = urllib.request.Request(API, data=payload, headers={
         "Authorization":"Bearer "+os.environ["GROQ_API_KEY"],
@@ -187,12 +216,18 @@ def ask(messages):
         except urllib.error.HTTPError as e:
             raw=e.read().decode("utf-8", errors="replace")
             if e.code == 429 and attempt == 0:
+                is_tpm = bool(re.search(r"tokens? per minute|\\bTPM\\b", raw, re.I))
                 try:
-                    wait_seconds = int(e.headers.get("Retry-After", "65"))
+                    wait_seconds = int(float(e.headers.get("Retry-After", "65")))
                 except (TypeError, ValueError):
                     wait_seconds = 65
+                # A short Retry-After can be insufficient when the exhausted
+                # resource is the rolling tokens-per-minute window.
+                if is_tpm:
+                    wait_seconds = max(65, wait_seconds)
                 wait_seconds = max(10, min(wait_seconds, 90))
-                print(f"Groq free-tier rate limit; waiting {wait_seconds}s before one retry.")
+                print(f"Groq free-tier rate limit ({'TPM' if is_tpm else 'request'}); "
+                      f"waiting {wait_seconds}s before one retry.", flush=True)
                 time.sleep(wait_seconds)
                 continue
             try:
