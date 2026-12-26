@@ -326,7 +326,8 @@ class MainActivity : Activity() {
         val viewportEncoded = scenePrefs.getString("last_viewport_review_image", null)
         if (pendingReview && !viewportEncoded.isNullOrBlank()) {
             val referenceEncoded = scenePrefs.getString("visual_review_reference", null)
-            val reviewDescription = scenePrefs.getString("visual_review_prompt", "Созданная сцена")
+            val reviewDescription = scenePrefs.getString("scene_original_description", null)
+                ?.takeIf { it.isNotBlank() } ?: scenePrefs.getString("visual_review_prompt", "Созданная сцена")
             scenePrefs.edit()
                 .remove("pending_visual_review")
                 .remove("last_viewport_review_image")
@@ -631,6 +632,22 @@ class MainActivity : Activity() {
         return out.toString()
     }
 
+    private fun requestedLampShadeColor(prompt: String): String? {
+        val text = prompt.lowercase().replace('ё', 'е')
+        return when {
+            Regex("green|зел[её]н\\w*").containsMatchIn(text) -> "green"
+            Regex("red|красн\\w*").containsMatchIn(text) -> "red"
+            Regex("blue|син\\w*|голуб\\w*").containsMatchIn(text) -> "blue"
+            Regex("white|бел\\w*").containsMatchIn(text) -> "white"
+            Regex("black|черн\\w*").containsMatchIn(text) -> "black"
+            Regex("yellow|желт\\w*").containsMatchIn(text) -> "yellow"
+            Regex("purple|фиолетов\\w*").containsMatchIn(text) -> "purple"
+            Regex("orange|оранжев\\w*").containsMatchIn(text) -> "orange"
+            Regex("cream|кремов\\w*").containsMatchIn(text) -> "cream"
+            else -> null
+        }
+    }
+
     private fun currentSceneContext(prompt: String): String {
         // Include diagnostic scene data for visual symptoms and asset questions, not only
         // prompts that literally contain the word "scene".
@@ -727,15 +744,22 @@ class MainActivity : Activity() {
                 var reviewImageBase64: String? = null
                 val userMessage = JSONObject().put("role", "user")
                 val agentMemory = AgentMemory(this@MainActivity)
-                val memoryContext = try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
-                val sceneContext = currentSceneContext(prompt)
+                val memoryContext = if (isViewportReview) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
+                val sceneContext = if (isViewportReview) "" else currentSceneContext(prompt)
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ASHEN ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ASHEN ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
-                val userContent = boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
+                val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
+                    else boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
                 val model = if (imageForModel != null) "qwen/qwen3.8-27b" else (prefs.getString("model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
                 if (imageForModel != null) {
-                    val scaled = if (imageForModel.width > 1440) Bitmap.createScaledBitmap(imageForModel, 1440, (imageForModel.height * 1440f / imageForModel.width).toInt(), true) else imageForModel
+                    val maxSide = if (isViewportReview) 768 else 1440
+                    val quality = if (isViewportReview) 55 else 82
+                    val scaled = if (imageForModel.width > maxSide || imageForModel.height > maxSide) {
+                        val factor = maxSide.toFloat() / maxOf(imageForModel.width, imageForModel.height)
+                        Bitmap.createScaledBitmap(imageForModel, (imageForModel.width * factor).toInt().coerceAtLeast(1),
+                            (imageForModel.height * factor).toInt().coerceAtLeast(1), true)
+                    } else imageForModel
                     val bytes = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes)
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, bytes)
                     val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
                     reviewImageBase64 = encoded
                     val parts = JSONArray()
@@ -751,15 +775,46 @@ class MainActivity : Activity() {
                     if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
-                val history = recentConversationMessages()
-                for (i in 0 until history.length()) messages.put(history.getJSONObject(i))
+                if (!isViewportReview) {
+                    val history = recentConversationMessages()
+                    for (i in 0 until history.length()) messages.put(history.getJSONObject(i))
+                }
                 messages.put(userMessage)
                 val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val raw = stream.bufferedReader().use { it.readText() }
-                if (code !in 200..299) throw Exception("Groq HTTP $code: ${raw.take(350)}")
+                var code = conn.responseCode
+                var raw = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
+                if (isViewportReview && code in listOf(413, 429) && imageForModel != null) {
+                    conn.disconnect()
+                    val factor = 512f / maxOf(imageForModel.width, imageForModel.height).toFloat()
+                    val retryBitmap = Bitmap.createScaledBitmap(imageForModel,
+                        (imageForModel.width * factor).toInt().coerceAtLeast(1),
+                        (imageForModel.height * factor).toInt().coerceAtLeast(1), true)
+                    val retryBytes = ByteArrayOutputStream()
+                    retryBitmap.compress(Bitmap.CompressFormat.JPEG, 38, retryBytes)
+                    val retryEncoded = Base64.encodeToString(retryBytes.toByteArray(), Base64.NO_WRAP)
+                    retryBitmap.recycle()
+                    val retryMessage = JSONObject().put("role", "user").put("content", JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", prompt.take(700) + visualInstruction +
+                            "\\n\\nПовторная облегчённая визуальная проверка. Если лимит снова превышен, не делай выводов."))
+                        .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + retryEncoded))))
+                    val retryBody = JSONObject().put("model", "qwen/qwen3.8-27b")
+                        .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(retryMessage))
+                        .put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
+                    val retryConn = (URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
+                        setRequestProperty("Content-Type", "application/json"); setRequestProperty("Authorization", "Bearer $key")
+                    }
+                    try {
+                        retryConn.outputStream.use { it.write(retryBody.toString().toByteArray(Charsets.UTF_8)) }
+                        code = retryConn.responseCode
+                        raw = (if (code in 200..299) retryConn.inputStream else retryConn.errorStream).bufferedReader().use { it.readText() }
+                    } finally { retryConn.disconnect() }
+                }
+                if (code !in 200..299) {
+                    if (isViewportReview && code in listOf(413, 429)) throw Exception("VISUAL_REVIEW_LIMIT")
+                    throw Exception("Groq HTTP $code: ${raw.take(350)}")
+                }
                 val responseText = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
@@ -772,14 +827,37 @@ class MainActivity : Activity() {
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 val sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
                 if (sceneActions.length() > 0) {
-                    val reviewEditor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                    val scenePrefs = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
+                    val isNewRoom = (0 until sceneActions.length()).any {
+                        sceneActions.optJSONObject(it)?.optString("type") == "create_room_demo"
+                    }
+                    val ack = Regex("(?iu)^\\s*(да|ага|ок|окей|хорошо|верно|именно|yes|yep|okay|ok)[.!?\\s]*$").matches(prompt)
+                    val previous = scenePrefs.getString("scene_original_description", "").orEmpty()
+                    val meaningful = prompt.length > 12 && !ack
+                    val original = when {
+                        isNewRoom -> prompt
+                        !meaningful -> previous
+                        previous.isBlank() -> prompt
+                        previous.contains(prompt, ignoreCase = true) -> previous
+                        else -> (previous + " " + prompt).takeLast(1600)
+                    }
+                    val explicitColor = requestedLampShadeColor(prompt)
+                    for (i in 0 until sceneActions.length()) {
+                        val action = sceneActions.optJSONObject(i) ?: continue
+                        when (action.optString("type")) {
+                            "create_room_demo" -> if (!action.has("shade_color")) action.put("shade_color", explicitColor ?: "green")
+                            "redesign_lamp" -> if (!action.has("shade_color") && explicitColor != null) action.put("shade_color", explicitColor)
+                        }
+                    }
+                    val editor = scenePrefs.edit()
                         .putBoolean("pending_visual_review", true)
-                        .putString("visual_review_prompt", prompt)
-                    if (reviewImageBase64 != null) reviewEditor.putString("visual_review_reference", reviewImageBase64)
-                    else reviewEditor.remove("visual_review_reference")
-                    reviewEditor.apply()
+                        .putString("visual_review_prompt", original)
+                        .putString("scene_original_description", original)
+                    if (reviewImageBase64 != null) editor.putString("visual_review_reference", reviewImageBase64)
+                    else editor.remove("visual_review_reference")
+                    editor.apply()
                 }
-                runOnUiThread {
+runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
                     pending = actions
@@ -792,7 +870,8 @@ class MainActivity : Activity() {
                     if (pending.length() > 0) showPlanActions() else if (sceneActions.length() == 0) status.text = "Ожидаю следующую команду"
                 }
             } catch (e: Exception) {
-                val reason = (e.message ?: e.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
+                val reason = if (e.message == "VISUAL_REVIEW_LIMIT") "проверка не выполнена: лимит запроса Groq даже после уменьшения кадра"
+                    else (e.message ?: e.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
