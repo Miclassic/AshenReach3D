@@ -93,6 +93,11 @@ object ReferenceResearch {
         self.assertNotIn("*** End of File ***", normalized)
         self.assertIn("+new", normalized)
 
+    def test_unit_test_sources_are_editable_by_repair_agent(self):
+        test_path = "app/src/test/java/com/ashen/ai/ComponentColorTest.kt"
+        self.assertIn("app/src/test/java/", repair.ALLOWED_PREFIXES)
+        self.assertTrue(any(test_path.startswith(prefix) for prefix in repair.ALLOWED_PREFIXES))
+
     def test_completion_budget_is_bounded(self):
         self.assertEqual(repair.MAX_COMPLETION_TOKENS, 1024)
         self.assertEqual(repair.MAX_PROMPT_TOKENS + repair.MAX_COMPLETION_TOKENS, 6624)
