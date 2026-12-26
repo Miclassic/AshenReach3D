@@ -1213,7 +1213,7 @@ runOnUiThread {
                     val jobsResponse = githubGetJson("actions/runs/$runId/jobs?per_page=20", token)
                     val jobs = jobsResponse.optJSONArray("jobs") ?: JSONArray()
                     val now = System.currentTimeMillis()
-                    if (now - lastAutonomousLogPoll >= 15000L) {
+                    if (now - lastAutonomousLogPoll >= 5000L) {
                         lastAutonomousLogPoll = now
                         val events = githubGetProgressEvents(runId)
                         val freshEvents = events.filter { seenAutonomousEvents.add(it) }
@@ -1223,6 +1223,9 @@ runOnUiThread {
                                     val role = entry.substringBefore("|")
                                     val message = entry.substringAfter("|", "")
                                     val label = when (role) {
+                                        "COMMAND" -> "КОНСОЛЬ · КОМАНДА"
+                                        "OUTPUT" -> "КОНСОЛЬ · ВЫВОД"
+                                        "COMMAND_RESULT" -> "КОНСОЛЬ · КОД ВЫХОДА"
                                         "ARCHITECT" -> "Архитектор"
                                         "DEVELOPER" -> "Разработчик"
                                         "TESTER" -> "Тестировщик"
@@ -1231,7 +1234,13 @@ runOnUiThread {
                                         "DONE" -> "Завершение"
                                         else -> "Система"
                                     }
-                                    addMessage("Ход разработки · $label", message)
+                                    val consoleLine = when (role) {
+                                        "COMMAND" -> "› $message"
+                                        "OUTPUT" -> message
+                                        "COMMAND_RESULT" -> "↳ $message"
+                                        else -> message
+                                    }
+                                    addMessage(if (role in setOf("COMMAND", "OUTPUT", "COMMAND_RESULT")) "ASHEN CONSOLE · $label" else "Ход разработки · $label", consoleLine)
                                     if (role == "ERROR") playEventSound("error")
                                     else if (role == "DONE") playEventSound("success")
                                     else playEventSound("progress")
@@ -1304,7 +1313,7 @@ runOnUiThread {
             } finally {
                 autonomousPollInFlight.set(false)
                 if (activityResumed && prefs.getLong("autonomous_dispatch_since", 0L) > 0L) {
-                    progressHandler.postDelayed(autonomousPoll, 20000L)
+                    progressHandler.postDelayed(autonomousPoll, 5000L)
                 }
             }
         }
