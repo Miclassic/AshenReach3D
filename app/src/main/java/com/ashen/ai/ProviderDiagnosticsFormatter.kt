@@ -21,7 +21,9 @@ object ProviderDiagnosticsFormatter {
                 report += "$provider: запрос не выполнялся."
                 continue
             }
-            val latest = events.last()
+            val latest = events.lastOrNull {
+                it.outcome in setOf("success", "http_error", "transport_or_parse_error", "started")
+            } ?: events.last()
             val status = when (latest.outcome) {
                 "success" -> "успешный ответ, HTTP ${latest.httpCode ?: "не указан"}."
                 "http_error" -> "HTTP-ошибка ${latest.httpCode ?: "не указан"}."
