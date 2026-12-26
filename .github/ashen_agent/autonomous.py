@@ -62,7 +62,7 @@ def implementation_evidence(max_chars=9000):
         "--include='*.vert' --include='*.frag' | head -40 || true"])
     out, used = [], 0
     for line in hits.splitlines():
-        match = re.match(r"^(.+?):(\\d+):", line)
+        match = re.match(r"^(.+?):(\d+):", line)
         if not match:
             continue
         path, line_number = match.group(1), int(match.group(2))
@@ -71,18 +71,18 @@ def implementation_evidence(max_chars=9000):
         except OSError:
             continue
         start, end = max(0, line_number - 13), min(len(lines), line_number + 13)
-        chunk = f"--- {path}:{line_number} ---\\n" + "\\n".join(
+        chunk = f"--- {path}:{line_number} ---\n" + "\n".join(
             f"{i + 1}: {lines[i]}" for i in range(start, end))
         if used + len(chunk) > max_chars:
             break
         out.append(chunk)
         used += len(chunk)
-    return "\\n\\n".join(out)
+    return "\n\n".join(out)
 
 
 def implemented_index(max_chars=3500):
     _, declarations = run(["bash","-lc",
-        "grep -RInE '^\\\\s*(class|object|fun|private fun|internal fun|external fun)\\\\s+[A-Za-z_]' "
+        "grep -RInE '^\\s*(class|object|fun|private fun|internal fun|external fun)\\s+[A-Za-z_]' "
         "app/src/main/java app/src/main/cpp "
         "--include='*.kt' --include='*.cpp' --include='*.h' | head -160 || true"])
     return declarations[:max_chars]
@@ -102,14 +102,14 @@ def snapshot():
             (evidence if evidence else "(no explicit TODO/FIXME/stub evidence found)"))
 
 def plan(goal, state, completed):
-    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. Prefer correctness, stability and explicit TODO/FIXME items. Avoid broad rewrites and do not repeat completed tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output exactly one line: TASK: followed by a precise implementation request. No other text."""
+    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. A task MUST name an exact existing source file and a concrete defect evidenced in CONFIRMED DEFECT EVIDENCE (TODO/FIXME/stub or an explicitly supplied failing test). Never propose adding or re-implementing a symbol listed under IMPLEMENTED SYMBOLS unless the supplied defect evidence shows that exact implementation is defective. Do not infer a defect merely because a symbol exists. Avoid broad rewrites and do not repeat completed or rejected tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output exactly one line: TASK: followed by a precise implementation request including the exact file path and affected symbol. No other text."""
     prompt = ("USER GOAL:\n"+goal[:2500]+"\n\nCOMPLETED TASKS:\n"+
               ("\n".join(completed) if completed else "(none)")+
               "\n\nREPOSITORY EVIDENCE:\n"+state[:12500])
     answer = ask(system,prompt,150)
     if answer.strip().upper() == "DONE":
         return None
-    match = re.search(r"(?im)^TASK:\\s*(.+)$",answer)
+    match = re.search(r"(?im)^TASK:\s*(.+)$",answer)
     if not match:
         raise RuntimeError("Planner response was not TASK: or DONE.")
     task = match.group(1).strip()
