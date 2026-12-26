@@ -24,6 +24,23 @@ class ProviderDiagnosticsFormatterTest {
     }
 
     @Test
+    fun providerDiagnosticCardsIgnoreModelGeneratedClaims() {
+        val attempts = listOf(
+            ProviderAttemptRecord("Groq", "openai/gpt-oss-120b", "primary", "success", 200),
+            ProviderAttemptRecord("OpenRouter", "openrouter/free", "independent_review", "incomplete_completion", 200)
+        )
+        val important = ProviderDiagnosticsFormatter.important(attempts)
+        val watch = ProviderDiagnosticsFormatter.watch(attempts)
+
+        assertTrue(important.contains("фактическим попыткам"))
+        assertTrue(important.contains("HTTP 200"))
+        assertTrue(watch.contains("независимой проверки"))
+        assertFalse(important.contains("не поддерживаются"))
+        assertFalse(watch.contains("не пытайтесь запускать код"))
+        assertTrue(ProviderDiagnosticsFormatter.important(emptyList()).contains("не подтверждена"))
+    }
+
+    @Test
     fun successfulPrimaryAndUnfinishedSecondProviderAreNotReportedAsBothUnavailable() {
         val report = ProviderDiagnosticsFormatter.format(listOf(
             ProviderAttemptRecord("Groq", "openai/gpt-oss-120b", "primary", "success", 200),
