@@ -162,7 +162,7 @@ def _ordered_candidates(chain, estimated_tokens):
     return [item[2] for item in eligible], skipped
 
 
-def chat_completion(messages, max_tokens, temperature, purpose="developer"):
+def chat_completion(messages, max_tokens, temperature, purpose="developer", _allow_transient_retry=True):
     """Route by observed token headroom; bounded cross-provider failover only."""
     chain = _provider_chain(purpose)
     if not chain:
@@ -175,6 +175,7 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer"):
     estimated_total = estimated_input + max_tokens
     ordered, skipped = _ordered_candidates(chain, estimated_total)
     failures = []
+    transient_5xx = False
     if skipped:
         print("LLM_PROVIDER_PREFLIGHT_SKIPPED: " + ", ".join(skipped), flush=True)
     if not ordered:
@@ -239,6 +240,8 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer"):
             print("LLM_PROVIDER_FAILED provider=" + provider + " model=" + model +
                   " http=" + str(exc.code) + " should_retry=" + str(should_retry) +
                   " detail=" + detail, flush=True)
+            if exc.code in (502, 503, 504):
+                transient_5xx = True
             if exc.code == 413 or (exc.code == 400 and str(should_retry).lower() == "false"):
                 raise RuntimeError(
                     "Provider rejected the request as oversized/non-retryable "
@@ -251,5 +254,14 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer"):
 
         if index + 1 < len(ordered):
             print("LLM_FAILOVER: switching to independent provider " + ordered[index + 1], flush=True)
+
+    if len(ordered) == 1 and transient_5xx and _allow_transient_retry:
+        state = _PROVIDER_STATE.get(ordered[0], {})
+        delay = max(2.1, min(30.0, state.get("cooldown_until", time.time() + 2.0) - time.time() + 0.1))
+        print("LLM_TRANSIENT_RETRY: retrying the sole configured provider once after " +
+              str(round(delay, 1)) + "s", flush=True)
+        time.sleep(delay)
+        return chat_completion(messages, max_tokens, temperature, purpose,
+                               _allow_transient_retry=False)
 
     raise RuntimeError("All configured LLM providers failed: " + "; ".join(failures))
