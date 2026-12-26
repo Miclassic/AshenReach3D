@@ -510,7 +510,7 @@ def main():
         event("ARCHITECT", f"Анализирую репозиторий и выбираю задачу {index + 1} из {limit}.")
         try:
             state = snapshot(goal)
-            normalized_goal = re.sub(r"\\s+", " ", goal.lower())
+            normalized_goal = re.sub(r"\s+", " ", goal.lower())
             generic_goal = (
                 "inspect the existing ashen engine code" in normalized_goal
                 and ("find small" in normalized_goal or "evidence-based improvements" in normalized_goal)
@@ -521,14 +521,14 @@ def main():
                     ["gradle", "--no-daemon", "testDebugUnitTest"], check=False, timeout=1200
                 )
                 if baseline_code:
-                    state += "\\nBASELINE_UNIT_TEST_FAILURE:\\n" + baseline_log[-3000:]
+                    state += "\nBASELINE_UNIT_TEST_FAILURE:\n" + baseline_log[-3000:]
                 else:
                     event("TESTER", "Базовые unit-тесты проходят; проверяю исходную Android-сборку.")
                     baseline_build_code, baseline_build_log = run(
                         ["gradle", "--no-daemon", "assembleDebug"], check=False, timeout=2400
                     )
                     if baseline_build_code:
-                        state += "\\nBASELINE_BUILD_FAILURE:\\n" + baseline_build_log[-3000:]
+                        state += "\nBASELINE_BUILD_FAILURE:\n" + baseline_build_log[-3000:]
             task = plan(goal,state,completed,skipped)
         except Exception as exc:
             print("PLANNER_STOPPED: "+str(exc))
