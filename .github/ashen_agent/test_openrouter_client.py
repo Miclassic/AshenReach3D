@@ -55,6 +55,7 @@ class DualProviderTests(unittest.TestCase):
         self.assertEqual(request.full_url, client.PROVIDERS["openrouter"]["url"])
         self.assertEqual(request.get_header("Authorization"), "Bearer openrouter-test-key")
         self.assertEqual(result["_ashen_provider"], "openrouter")
+        self.assertEqual(json.loads(request.data)["model"], "google/gemma-4-31b-it:free")
 
     def test_groq_rate_limit_fails_over_to_openrouter_once(self):
         with patch.object(client.urllib.request, "urlopen",
