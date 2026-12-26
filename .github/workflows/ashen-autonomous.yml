@@ -16,9 +16,9 @@ on:
       max_tasks:
         description: "Maximum independently reviewed tasks in this run"
         required: true
-        default: "2"
+        default: "1"
         type: choice
-        options: ["1", "2", "3", "4"]
+        options: ["1"]
 
   repository_dispatch:
     types: [ashen-autonomous-legacy]
@@ -67,8 +67,7 @@ jobs:
               target = "ashen/reference-ingestion-and-model-quality"
           if not re.fullmatch(r"ashen/[A-Za-z0-9._/-]+", target) or ".." in target:
               raise SystemExit("Refusing an invalid ASHEN target branch.")
-          if maximum not in {"1", "2", "3", "4"}:
-              maximum = "2"
+          maximum = "1"
 
           delimiter = "ASHEN_" + uuid.uuid4().hex
           while delimiter in goal:
@@ -93,6 +92,7 @@ jobs:
           for file in repair.py openrouter_client.py test_autonomous.py test_repair_budget.py test_openrouter_client.py; do
             git show "FETCH_HEAD:.github/ashen_agent/$file" > ".github/ashen_agent/$file"
           done
+          grep -q 'GROQ_API_KEY' "$RUNNER_TEMP/ashen-autonomous.py"
           grep -q 'OPENROUTER_API_KEY' "$RUNNER_TEMP/ashen-autonomous.py"
 
       - name: Initialize live progress channel
@@ -133,7 +133,10 @@ jobs:
 
       - name: Run autonomous plan, implementation, tests and independent review
         env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ASHEN_DEVELOPER_PROVIDER_ORDER: groq,openrouter
+          ASHEN_REVIEWER_PROVIDER_ORDER: openrouter,groq
           GITHUB_TOKEN: ${{ github.token }}
           ASHEN_GOAL: ${{ steps.params.outputs.goal }}
           ASHEN_MAX_TASKS: ${{ steps.params.outputs.max_tasks }}
