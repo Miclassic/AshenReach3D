@@ -12,6 +12,22 @@ class PlannerResponseTests(unittest.TestCase):
     def test_diagnostic_goal_recognizes_code_audit(self):
         self.assertTrue(autonomous.is_diagnostic_goal("Audit the code and check the engine"))
 
+    def test_diagnostic_goal_respects_russian_negation(self):
+        self.assertFalse(autonomous.is_diagnostic_goal(
+            "Переключись в режим автономной разработки, не в режим диагностики"))
+
+    def test_diagnostic_goal_respects_russian_negated_command(self):
+        self.assertFalse(autonomous.is_diagnostic_goal(
+            "Не запускай диагностику, найди и исправь причину падения sendRequest"))
+
+    def test_diagnostic_goal_respects_english_negation(self):
+        self.assertFalse(autonomous.is_diagnostic_goal(
+            "Switch to autonomous development, not in diagnostic mode"))
+
+    def test_diagnostic_goal_prefers_explicit_engineering_action(self):
+        self.assertFalse(autonomous.is_diagnostic_goal(
+            "Проверь код и исправь подтверждённую ошибку"))
+
     def test_diagnostic_goal_does_not_capture_regular_build_task(self):
         self.assertFalse(autonomous.is_diagnostic_goal("Add a keyboard model unit test"))
 
