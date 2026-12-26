@@ -1326,17 +1326,24 @@ class MainActivity : Activity() {
                     activeProvider = compactResult.third
                 }
                 if (code == 413 && imageForModel != null) {
-                    val factor = 512f / maxOf(imageForModel.width, imageForModel.height).toFloat()
-                    val retryBitmap = Bitmap.createScaledBitmap(imageForModel,
-                        (imageForModel.width * factor).toInt().coerceAtLeast(1),
-                        (imageForModel.height * factor).toInt().coerceAtLeast(1), true)
+                    // imageForModel may already have been recycled after payload encoding.
+                    // Reconstruct from the retained encoded source before reducing it.
+                    val originalImage = reviewImageBase64?.let { encoded ->
+                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } ?: throw Exception("IMAGE_RETRY_SOURCE_UNAVAILABLE")
+                    val factor = 512f / maxOf(originalImage.width, originalImage.height).toFloat()
+                    val retryBitmap = Bitmap.createScaledBitmap(originalImage,
+                        (originalImage.width * factor).toInt().coerceAtLeast(1),
+                        (originalImage.height * factor).toInt().coerceAtLeast(1), true)
+                    originalImage.recycle()
                     val retryBytes = ByteArrayOutputStream()
                     retryBitmap.compress(Bitmap.CompressFormat.JPEG, 38, retryBytes)
                     val retryEncoded = Base64.encodeToString(retryBytes.toByteArray(), Base64.NO_WRAP)
                     retryBitmap.recycle()
                     val retryMessage = JSONObject().put("role", "user").put("content", JSONArray()
-                        .put(JSONObject().put("type", "text").put("text", prompt.take(700) + visualInstruction +
-                            "\\n\\nПовторная облегчённая визуальная проверка. Если лимит снова превышен, не делай выводов."))
+                        .put(JSONObject().put("type", "text").put("text", userContent.take(1800) +
+                            "\\n\\nПовторная облегчённая проверка изображения. Если лимит снова превышен, не делай выводов."))
                         .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + retryEncoded))))
                     val retryBody = JSONObject().put("model", "openrouter/free")
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
