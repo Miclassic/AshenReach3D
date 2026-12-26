@@ -39,11 +39,15 @@ class OpenRouterClientTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "ASHEN_PLANNER_MODEL": openrouter_client.DEFAULT_PLANNER_MODEL,
             "ASHEN_PLANNER_FALLBACK_MODEL": (
-                "nvidia/nemotron-3.5-super-vl:free,openrouter/free"
+                "prime-intellect/intellect-4:free,particle-ai/particle-1:free,"
+                "recursive/flint-v1.1:free,nvidia/nemotron-3.5-super-vl:free,openrouter/free"
             ),
         }, clear=False):
             expected = [
-                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "z-ai/glm-5.3:free",
+                "prime-intellect/intellect-4:free",
+                "particle-ai/particle-1:free",
+                "recursive/flint-v1.1:free",
                 "nvidia/nemotron-3.5-super-vl:free",
                 "openrouter/free",
             ]
@@ -60,11 +64,42 @@ class OpenRouterClientTests(unittest.TestCase):
             self.assertEqual(
                 openrouter_client._model_chain("planner"),
                 [
-                    "nvidia/nemotron-3-ultra-550b-a55b:free",
+                    "z-ai/glm-5.3:free",
+                    "prime-intellect/intellect-4:free",
+                    "particle-ai/particle-1:free",
+                    "recursive/flint-v1.1:free",
                     "nvidia/nemotron-3.5-super-vl:free",
                     "openrouter/free",
                 ],
             )
+
+    def test_planner_reasoning_is_bounded_and_output_budget_is_preserved(self):
+        body = {"choices": [{"message": {"content": "TASK: implement a safe focused test"}}]}
+        response = io.BytesIO(json.dumps(body).encode())
+        with patch.dict(os.environ, {
+            "ASHEN_PLANNER_MODEL": "z-ai/glm-5.3:free",
+            "ASHEN_PLANNER_FALLBACK_MODEL": "prime-intellect/intellect-4:free",
+        }, clear=False), patch.object(
+            openrouter_client.urllib.request, "urlopen", return_value=response
+        ) as call:
+            openrouter_client.chat_completion([], 2048, 0.15, "planner")
+        payload = json.loads(call.call_args.args[0].data)
+        self.assertEqual(payload["model"], "z-ai/glm-5.3:free")
+        self.assertEqual(payload["max_tokens"], 2048)
+        self.assertEqual(payload["reasoning"], {"effort": "low"})
+
+    def test_non_reasoning_planner_fallback_does_not_receive_reasoning_override(self):
+        body = {"choices": [{"message": {"content": "TASK: implement a safe focused test"}}]}
+        response = io.BytesIO(json.dumps(body).encode())
+        with patch.dict(os.environ, {
+            "ASHEN_PLANNER_MODEL": "recursive/flint-v1.1:free",
+            "ASHEN_PLANNER_FALLBACK_MODEL": "openrouter/free",
+        }, clear=False), patch.object(
+            openrouter_client.urllib.request, "urlopen", return_value=response
+        ) as call:
+            openrouter_client.chat_completion([], 1536, 0.15, "planner")
+        payload = json.loads(call.call_args.args[0].data)
+        self.assertNotIn("reasoning", payload)
 
     def test_missing_key_stops_before_network(self):
         with patch.dict(os.environ, {"OPENROUTER_API_KEY": ""}), \
