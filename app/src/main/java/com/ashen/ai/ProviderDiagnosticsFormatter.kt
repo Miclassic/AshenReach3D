@@ -14,6 +14,10 @@ object ProviderDiagnosticsFormatter {
     // Pin the reviewer to a deterministic free instruct model; openrouter/free randomly routes across models.
     const val INDEPENDENT_REVIEW_MODEL = "google/gemma-4-26b-a4b-it:free"
 
+    /** Uses the request-selected model for independent review instead of overwriting it with the provider default. */
+    fun resolveModel(purpose: String, requestedModel: String?, configuredModel: String): String =
+        if (purpose == "independent_review" && !requestedModel.isNullOrBlank()) requestedModel else configuredModel
+
     fun shouldRetryIncompleteReview(attempts: List<ProviderAttemptRecord>): Boolean =
         attempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }
 
@@ -51,7 +55,7 @@ object ProviderDiagnosticsFormatter {
             }
             val latest = events.lastOrNull { it.outcome != "started" } ?: events.last()
             val status = when (latest.outcome) {
-                "success" -> "успешный ответ, HTTP ${latest.httpCode ?: "не указан"}."
+                "success" -> "успешный ответ, HTTP ${latest.httpCode ?: "не указан"}." + if (latest.detail.isNotBlank()) " ${latest.detail}." else ""
                 "http_error" -> "HTTP-ошибка ${latest.httpCode ?: "не указан"}."
                 "incomplete_completion" -> "HTTP ${latest.httpCode ?: "не указан"}, генерация оборвалась по лимиту (finish_reason=length): ${latest.detail.ifBlank { "содержимое ответа отсутствует" }}."
                 "invalid_completion" -> "HTTP ${latest.httpCode ?: "не указан"}, провайдер вернул непригодное содержимое: ${latest.detail.ifBlank { "причина не указана" }}."
