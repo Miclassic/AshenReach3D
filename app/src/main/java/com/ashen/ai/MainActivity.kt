@@ -1427,9 +1427,10 @@ class MainActivity : Activity() {
                             .put(JSONObject().put("role", "user").put("content",
                                 "ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n" + prompt.take(1800) +
                                 "\n\nПРЕДЛОЖЕННЫЙ ОТВЕТ:\n" + parsed.toString().take(5000)))
-                        val reviewBody = JSONObject().put("model", "openrouter/free")
+                        val reviewBody = JSONObject().put("model", ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL)
                             .put("messages", reviewMessages).put("temperature", 0.1)
-                            .put("max_tokens", 350)
+                            .put("max_tokens", 500)
+                            .put("reasoning", JSONObject().put("effort", "none"))
                             .put("response_format", JSONObject().put("type", "json_object"))
                         var reviewResult: Triple<Int, String, String>
                         try {
