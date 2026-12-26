@@ -657,8 +657,8 @@ class MainActivity : Activity() {
                 text = "✦"
                 textSize = 17f
                 gravity = Gravity.CENTER
-                setTextColor(0xfff0f0f0.toInt())
-                background = rounded(0xff444444.toInt(), 18)
+                setTextColor(0xff8bdcf0.toInt())
+                background = rounded(0xff263c58.toInt(), 18)
             }
             line.addView(avatar, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
                 rightMargin = dp(10)
@@ -987,8 +987,16 @@ class MainActivity : Activity() {
                                 return Pair(responseCode, responseBody)
                             }
                             lastError = Exception("OpenRouter HTTP $responseCode: ${responseBody.take(250)}")
+                            runOnUiThread {
+                                appendLiveActivityLog("ПОВТОР ${attempt + 1}/3", "OpenRouter HTTP $responseCode · ${responseBody.take(220)}", true)
+                                updateLiveActivity("Провайдер временно недоступен", "Повторяю запрос после HTTP $responseCode.")
+                            }
                         } catch (e: java.net.SocketTimeoutException) {
                             lastError = e
+                            runOnUiThread {
+                                appendLiveActivityLog("ТАЙМ-АУТ ${attempt + 1}/3", e.message ?: "Провайдер не ответил вовремя.", true)
+                                updateLiveActivity("Ожидание ответа провайдера", "Повторяю запрос после тайм-аута.")
+                            }
                             if (attempt == 2) throw Exception("OpenRouter не ответил за отведённое время после 3 попыток. Последняя причина: ${e.message ?: "тайм-аут"}", e)
                         } finally {
                             requestConnection?.disconnect()
@@ -1413,6 +1421,10 @@ runOnUiThread {
             lastAutonomousLogPoll = 0L
         }
         if (startedAt > 0L) prefs.edit().putLong("autonomous_dispatch_since", startedAt).apply()
+        if (liveActivityCard == null) {
+            startLiveActivity("Аша продолжает автономную задачу", "Восстанавливаю мониторинг GitHub Actions в текущем чате.")
+            appendLiveActivityLog("МОНИТОРИНГ", "Подключено обновление статуса каждые 5 секунд.")
+        }
         if (!activityResumed) return
         progressHandler.removeCallbacks(autonomousPoll)
         progressHandler.post(autonomousPoll)
