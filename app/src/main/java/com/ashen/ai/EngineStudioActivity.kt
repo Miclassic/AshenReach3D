@@ -1249,7 +1249,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val id = nextObjectId++
                 if (!NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0))
                     throw IllegalStateException("Не удалось создать ${part.name}")
-                val obj = StudioObject(id, part.name, part.x, part.y, part.z, 0f, 0f, 0f, 1f, 0, part.mesh)
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, part.rotationX, 0f, 0f, 1f, 0, part.mesh)
                 applyProceduralMaterial(obj, part.material)
                 sceneObjects.add(obj)
                 created.add(obj)
@@ -1260,7 +1260,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         else floatArrayOf(1f, 0.82f, 0.48f)
                     NativeEngineBridge.nativeSetObjectEmission(id, emission[0], emission[1], emission[2], 1.35f)
                 }
-                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, 0f, 0f, 0f, 1f)
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, part.rotationX, 0f, 0f, 1f)
             }
         } catch (_: Throwable) {
             created.forEach { obj ->
@@ -1300,7 +1300,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val id = nextObjectId++
                 if (!NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0))
                     throw IllegalStateException("Не удалось создать ${part.name}")
-                val obj = StudioObject(id, part.name, part.x, part.y, part.z, 0f, 0f, 0f, 1f, 0, part.mesh)
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, part.rotationX, 0f, 0f, 1f, 0, part.mesh)
                 applyProceduralMaterial(obj, part.material)
                 sceneObjects.add(obj)
                 created.add(obj)
@@ -1311,7 +1311,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         else floatArrayOf(1f, 0.82f, 0.48f)
                     NativeEngineBridge.nativeSetObjectEmission(id, emission[0], emission[1], emission[2], 1.35f)
                 }
-                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, 0f, 0f, 0f, 1f)
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, part.rotationX, 0f, 0f, 1f)
             }
         } catch (_: Throwable) {
             created.forEach { obj ->
