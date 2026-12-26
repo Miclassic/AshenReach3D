@@ -325,7 +325,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                     obj.rotationZ+=twist
                                     obj.scale=(obj.scale*distance/lastPinchDistance).coerceIn(0.10f,4.0f)
                                     lastPinchAngle=angle;lastPinchCenterX=cx;lastPinchCenterY=cy
-                                    pushObjectTransform()
+                                    pushObjectTransform(showContactHighlight = true)
                                 }
                             }
                             lastPinchDistance=distance
@@ -359,7 +359,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                             3 -> obj.z += moveZ
                                             else -> { obj.x += moveX; obj.y += moveY; obj.z += moveZ }
                                         }
-                                        pushObjectTransform()
+                                        pushObjectTransform(showContactHighlight = true)
                                     }
                                 }
                                 lastTouchX=x;lastTouchY=y
@@ -380,10 +380,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
                             if(id>=0)selectSceneObject(id)
                         }
+                        try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
                         endEdit()
                         activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
                     }
-                    MotionEvent.ACTION_CANCEL -> {endEdit();activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true}
+                    MotionEvent.ACTION_CANCEL -> {
+                        try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
+                        endEdit();activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
+                    }
                     else -> true
                 }
             }
@@ -712,6 +716,53 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /** Captures the rendered Vulkan SurfaceView for an honest visual review in the chat. */
+    private fun captureViewportForReview() {
+        if (android.os.Build.VERSION.SDK_INT < 24 || !::surfaceView.isInitialized ||
+            !surfaceView.holder.surface.isValid || surfaceView.width < 2 || surfaceView.height < 2) {
+            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                .putString("last_viewport_review_error", "Снимок viewport недоступен на этом устройстве.")
+                .apply()
+            return
+        }
+        val bitmap = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+        try {
+            android.view.PixelCopy.request(
+                surfaceView,
+                bitmap,
+                { result ->
+                    try {
+                        if (result == android.view.PixelCopy.SUCCESS) {
+                            val scale = minOf(1f, 1200f / maxOf(bitmap.width, bitmap.height).toFloat())
+                            val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                                bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                (bitmap.height * scale).toInt().coerceAtLeast(1), true
+                            ) else bitmap
+                            val bytes = java.io.ByteArrayOutputStream()
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 78, bytes)
+                            val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                                .putString("last_viewport_review_image", encoded)
+                                .remove("last_viewport_review_error")
+                                .apply()
+                            if (scaled !== bitmap) scaled.recycle()
+                        } else {
+                            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                                .putString("last_viewport_review_error", "PixelCopy завершился с кодом $result.")
+                                .apply()
+                        }
+                    } finally { bitmap.recycle() }
+                },
+                android.os.Handler(android.os.Looper.getMainLooper())
+            )
+        } catch (error: Throwable) {
+            bitmap.recycle()
+            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                .putString("last_viewport_review_error", error.message ?: "Не удалось снять кадр viewport.")
+                .apply()
+        }
+    }
+
     private fun uploadMesh(obj: StudioObject): Boolean {
         val mesh = obj.meshData ?: return true
         return try {
@@ -719,43 +770,167 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         } catch (_: Throwable) { false }
     }
 
+    /**
+     * Frames the actual world-space bounds of all objects created by one agent request.
+     * Transforming the eight local AABB corners avoids oversized sphere framing for flat,
+     * wide models such as keyboards while retaining the renderer's XYZ rotation order.
+     */
+    private fun focusCameraOnCreatedObjects(objects: List<StudioObject>) {
+        var worldMinX = Float.POSITIVE_INFINITY
+        var worldMinY = Float.POSITIVE_INFINITY
+        var worldMinZ = Float.POSITIVE_INFINITY
+        var worldMaxX = Float.NEGATIVE_INFINITY
+        var worldMaxY = Float.NEGATIVE_INFINITY
+        var worldMaxZ = Float.NEGATIVE_INFINITY
+        var hasBounds = false
+
+        for (obj in objects.filter { it.id != 1 && it.id != 2 && it.meshType != 3 }) {
+            val positions = obj.meshData?.positions
+            var minX = -1f; var minY = -1f; var minZ = -1f
+            var maxX = 1f; var maxY = 1f; var maxZ = 1f
+            if (positions != null && positions.size >= 3) {
+                minX = Float.POSITIVE_INFINITY; minY = Float.POSITIVE_INFINITY; minZ = Float.POSITIVE_INFINITY
+                maxX = Float.NEGATIVE_INFINITY; maxY = Float.NEGATIVE_INFINITY; maxZ = Float.NEGATIVE_INFINITY
+                var i = 0
+                while (i + 2 < positions.size) {
+                    val x = positions[i]; val y = positions[i + 1]; val z = positions[i + 2]
+                    if (x.isFinite() && y.isFinite() && z.isFinite()) {
+                        minX = minOf(minX, x); minY = minOf(minY, y); minZ = minOf(minZ, z)
+                        maxX = maxOf(maxX, x); maxY = maxOf(maxY, y); maxZ = maxOf(maxZ, z)
+                    }
+                    i += 3
+                }
+                if (!minX.isFinite() || !minY.isFinite() || !minZ.isFinite()) continue
+            }
+
+            val cx = kotlin.math.cos(obj.rotationX); val sx = kotlin.math.sin(obj.rotationX)
+            val cy = kotlin.math.cos(obj.rotationY); val sy = kotlin.math.sin(obj.rotationY)
+            val cz = kotlin.math.cos(obj.rotationZ); val sz = kotlin.math.sin(obj.rotationZ)
+            for (localX in floatArrayOf(minX, maxX)) {
+                for (localY in floatArrayOf(minY, maxY)) {
+                    for (localZ in floatArrayOf(minZ, maxZ)) {
+                        val px = localX * obj.scale
+                        val py = localY * obj.scale
+                        val pz = localZ * obj.scale
+                        val y1 = py * cx - pz * sx
+                        val z1 = py * sx + pz * cx
+                        val x2 = px * cy + z1 * sy
+                        val z2 = -px * sy + z1 * cy
+                        val x = x2 * cz - y1 * sz + obj.x
+                        val y = x2 * sz + y1 * cz + obj.y
+                        val z = z2 + obj.z
+                        worldMinX = minOf(worldMinX, x); worldMaxX = maxOf(worldMaxX, x)
+                        worldMinY = minOf(worldMinY, y); worldMaxY = maxOf(worldMaxY, y)
+                        worldMinZ = minOf(worldMinZ, z); worldMaxZ = maxOf(worldMaxZ, z)
+                        hasBounds = true
+                    }
+                }
+            }
+        }
+        if (!hasBounds) return
+
+        cameraX = (worldMinX + worldMaxX) * 0.5f
+        cameraY = (worldMinY + worldMaxY) * 0.5f
+        cameraZ = (worldMinZ + worldMaxZ) * 0.5f
+        val radius = maxOf(0.12f, sqrt(
+            (worldMaxX - worldMinX) * (worldMaxX - worldMinX) +
+            (worldMaxY - worldMinY) * (worldMaxY - worldMinY) +
+            (worldMaxZ - worldMinZ) * (worldMaxZ - worldMinZ)
+        ) * 0.5f)
+        val aspect = if (::surfaceView.isInitialized && surfaceView.height > 0)
+            (surfaceView.width.toFloat() / surfaceView.height.toFloat()).coerceIn(0.35f, 3f) else 1f
+        val limitingAspect = minOf(1f, aspect)
+        val requiredDepth = radius + (1.55f * radius) / (0.72f * limitingAspect)
+        // Keep a generous framing margin so the QA capture includes peripheral room objects.
+        cameraZoom = (4.2f / (requiredDepth * 1.30f)).coerceIn(0.15f, 8f)
+        NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
+        NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
+    }
+
     private fun applyAgentActions(raw: String) {
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
+            // add_object has no agent-supplied transform and places primitives on a fixed editor grid.
+            // Reject primitive spam atomically so a complex request cannot become scattered cubes.
+            val primitiveAdds = (0 until actions.length()).count {
+                actions.optJSONObject(it)?.optString("type") == "add_object"
+            }
+            if (primitiveAdds > 1) {
+                android.widget.Toast.makeText(
+                    this,
+                    "Изменения не применены: для составного предмета нельзя использовать набор стандартных примитивов. Нужна цельная процедурная геометрия.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+            val objectIdsBeforeRequest = sceneObjects.map { it.id }.toSet()
+            val hasExplicitCameraAction = (0 until actions.length()).any {
+                actions.optJSONObject(it)?.optString("type") == "set_camera"
+            }
             beginEdit()
             var applied = 0
+            val appliedActionIndexes = mutableSetOf<Int>()
             for (i in 0 until actions.length()) {
                 val action = actions.optJSONObject(i) ?: continue
                 when (action.optString("type")) {
                     "add_object" -> {
-                        val mesh = when (action.optString("mesh_type").lowercase()) {
+                        val meshType = when (action.optString("mesh_type").lowercase().trim()) {
+                            "cube" -> 0
                             "sphere" -> 1
                             "cylinder" -> 2
                             "plane" -> 3
-                            else -> 0
+                            else -> -1
                         }
-                        val before = sceneObjects.size
-                        addPrimitive(mesh)
-                        if (sceneObjects.size > before) {
-                            val created = sceneObjects.last()
-                            if (action.optString("name").isNotBlank()) created.name = action.optString("name").take(40)
-                            activeObjectId = created.id
-                            applied++
+                        if (meshType < 0 || sceneObjects.size >= 256) continue
+                        val x = action.optDouble("x", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val y = action.optDouble("y", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val z = action.optDouble("z", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val scale = action.optDouble("scale", 0.42).toFloat().coerceIn(0.1f, 4f)
+                        val id = nextObjectId++
+                        val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, meshType) } catch (_: Throwable) { false }
+                        if (!created) continue
+                        val name = action.optString("name").trim().take(40).ifBlank {
+                            "${primitiveName(meshType)} ${sceneObjects.count { it.meshType == meshType } + 1}"
                         }
+                        sceneObjects.add(StudioObject(id, name, x, y, z,
+                            action.optDouble("rotation_x", 0.0).toFloat(),
+                            action.optDouble("rotation_y", 0.0).toFloat(),
+                            action.optDouble("rotation_z", 0.0).toFloat(), scale, meshType))
+                        activeObjectId = id
+                        applied++; appliedActionIndexes.add(i)
+                    }
+                    "create_chair" -> {
+                        if (createStandardChair()) { applied++; appliedActionIndexes.add(i) }
+                    }
+                    "create_keyboard" -> {
+                        if (createStandardKeyboard()) { applied++; appliedActionIndexes.add(i) }
+                    }
+                    "create_room_demo" -> {
+                        if (createRoomDemo(action)) { applied++; appliedActionIndexes.add(i) }
+                    }
+                    "redesign_lamp" -> {
+                        if (redesignLamp(action)) { applied++; appliedActionIndexes.add(i) }
                     }
                     "procedural_mesh" -> {
                         if (sceneObjects.size >= 256) continue
                         val mesh = try { ProceduralMeshFactory.fromAction(action) } catch (_: Throwable) { continue }
                         val id = nextObjectId++
-                        val created = try { NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0) } catch (_: Throwable) { false }
+                        val x = action.optDouble("x", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val y = action.optDouble("y", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val z = action.optDouble("z", 0.0).toFloat().coerceIn(-5f, 5f)
+                        val scale = action.optDouble("scale", 1.0).toFloat().coerceIn(0.1f, 4f)
+                        val rotationX = action.optDouble("rotation_x", 0.0).toFloat()
+                        val rotationY = action.optDouble("rotation_y", 0.0).toFloat()
+                        val rotationZ = action.optDouble("rotation_z", 0.0).toFloat()
+                        val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, 0) } catch (_: Throwable) { false }
                         if (!created) continue
-                        val obj = StudioObject(id, action.optString("name", mesh.name).take(40), 0f, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0, mesh)
+                        val obj = StudioObject(id, action.optString("name", mesh.name).take(40), x, y, z,
+                            rotationX, rotationY, rotationZ, scale, 0, mesh)
                         sceneObjects.add(obj)
                         if (uploadMesh(obj)) {
                             activeObjectId = id
-                            applied++
+                            applied++; appliedActionIndexes.add(i)
                         } else {
                             sceneObjects.remove(obj)
                             NativeEngineBridge.nativeRemoveObject(id)
@@ -782,29 +957,29 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (quality.degenerateTriangles > 0 || quality.nonManifoldEdges > 0) continue
                         val previous = target.meshData
                         target.meshData = mesh
-                        if (uploadMesh(target)) applied++ else target.meshData = previous
+                        if (uploadMesh(target)) { applied++; appliedActionIndexes.add(i) } else target.meshData = previous
                     }
                     "transform_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
-                        if (action.has("x")) target.x = action.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-50f,50f)
-                        if (action.has("y")) target.y = action.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-50f,50f)
-                        if (action.has("z")) target.z = action.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-50f,50f)
+                        if (action.has("x")) target.x = action.optDouble("x", target.x.toDouble()).toFloat().coerceIn(-5f,5f)
+                        if (action.has("y")) target.y = action.optDouble("y", target.y.toDouble()).toFloat().coerceIn(-5f,5f)
+                        if (action.has("z")) target.z = action.optDouble("z", target.z.toDouble()).toFloat().coerceIn(-5f,5f)
                         if (action.has("rotation_x")) target.rotationX = action.optDouble("rotation_x",target.rotationX.toDouble()).toFloat()
                         if (action.has("rotation_y")) target.rotationY = action.optDouble("rotation_y",target.rotationY.toDouble()).toFloat()
                         if (action.has("rotation_z")) target.rotationZ = action.optDouble("rotation_z",target.rotationZ.toDouble()).toFloat()
-                        if (action.has("scale")) target.scale = action.optDouble("scale",target.scale.toDouble()).toFloat().coerceIn(0.1f,8f)
+                        if (action.has("scale")) target.scale = action.optDouble("scale",target.scale.toDouble()).toFloat().coerceIn(0.1f,4f)
                         activeObjectId = target.id
-                        applied++
+                        applied++; appliedActionIndexes.add(i)
                     }
                     "select_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         activeObjectId = target.id
-                        applied++
+                        applied++; appliedActionIndexes.add(i)
                     }
                     "rename_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         val name = action.optString("name").trim().take(40)
-                        if (name.isNotBlank()) { target.name = name; applied++ }
+                        if (name.isNotBlank()) { target.name = name; applied++; appliedActionIndexes.add(i) }
                     }
                     "delete_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
@@ -812,36 +987,479 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             NativeEngineBridge.nativeRemoveObject(target.id)
                             sceneObjects.remove(target)
                             if (activeObjectId == target.id) activeObjectId = sceneObjects.firstOrNull()?.id
-                            applied++
+                            applied++; appliedActionIndexes.add(i)
                         }
                     }
                     "set_camera" -> {
                         if (action.has("yaw")) cameraYaw = action.optDouble("yaw",cameraYaw.toDouble()).toFloat()
                         if (action.has("pitch")) cameraPitch = action.optDouble("pitch",cameraPitch.toDouble()).toFloat().coerceIn(-1.35f,1.35f)
                         if (action.has("zoom")) cameraZoom = action.optDouble("zoom",cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8f)
-                        applied++
+                        applied++; appliedActionIndexes.add(i)
                     }
                 }
             }
             sceneObjects.forEach { obj ->
                 NativeEngineBridge.nativeSetObjectTransform(obj.id,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale)
             }
+            if (!hasExplicitCameraAction) {
+                val newlyCreated = sceneObjects.filter { it.id !in objectIdsBeforeRequest }
+                if (newlyCreated.isNotEmpty()) focusCameraOnCreatedObjects(newlyCreated)
+            }
             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
+            NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
             NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
             refreshObjectPicker()
             activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
             endEdit()
             try { AgentMemory(this).recordSuccessfulSceneActions(actions, applied) } catch (_: Exception) { /* Learning must not interrupt scene editing. */ }
-            val resultMessage = if (applied == actions.length()) {
+            val isAssembly = (0 until actions.length()).any {
+                val type = actions.optJSONObject(it)?.optString("type")
+                type == "create_chair" || type == "create_keyboard" ||
+                    type == "create_room_demo" || type == "redesign_lamp"
+            }
+            val createdIds = sceneObjects.filter { it.id !in objectIdsBeforeRequest }.map { it.id }.toSet()
+            val rejectedDetails = (0 until actions.length()).filter { it !in appliedActionIndexes }.joinToString("; ") { index ->
+                val rejected = actions.optJSONObject(index)
+                val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
+                val reason = when (type) {
+                    "create_room_demo" -> "сборка или загрузка детали не прошла проверку либо превышен лимит сцены"
+                    "redesign_lamp" -> "замена лампы не прошла проверку геометрии/загрузки либо превышен лимит"
+                    "procedural_mesh", "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
+                    "add_object" -> "тип примитива не поддерживается, достигнут лимит сцены или создание не удалось"
+                    "transform_object", "select_object", "rename_object", "delete_object" -> "цель не найдена или параметры команды некорректны"
+                    else -> "команда не поддерживается или её параметры отклонены"
+                }
+                "$type: $reason"
+            }
+            val resultMessage = if (applied == actions.length() && isAssembly) {
+                "Техническая сборка применена: ${createdIds.size} редактируемых деталей. Визуальная проверка не выполнена."
+            } else if (applied == actions.length()) {
                 "Все команды применены: $applied"
             } else {
-                "Применено $applied из ${actions.length()}. Остальные команды отклонены проверками или не поддерживаются."
+                "Применено $applied из ${actions.length()}. Не применено: $rejectedDetails"
             }
             android.widget.Toast.makeText(this, resultMessage, android.widget.Toast.LENGTH_LONG).show()
+            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                .putString("last_apply_report", resultMessage)
+                .putLong("last_apply_at", System.currentTimeMillis())
+                .apply()
+            val needsVisualReview = applied > 0 && (0 until actions.length()).any {
+                val type = actions.optJSONObject(it)?.optString("type")
+                type == "create_room_demo" || type == "redesign_lamp"
+            }
+            if (needsVisualReview) {
+                getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                    .putBoolean("pending_visual_review", true)
+                    .remove("last_viewport_review_image").remove("last_viewport_review_error")
+                    .apply()
+                surfaceView.postDelayed({ captureViewportForReview() }, 1000L)
+            } else if ((0 until actions.length()).any {
+                    val type = actions.optJSONObject(it)?.optString("type")
+                    type == "create_room_demo" || type == "redesign_lamp"
+                }) {
+                getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                    .putBoolean("pending_visual_review", false)
+                    .remove("visual_review_reference").remove("visual_review_prompt")
+                    .putString("last_viewport_review_error", "Команда не была применена, поэтому визуальная проверка не запускалась.")
+                    .apply()
+            }
         } catch (e: Exception) {
             editStartState = null
             android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
         }
+    }
+
+    /**
+     * Creates a known-good, proportioned chair assembly in one atomic scene operation.
+     * Existing user geometry is kept until every new mesh has uploaded successfully;
+     * on success only the environment floor and sun are retained from the old scene.
+     */
+    private fun createStandardChair(): Boolean {
+        val parts = try { ProceduralFurnitureFactory.modernChair() } catch (_: Throwable) { return false }
+        if (parts.isEmpty() || parts.size + 2 > 256) return false
+        if (parts.any { part ->
+                part.mesh.validate().isNotEmpty() ||
+                    runCatching { MeshQualityAnalyzer.inspect(part.mesh) }
+                        .getOrNull()?.let { it.degenerateTriangles > 0 || it.nonManifoldEdges > 0 } != false
+            }) return false
+
+        val created = mutableListOf<StudioObject>()
+        try {
+            for (part in parts) {
+                val id = nextObjectId++
+                val nativeCreated = NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0)
+                if (!nativeCreated) throw IllegalStateException("Не удалось создать ${part.name}")
+                val obj = StudioObject(
+                    id, part.name, part.x, part.y, part.z,
+                    part.rotationX, part.rotationY, part.rotationZ, 1f, 0, part.mesh
+                )
+                sceneObjects.add(obj)
+                created.add(obj)
+                if (!uploadMesh(obj)) throw IllegalStateException("Не удалось загрузить сетку ${part.name}")
+                NativeEngineBridge.nativeSetObjectTransform(
+                    id, part.x, part.y, part.z, part.rotationX, part.rotationY, part.rotationZ, 1f
+                )
+            }
+        } catch (_: Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            return false
+        }
+
+        // The chair's feet are authored to meet the standard ground plane at y=-0.58.
+        // Older or manually edited saves may have lost the environment object entirely.
+        if (sceneObjects.none { it.id == 1 && it.meshType == 3 }) {
+            sceneObjects.firstOrNull { it.id == 1 }?.let { obsolete ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(1) }
+                sceneObjects.remove(obsolete)
+            }
+            val groundCreated = try {
+                NativeEngineBridge.nativeAddObject(1, 0f, -0.58f, 0f, 0.7f, 3)
+            } catch (_: Throwable) { false }
+            if (!groundCreated) {
+                created.forEach { obj ->
+                    runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                    sceneObjects.remove(obj)
+                }
+                return false
+            }
+            sceneObjects.add(StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3))
+        }
+        val ground = sceneObjects.firstOrNull { it.id == 1 && it.meshType == 3 }
+        if (ground != null) {
+            ground.x = 0f; ground.y = -0.58f; ground.z = 0f
+            ground.rotationX = 0f; ground.rotationY = 0f; ground.rotationZ = 0f
+            ground.scale = 0.7f
+            runCatching {
+                NativeEngineBridge.nativeSetObjectTransform(ground.id, ground.x, ground.y, ground.z,
+                    ground.rotationX, ground.rotationY, ground.rotationZ, ground.scale)
+            }
+        }
+
+        val createdIds = created.map { it.id }.toSet()
+        val previousObjects = sceneObjects.filter { it.id != 1 && it.id != 2 && it.id !in createdIds }
+        previousObjects.forEach { obj ->
+            runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+            sceneObjects.remove(obj)
+        }
+        activeObjectId = created.firstOrNull { it.name.contains("мягкое сиденье", ignoreCase = true) }?.id
+            ?: created.first().id
+        cameraYaw = 0.55f
+        cameraPitch = 0.28f
+        cameraZoom = 1.35f
+        cameraX = 0f
+        cameraY = 0f
+        cameraZ = 0f
+        NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
+        NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
+        refreshObjectPicker()
+        activeObjectId?.let { selectSceneObject(it) }
+        return true
+    }
+    /**
+     * Creates a deterministic keyboard with 64 independent keycaps, one spacebar and a case.
+     * As with the chair builder, old model geometry is replaced only after every new mesh uploads.
+     */
+    private fun createStandardKeyboard(): Boolean {
+        val parts = try { ProceduralKeyboard.standardKeyboard() } catch (_: Throwable) { return false }
+        if (parts.size != 66 || parts.size + 2 > 256) return false
+        if (parts.any { part ->
+                part.mesh.validate().isNotEmpty() ||
+                    runCatching { MeshQualityAnalyzer.inspect(part.mesh) }
+                        .getOrNull()?.let { it.degenerateTriangles > 0 || it.nonManifoldEdges > 0 } != false
+            }) return false
+
+        val created = mutableListOf<StudioObject>()
+        try {
+            for (part in parts) {
+                val id = nextObjectId++
+                val nativeCreated = NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0)
+                if (!nativeCreated) throw IllegalStateException("Не удалось создать ${part.name}")
+                val partRotationX = if (part.name == "Печатная машинка · наклонная панель клавиатуры") 0.18f else 0f
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh)
+                sceneObjects.add(obj)
+                created.add(obj)
+                if (!uploadMesh(obj)) throw IllegalStateException("Не удалось загрузить сетку ${part.name}")
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f)
+            }
+        } catch (_: Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            return false
+        }
+
+        if (sceneObjects.none { it.id == 1 && it.meshType == 3 }) {
+            sceneObjects.firstOrNull { it.id == 1 }?.let { obsolete ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(1) }
+                sceneObjects.remove(obsolete)
+            }
+            val groundCreated = try {
+                NativeEngineBridge.nativeAddObject(1, 0f, -0.58f, 0f, 0.7f, 3)
+            } catch (_: Throwable) { false }
+            if (!groundCreated) {
+                created.forEach { obj ->
+                    runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                    sceneObjects.remove(obj)
+                }
+                return false
+            }
+            sceneObjects.add(StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3))
+        }
+        val ground = sceneObjects.firstOrNull { it.id == 1 && it.meshType == 3 }
+        if (ground != null) {
+            ground.x = 0f; ground.y = -0.58f; ground.z = 0f
+            ground.rotationX = 0f; ground.rotationY = 0f; ground.rotationZ = 0f
+            ground.scale = 0.7f
+            runCatching {
+                NativeEngineBridge.nativeSetObjectTransform(ground.id, ground.x, ground.y, ground.z,
+                    ground.rotationX, ground.rotationY, ground.rotationZ, ground.scale)
+            }
+        }
+
+        val createdIds = created.map { it.id }.toSet()
+        val previousObjects = sceneObjects.filter { it.id != 1 && it.id != 2 && it.id !in createdIds }
+        previousObjects.forEach { obj ->
+            runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+            sceneObjects.remove(obj)
+        }
+        activeObjectId = created.firstOrNull { it.name == "Корпус клавиатуры" }?.id ?: created.first().id
+        refreshObjectPicker()
+        activeObjectId?.let { selectSceneObject(it) }
+        return true
+    }
+
+    /** Build the complete room demo atomically; previous model objects survive until upload succeeds. */
+    private fun createRoomDemo(action: JSONObject): Boolean {
+        val shadeColor = ProceduralRoomDemo.parseShadeColor(action.optString("shade_color", "green")) ?: return false
+        val parts = try { ProceduralRoomDemo.roomScene(shadeColor) } catch (_: Throwable) { return false }
+        if (parts.isEmpty() || parts.size + 2 > 256) return false
+        if (sceneObjects.size + parts.size > 256) return false
+        if (parts.any { part ->
+                part.mesh.validate().isNotEmpty() ||
+                    runCatching { MeshQualityAnalyzer.inspect(part.mesh) }
+                        .getOrNull()?.let { it.degenerateTriangles > 0 || it.nonManifoldEdges > 0 } != false
+            }) return false
+
+        val created = mutableListOf<StudioObject>()
+        try {
+            for (part in parts) {
+                val id = nextObjectId++
+                if (!NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0))
+                    throw IllegalStateException("Не удалось создать ${part.name}")
+                val partRotationX = if (part.name == "Печатная машинка · наклонная панель клавиатуры") 0.18f else 0f
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh)
+                applyProceduralMaterial(obj, part.material)
+                sceneObjects.add(obj)
+                created.add(obj)
+                if (!uploadMesh(obj) || !uploadTexture(obj))
+                    throw IllegalStateException("Не удалось загрузить геометрию или материал ${part.name}")
+                if (part.emissive) {
+                    val emission = if (part.name.endsWith("абажур")) lampShadeEmission(shadeColor)
+                        else floatArrayOf(1f, 0.82f, 0.48f)
+                    NativeEngineBridge.nativeSetObjectEmission(id, emission[0], emission[1], emission[2], 1.35f)
+                }
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f)
+            }
+        } catch (_: Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            return false
+        }
+
+        val createdIds = created.map { it.id }.toSet()
+        sceneObjects.filter { it.id != 2 && it.id !in createdIds }.toList().forEach { old ->
+            runCatching { NativeEngineBridge.nativeRemoveObject(old.id) }
+            sceneObjects.remove(old)
+        }
+        activeObjectId = created.firstOrNull { it.name == "Стол · столешница" }?.id ?: created.first().id
+        getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit().putString("lamp_shade_color", shadeColor).apply()
+        NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 3.2f, true)
+        refreshObjectPicker()
+        activeObjectId?.let { selectSceneObject(it) }
+        return true
+    }
+
+    /** Replaces only the lamp group. Desk, chair, typewriter and room geometry retain their IDs. */
+    private fun redesignLamp(action: JSONObject): Boolean {
+        val storedColor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("lamp_shade_color", "green") ?: "green"
+        val shadeColor = ProceduralRoomDemo.parseShadeColor(action.optString("shade_color", storedColor)) ?: return false
+        val parts = try { ProceduralRoomDemo.redesignedLamp(shadeColor) } catch (_: Throwable) { return false }
+        if (parts.isEmpty() || sceneObjects.size + parts.size > 256) return false
+        if (parts.any { it.mesh.validate().isNotEmpty() ||
+                runCatching { MeshQualityAnalyzer.inspect(it.mesh) }.getOrNull()
+                    ?.let { q -> q.degenerateTriangles > 0 || q.nonManifoldEdges > 0 } != false
+            }) return false
+
+        val created = mutableListOf<StudioObject>()
+        try {
+            for (part in parts) {
+                val id = nextObjectId++
+                if (!NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0))
+                    throw IllegalStateException("Не удалось создать ${part.name}")
+                val partRotationX = if (part.name == "Печатная машинка · наклонная панель клавиатуры") 0.18f else 0f
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh)
+                applyProceduralMaterial(obj, part.material)
+                sceneObjects.add(obj)
+                created.add(obj)
+                if (!uploadMesh(obj) || !uploadTexture(obj))
+                    throw IllegalStateException("Не удалось загрузить материал ${part.name}")
+                if (part.emissive) {
+                    val emission = if (part.name.endsWith("абажур")) lampShadeEmission(shadeColor)
+                        else floatArrayOf(1f, 0.82f, 0.48f)
+                    NativeEngineBridge.nativeSetObjectEmission(id, emission[0], emission[1], emission[2], 1.35f)
+                }
+                NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f)
+            }
+        } catch (_: Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            return false
+        }
+
+        val newIds = created.map { it.id }.toSet()
+        val oldLampIds = ProceduralRoomDemo.lampObjectIds(sceneObjects.map { it.id to it.name }) - newIds
+        sceneObjects.filter { it.id in oldLampIds }.toList().forEach { old ->
+            runCatching { NativeEngineBridge.nativeRemoveObject(old.id) }
+            sceneObjects.remove(old)
+        }
+        activeObjectId = created.firstOrNull { it.name.endsWith("абажур") }?.id ?: created.first().id
+        getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit().putString("lamp_shade_color", shadeColor).apply()
+        NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
+        refreshObjectPicker()
+        activeObjectId?.let { selectSceneObject(it) }
+        return true
+    }
+
+    private fun lampShadeEmission(color: String): FloatArray = when (ProceduralRoomDemo.normalizeShadeColor(color)) {
+        "green" -> floatArrayOf(0.10f, 0.82f, 0.22f)
+        "red" -> floatArrayOf(0.90f, 0.12f, 0.08f)
+        "blue" -> floatArrayOf(0.10f, 0.30f, 0.95f)
+        "white" -> floatArrayOf(0.90f, 0.90f, 0.82f)
+        "black" -> floatArrayOf(0.10f, 0.10f, 0.10f)
+        "yellow" -> floatArrayOf(0.95f, 0.72f, 0.10f)
+        "purple" -> floatArrayOf(0.58f, 0.16f, 0.88f)
+        "orange" -> floatArrayOf(0.95f, 0.34f, 0.06f)
+        "pink" -> floatArrayOf(0.95f, 0.28f, 0.58f)
+        "brown" -> floatArrayOf(0.48f, 0.22f, 0.10f)
+        "gray" -> floatArrayOf(0.48f, 0.52f, 0.58f)
+        "silver" -> floatArrayOf(0.70f, 0.76f, 0.82f)
+        "gold" -> floatArrayOf(0.95f, 0.68f, 0.12f)
+        "teal" -> floatArrayOf(0.05f, 0.72f, 0.68f)
+        else -> floatArrayOf(0.90f, 0.78f, 0.54f)
+    }
+
+    /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
+    private fun applyProceduralMaterial(obj: StudioObject, material: String) {
+        val size = 32
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val palette = when (material) {
+            "wood" -> intArrayOf(0xff302018.toInt(), 0xff68432b.toInt(), 0xff8a5a35.toInt())
+            "wall" -> intArrayOf(0xff625c56.toInt(), 0xff82786e.toInt(), 0xffa19586.toInt())
+            "fabric" -> intArrayOf(0xff172331.toInt(), 0xff26394b.toInt(), 0xff365064.toInt())
+            "metal" -> intArrayOf(0xff343b42.toInt(), 0xff7c858b.toInt(), 0xffaeb5b8.toInt())
+            "brass" -> intArrayOf(0xff65451f.toInt(), 0xffb58a43.toInt(), 0xffe0bd72.toInt())
+            "ivory" -> intArrayOf(0xff777268.toInt(), 0xffc7c0ad.toInt(), 0xffeee6d0.toInt())
+            "green" -> intArrayOf(0xff123c2a.toInt(), 0xff17633b.toInt(), 0xff36804d.toInt())
+            "red" -> intArrayOf(0xff481515.toInt(), 0xff9a2929.toInt(), 0xffd85a50.toInt())
+            "blue" -> intArrayOf(0xff14284f.toInt(), 0xff28569a.toInt(), 0xff568bd0.toInt())
+            "white" -> intArrayOf(0xff777777.toInt(), 0xffc7c7c7.toInt(), 0xfff1f1e8.toInt())
+            "black" -> intArrayOf(0xff101010.toInt(), 0xff242424.toInt(), 0xff444444.toInt())
+            "yellow" -> intArrayOf(0xff594414.toInt(), 0xffa88321.toInt(), 0xffe6c24b.toInt())
+            "purple" -> intArrayOf(0xff321744.toInt(), 0xff63328a.toInt(), 0xff9b63c2.toInt())
+            "orange" -> intArrayOf(0xff59280e.toInt(), 0xffa64a16.toInt(), 0xffdf7a2d.toInt())
+            "pink" -> intArrayOf(0xff61243d.toInt(), 0xffb94d7a.toInt(), 0xffed91b5.toInt())
+            "brown" -> intArrayOf(0xff2e1b12.toInt(), 0xff68432b.toInt(), 0xffa87950.toInt())
+            "gray" -> intArrayOf(0xff303840.toInt(), 0xff68727c.toInt(), 0xffaab2b8.toInt())
+            "silver" -> intArrayOf(0xff4c555d.toInt(), 0xff9ca7b0.toInt(), 0xffe0e5e8.toInt())
+            "gold" -> intArrayOf(0xff65451f.toInt(), 0xffb58a43.toInt(), 0xfff0cb70.toInt())
+            "teal" -> intArrayOf(0xff073c40.toInt(), 0xff087f83.toInt(), 0xff4ac4bd.toInt())
+            "cream" -> intArrayOf(0xff8b7857.toInt(), 0xffd5c49e.toInt(), 0xfff0e2c2.toInt())
+            "glow" -> intArrayOf(0xffffb94f.toInt(), 0xffffdf91.toInt(), 0xfffff0c4.toInt())
+            else -> intArrayOf(0xff343434.toInt(), 0xff777777.toInt(), 0xffaaaaaa.toInt())
+        }
+        paint.style = Paint.Style.FILL
+        canvas.drawColor(palette[0])
+        when (material) {
+            "wood" -> {
+                for (i in 0..15) {
+                    paint.color = when (i % 4) { 0 -> 0xffb78350.toInt(); 1 -> palette[1]; 2 -> palette[2]; else -> 0xff3d2618.toInt() }
+                    paint.strokeWidth = if (i % 4 == 0) 2.4f else 0.9f
+                    val y = i * 2f + ((i * 3) % 3)
+                    canvas.drawLine(0f, y, 32f, y + ((i % 3) - 1), paint)
+                }
+                paint.style = Paint.Style.STROKE
+                for (k in 0..2) {
+                    paint.color = if (k % 2 == 0) 0xffc18a52.toInt() else 0xff24170f.toInt()
+                    paint.strokeWidth = 0.8f
+                    val x = 7f + k * 11f
+                    val y = 5f + (k % 2) * 17f
+                    canvas.drawOval(x, y, x + 5f, y + 2.4f, paint)
+                    canvas.drawOval(x + 1f, y + 0.5f, x + 4f, y + 1.9f, paint)
+                }
+                paint.style = Paint.Style.FILL
+                paint.color = 0xffd0a06a.toInt(); paint.strokeWidth = 1.1f
+                for (x in 2..30 step 6) canvas.drawLine(x.toFloat(), 0f, x.toFloat() + 2f, 32f, paint)
+            }
+            "wall" -> {
+                for (i in 0..15) {
+                    paint.color = if (i % 3 == 0) palette[0] else if (i % 2 == 0) palette[2] else palette[1]
+                    paint.strokeWidth = if (i % 4 == 0) 1.5f else 0.6f
+                    val x = i * 2f
+                    canvas.drawLine(x, 0f, x + ((i % 3) - 1), 32f, paint)
+                }
+                paint.color = 0xffb3a493.toInt(); paint.strokeWidth = 0.7f
+                for (y in 3..29 step 7) canvas.drawLine(0f, y.toFloat(), 32f, y.toFloat() + 1f, paint)
+            }
+            "fabric" -> {
+                for (i in 0..31 step 2) {
+                    paint.color = if (i % 4 == 0) palette[1] else palette[2]
+                    paint.strokeWidth = 1f
+                    canvas.drawLine(i.toFloat(), 0f, i.toFloat(), 32f, paint)
+                    canvas.drawLine(0f, i.toFloat(), 32f, i.toFloat(), paint)
+                }
+            }
+            "metal", "brass" -> {
+                for (i in -32..32 step 4) {
+                    paint.color = palette[1]; paint.strokeWidth = 1.2f
+                    canvas.drawLine(i.toFloat(), 0f, (i + 32).toFloat(), 32f, paint)
+                }
+            }
+            "green", "cream", "glow" -> {
+                paint.color = palette[1]
+                canvas.drawRect(0f, 0f, 32f, 3f, paint)
+                canvas.drawRect(0f, 29f, 32f, 32f, paint)
+                paint.color = palette[2]
+                canvas.drawLine(2f, 4f, 30f, 4f, paint)
+            }
+            else -> {
+                paint.color = palette[1]; paint.strokeWidth = 1f
+                for (y in 0..32 step 4) canvas.drawLine(0f, y.toFloat(), 32f, y.toFloat(), paint)
+            }
+        }
+        val pixels = IntArray(size * size)
+        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        val rgba = ByteArray(size * size * 4)
+        for (i in pixels.indices) {
+            val color = pixels[i]; val offset = i * 4
+            rgba[offset] = (color shr 16).toByte()
+            rgba[offset + 1] = (color shr 8).toByte()
+            rgba[offset + 2] = color.toByte()
+            rgba[offset + 3] = (color ushr 24).toByte()
+        }
+        bitmap.recycle()
+        obj.textureWidth = size
+        obj.textureHeight = size
+        obj.textureRgba = rgba
     }
 
     private fun findAgentTarget(query: String): StudioObject? {
@@ -1133,6 +1751,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val root = JSONObject()
                 .put("version", 2)
+                .put("savedAtEpochMs", System.currentTimeMillis())
                 .put("cameraYaw", cameraYaw.toDouble())
                 .put("cameraPitch", cameraPitch.toDouble())
                 .put("cameraZoom", cameraZoom.toDouble())
@@ -1173,6 +1792,22 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     throw IllegalStateException("Не удалось передать сетку объекта ${obj.name} в native renderer")
                 }
                 if (obj.textureRgba.isNotEmpty() && !uploadTexture(obj)) throw IllegalStateException("Не удалось передать текстуру объекта ${obj.name}")
+            }
+            val lampParts = sceneObjects.filter {
+                it.name == "Настольная лампа · абажур" ||
+                    it.name == "Настольная лампа · внутренний рассеиватель"
+            }
+            val shadeColor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
+                .getString("lamp_shade_color", "green") ?: "green"
+            lampParts.forEach { lamp ->
+                val emission = if (lamp.name.endsWith("абажур")) lampShadeEmission(shadeColor)
+                    else floatArrayOf(1f, 0.82f, 0.48f)
+                NativeEngineBridge.nativeSetObjectEmission(lamp.id, emission[0], emission[1], emission[2], 1.35f)
+            }
+            if (lampParts.isNotEmpty()) {
+                NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
+            } else {
+                NativeEngineBridge.nativeSetPointLight(0f, 0f, 0f, 1f, 1f, 1f, 0f, false)
             }
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
@@ -1216,7 +1851,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val after = captureEditState()
         if (before == after) return
         undoHistory.add(before)
-        if (undoHistory.size > 100) undoHistory.removeAt(0)
+        // Room assemblies contain many textured parts; keep their undo snapshots bounded.
+        val undoLimit = if (sceneObjects.size > 64) 12 else 100
+        while (undoHistory.size > undoLimit) undoHistory.removeAt(0)
         redoHistory.clear()
         updateHistoryControls()
         saveScene()
@@ -1274,7 +1911,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
                     transformSliders[3].progress = (selected.scale * 100f - 10f).toInt().coerceIn(0, 390)
                 }
-                try { NativeEngineBridge.nativeSetContactObject(contactObjectId(selected)) } catch (_: Throwable) {}
+                try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
             } ?: run {
                 try { NativeEngineBridge.nativeSetActiveObject(-1); NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
             }
@@ -1359,7 +1996,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             transformSliders[2].progress = Math.toDegrees(selected.rotationY.toDouble()).toInt().coerceIn(0, 360)
             transformSliders[3].progress = (selected.scale * 100f - 10f).toInt().coerceIn(0, 390)
         }
-        pushObjectTransform()
+        try {
+            NativeEngineBridge.nativeSetObjectTransform(
+                selected.id, selected.x, selected.y, selected.z,
+                selected.rotationX, selected.rotationY, selected.rotationZ, selected.scale
+            )
+            // Contact highlighting is transient feedback for an active drag only.
+            NativeEngineBridge.nativeSetContactObject(-1)
+        } catch (_: Throwable) {}
     }
 
     private fun clearObjectSelection() {
@@ -1368,6 +2012,35 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try { NativeEngineBridge.nativeSetActiveObject(-1); NativeEngineBridge.nativeSetContactObject(-1) } catch (_:Throwable) {}
         objectButtons.forEach { (_,button) -> button.background=rounded(0xff414141.toInt(),10) }
         transformSliders.forEach { it.isEnabled=false }
+    }
+
+    /** Half extents in local mesh space; unit primitives retain their native bounds. */
+    private fun localHalfExtents(o: StudioObject): FloatArray {
+        val positions = o.meshData?.positions
+        if (positions != null && positions.size >= 3) {
+            var minX = Float.POSITIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY
+            var minZ = Float.POSITIVE_INFINITY
+            var maxX = Float.NEGATIVE_INFINITY
+            var maxY = Float.NEGATIVE_INFINITY
+            var maxZ = Float.NEGATIVE_INFINITY
+            var i = 0
+            while (i + 2 < positions.size) {
+                val x = positions[i]
+                val y = positions[i + 1]
+                val z = positions[i + 2]
+                minX = minOf(minX, x); minY = minOf(minY, y); minZ = minOf(minZ, z)
+                maxX = maxOf(maxX, x); maxY = maxOf(maxY, y); maxZ = maxOf(maxZ, z)
+                i += 3
+            }
+            if (minX.isFinite() && minY.isFinite() && minZ.isFinite()) {
+                return floatArrayOf((maxX-minX)*0.5f, (maxY-minY)*0.5f, (maxZ-minZ)*0.5f)
+            }
+        }
+        return when (o.meshType) {
+            3 -> floatArrayOf(10f, 0f, 10f) // Studio ground plane
+            else -> floatArrayOf(1f, 1f, 1f)
+        }
     }
 
     private fun contactObjectId(moving:StudioObject):Int {
@@ -1391,11 +2064,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             var minOverlap=Float.POSITIVE_INFINITY
             var hasSeparatedAxis=false
             var largestAxisGap=0f
+            val ea=localHalfExtents(moving);val eb=localHalfExtents(other)
             for(raw in tests){
                 val len=sqrt(dot(raw,raw));if(len<1e-5f)continue
                 val n=floatArrayOf(raw[0]/len,raw[1]/len,raw[2]/len)
-                val ra=moving.scale*(kotlin.math.abs(dot(n,a[0]))+kotlin.math.abs(dot(n,a[1]))+kotlin.math.abs(dot(n,a[2])))
-                val rb=other.scale*(kotlin.math.abs(dot(n,b[0]))+kotlin.math.abs(dot(n,b[1]))+kotlin.math.abs(dot(n,b[2])))
+                val ra=moving.scale*(ea[0]*kotlin.math.abs(dot(n,a[0]))+ea[1]*kotlin.math.abs(dot(n,a[1]))+ea[2]*kotlin.math.abs(dot(n,a[2])))
+                val rb=other.scale*(eb[0]*kotlin.math.abs(dot(n,b[0]))+eb[1]*kotlin.math.abs(dot(n,b[1]))+eb[2]*kotlin.math.abs(dot(n,b[2])))
                 val overlap=ra+rb-kotlin.math.abs(dot(delta,n))
                 minOverlap=minOf(minOverlap,overlap)
                 if(overlap<0f){
@@ -1431,11 +2105,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val tests=mutableListOf<FloatArray>();tests.addAll(a);tests.addAll(b)
                 for(i in 0..2)for(j in 0..2)tests.add(cross(a[i],b[j]))
                 var min=Float.POSITIVE_INFINITY;var best:FloatArray?=null;var separated=false
+                val ea=localHalfExtents(moving);val eb=localHalfExtents(other)
                 for(raw in tests){
                     val len=sqrt(dot(raw,raw));if(len<1e-5f)continue
                     val n=floatArrayOf(raw[0]/len,raw[1]/len,raw[2]/len)
-                    val ra=moving.scale*(kotlin.math.abs(dot(n,a[0]))+kotlin.math.abs(dot(n,a[1]))+kotlin.math.abs(dot(n,a[2])))
-                    val rb=other.scale*(kotlin.math.abs(dot(n,b[0]))+kotlin.math.abs(dot(n,b[1]))+kotlin.math.abs(dot(n,b[2])))
+                    val ra=moving.scale*(ea[0]*kotlin.math.abs(dot(n,a[0]))+ea[1]*kotlin.math.abs(dot(n,a[1]))+ea[2]*kotlin.math.abs(dot(n,a[2])))
+                    val rb=other.scale*(eb[0]*kotlin.math.abs(dot(n,b[0]))+eb[1]*kotlin.math.abs(dot(n,b[1]))+eb[2]*kotlin.math.abs(dot(n,b[2])))
                     val signed=dot(delta,n);val overlap=ra+rb-kotlin.math.abs(signed)
                     if(overlap<=0f){separated=true;break}
                     if(overlap<min){min=overlap;val sign=if(signed>=0f)1f else -1f;best=floatArrayOf(n[0]*sign,n[1]*sign,n[2]*sign)}
@@ -1451,7 +2126,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun pushObjectTransform() {
+    private fun pushObjectTransform(showContactHighlight: Boolean = false) {
         val selected = sceneObjects.firstOrNull { it.id==activeObjectId } ?: return
         resolveSceneCollisions(selected)
         try {
@@ -1459,7 +2134,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 selected.id, selected.x, selected.y, selected.z, selected.rotationX, selected.rotationY, selected.rotationZ, selected.scale
             )
         } catch (_: Throwable) {}
-        try { NativeEngineBridge.nativeSetContactObject(contactObjectId(selected)) } catch (_:Throwable) {}
+        try { NativeEngineBridge.nativeSetContactObject(if (showContactHighlight) contactObjectId(selected) else -1) } catch (_:Throwable) {}
         if (transformSliders.size == 4 && activeObjectId!=null) {
             val xProgress = ((selected.x + 5f) * 100f).toInt().coerceIn(0, 1000)
             if (transformSliders[0].progress != xProgress) transformSliders[0].progress = xProgress

@@ -136,7 +136,7 @@ object ProceduralMeshFactory {
             for (y in 0 until n) for (x in 0 until n) {
                 val a=base+y*(n+1)+x; val c=a+n+1
                 // Face basis is selected so this winding follows the face normal.
-                indices.addAll(listOf(a,c,a+1,a+1,c,c+1))
+                indices.addAll(listOf(a,a+1,c,a+1,c+1,c))
             }
         }
         val mesh=MeshData(name=name,positions=positions,indices=indices,uvs=uvs)
@@ -392,7 +392,33 @@ object MeshQualityAnalyzer {
         val min=listOf(0,1,2).map{axis->p.minOf{it[axis]}}
         val max=listOf(0,1,2).map{axis->p.maxOf{it[axis]}}
         val edges=HashMap<Long,Int>();var degenerate=0;var area=0f
-        fun edge(a:Int,b:Int){val lo=minOf(a,b);val hi=maxOf(a,b);val k=(lo.toLong() shl 32) or hi.toLong();edges[k]=(edges[k]?:0)+1}
+        // UV seams and hard-normal boundaries intentionally duplicate vertices at the
+        // same position. Topological edge counting must weld those positions virtually,
+        // without changing the render mesh or its UV/normal splits.
+        val extent = sqrt(
+            (max[0]-min[0])*(max[0]-min[0]) +
+            (max[1]-min[1])*(max[1]-min[1]) +
+            (max[2]-min[2])*(max[2]-min[2])
+        )
+        val weldEpsilon = maxOf(1e-6f, extent * 1e-6f)
+        data class PositionKey(val x:Long,val y:Long,val z:Long)
+        val weldedVertexIds = HashMap<PositionKey,Int>()
+        val canonical = IntArray(p.size)
+        for(index in p.indices){
+            val v=p[index]
+            val key=PositionKey(
+                kotlin.math.round(v[0]/weldEpsilon).toLong(),
+                kotlin.math.round(v[1]/weldEpsilon).toLong(),
+                kotlin.math.round(v[2]/weldEpsilon).toLong()
+            )
+            canonical[index]=weldedVertexIds.getOrPut(key){weldedVertexIds.size}
+        }
+        fun edge(a:Int,b:Int){
+            val ca=canonical[a];val cb=canonical[b]
+            val lo=minOf(ca,cb);val hi=maxOf(ca,cb)
+            val k=(lo.toLong() shl 32) or (hi.toLong() and 0xffffffffL)
+            edges[k]=(edges[k]?:0)+1
+        }
         for(i in mesh.indices.indices step 3){
             val a=mesh.indices[i];val b=mesh.indices[i+1];val c=mesh.indices[i+2]
             val ab=Vec(p[b])-Vec(p[a]);val ac=Vec(p[c])-Vec(p[a])

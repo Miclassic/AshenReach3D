@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bounded Groq-powered repair agent for the ASHEN ENGINE Android repository."""
-import json, os, pathlib, re, subprocess, sys, urllib.request, urllib.error
+import json, os, pathlib, re, subprocess, sys, time, urllib.request, urllib.error
 
 ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
@@ -171,25 +171,36 @@ def ask(messages):
     # Avoid Groq's constrained JSON mode: gpt-oss can fail its JSON decoder
     # on long unified diffs even when the model can produce the requested patch.
     payload = json.dumps({"model": MODEL, "temperature": 0.1,
-        "max_completion_tokens": 2048, "messages": messages}).encode()
+        "max_completion_tokens": 750, "messages": messages}).encode()
     req = urllib.request.Request(API, data=payload, headers={
         "Authorization":"Bearer "+os.environ["GROQ_API_KEY"],
         "Content-Type":"application/json",
         "Accept":"application/json",
         "User-Agent":"ASHEN-ENGINE-Autonomous-Repair/1.0"
     })
-    try:
-        with urllib.request.urlopen(req, timeout=90) as r:
-            data=json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        raw=e.read().decode("utf-8", errors="replace")
+    for attempt in range(2):
         try:
-            detail=json.loads(raw).get("error", {}).get("message", raw)
-        except (ValueError, AttributeError):
-            detail=raw or e.reason
-        raise RuntimeError(f"Groq API HTTP {e.code} for model '{MODEL}': {detail}") from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"Could not reach Groq API: {e.reason}") from e
+            with urllib.request.urlopen(req, timeout=90) as r:
+                data=json.loads(r.read())
+            break
+        except urllib.error.HTTPError as e:
+            raw=e.read().decode("utf-8", errors="replace")
+            if e.code == 429 and attempt == 0:
+                try:
+                    wait_seconds = int(e.headers.get("Retry-After", "65"))
+                except (TypeError, ValueError):
+                    wait_seconds = 65
+                wait_seconds = max(10, min(wait_seconds, 90))
+                print(f"Groq free-tier rate limit; waiting {wait_seconds}s before one retry.")
+                time.sleep(wait_seconds)
+                continue
+            try:
+                detail=json.loads(raw).get("error", {}).get("message", raw)
+            except (ValueError, AttributeError):
+                detail=raw or e.reason
+            raise RuntimeError(f"Groq API HTTP {e.code} for model '{MODEL}': {detail}") from e
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"Could not reach Groq API: {e.reason}") from e
     choice = (data.get("choices") or [{}])[0]
     message = choice.get("message") or {}
     raw_content = message.get("content") or ""
