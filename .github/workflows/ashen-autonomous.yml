@@ -79,6 +79,7 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          ASHEN_GOAL_FOR_PR: ${{ inputs.goal }}
         run: |
           BASE_BRANCH="ashen/deterministic-chair-builder"
           git fetch origin "$BASE_BRANCH"
@@ -91,17 +92,19 @@ jobs:
           BRANCH="ashen/autonomous-${GITHUB_RUN_ID}"
           git checkout -b "$BRANCH"
           git push origin "$BRANCH"
+          cat > "$RUNNER_TEMP/ashen-pr-body.md" <<'EOF'
+          ## Autonomous development result
+
+          The free-tier coordinator selected tasks, applied source changes, ran Android unit tests and APK builds, and requested an independent review. Only accepted commits are included.
+
+          This is a draft PR. No automatic merge or release was performed.
+          EOF
+          printf '\\nGoal: %s\\n' "$ASHEN_GOAL_FOR_PR" >> "$RUNNER_TEMP/ashen-pr-body.md"
           gh pr create --draft \
             --base "$BASE_BRANCH" \
             --head "$BRANCH" \
             --title "ASHEN autonomous improvements ${GITHUB_RUN_NUMBER}" \
-            --body "## Autonomous development result
-
-          Goal: ${{ inputs.goal }}
-
-          The free-tier coordinator selected tasks, applied source changes, ran Android unit tests and APK builds, and requested an independent review. Only accepted commits are included.
-
-          This is a draft PR. No automatic merge or release was performed. Review the diff and CI before merging."
+            --body-file "$RUNNER_TEMP/ashen-pr-body.md"
           echo "created=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload the verified debug APK
