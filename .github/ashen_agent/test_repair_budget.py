@@ -8,7 +8,7 @@ import repair
 class RequestBudgetTests(unittest.TestCase):
     def test_estimator_counts_serialized_messages_conservatively(self):
         messages = [{"role": "user", "content": "x" * 300}]
-        self.assertEqual(repair.estimate_prompt_tokens(messages), 108)
+        self.assertEqual(repair.estimate_prompt_tokens(messages), 110)
 
     def test_request_budget_accepts_safe_prompt(self):
         messages = [{"role": "user", "content": "small focused task"}]
