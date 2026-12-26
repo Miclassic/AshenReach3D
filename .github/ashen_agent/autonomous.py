@@ -31,6 +31,7 @@ def event(role, message):
     repository = os.getenv("GITHUB_REPOSITORY", "Miclassic/AshenReach3D")
     if not token:
         return
+    PROGRESS_LAST_WRITE = now
     url = f"https://api.github.com/repos/{repository}/contents/.github/ashen_agent/progress.json"
     headers = {
         "Authorization": "Bearer " + token,
