@@ -646,8 +646,8 @@ class MainActivity : Activity() {
             Regex("cream|кремов\\w*").containsMatchIn(text) -> "cream"
             Regex("pink|розов\\w*").containsMatchIn(text) -> "pink"
             Regex("brown|коричнев\\w*").containsMatchIn(text) -> "brown"
-            Regex("gray|grey|сер\\w*").containsMatchIn(text) -> "gray"
             Regex("silver|серебр\\w*").containsMatchIn(text) -> "silver"
+            Regex("gray|grey|сер\\w*").containsMatchIn(text) -> "gray"
             Regex("gold|золот\\w*").containsMatchIn(text) -> "gold"
             Regex("teal|бирюз\\w*").containsMatchIn(text) -> "teal"
             else -> null
