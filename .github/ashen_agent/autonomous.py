@@ -93,20 +93,20 @@ def snapshot():
     paths = [p for p in files.splitlines() if p.startswith((
         "app/src/main/java/","app/src/main/cpp/","app/src/main/shaders/"))]
     _, commits = run(["git","log","-8","--oneline","--decorate"])
-    evidence = implementation_evidence()
-    return ("TRACKED SOURCES:\\n"+"\\n".join(paths[:120])+
-            "\\n\\nRECENT COMMITS:\\n"+commits+
+    evidence = implementation_evidence(max_chars=8500)
+    return ("CONFIRMED DEFECT EVIDENCE (real code around TODO/FIXME/stubs):\\n"+
+            (evidence if evidence else "(no explicit TODO/FIXME/stub evidence found)")+
             "\\n\\nIMPLEMENTED SYMBOLS (already exist; do NOT propose re-adding):\\n"+
-            implemented_index()+
-            "\\n\\nCONFIRMED DEFECT EVIDENCE (real code around TODO/FIXME/stubs):\\n"+
-            (evidence if evidence else "(no explicit TODO/FIXME/stub evidence found)"))
+            implemented_index(max_chars=2500)+
+            "\\n\\nTRACKED SOURCES:\\n"+"\\n".join(paths[:100])+
+            "\\n\\nRECENT COMMITS:\\n"+commits)
 
 def plan(goal, state, completed):
     system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. A task MUST name an exact existing source file and a concrete defect evidenced in CONFIRMED DEFECT EVIDENCE (TODO/FIXME/stub or an explicitly supplied failing test). Never propose adding or re-implementing a symbol listed under IMPLEMENTED SYMBOLS unless the supplied defect evidence shows that exact implementation is defective. Do not infer a defect merely because a symbol exists. Avoid broad rewrites and do not repeat completed or rejected tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output exactly one line: TASK: followed by a precise implementation request including the exact file path and affected symbol. No other text."""
     prompt = ("USER GOAL:\n"+goal[:2500]+"\n\nCOMPLETED TASKS:\n"+
               ("\n".join(completed) if completed else "(none)")+
-              "\n\nREPOSITORY EVIDENCE:\n"+state[:12500])
-    answer = ask(system,prompt,150)
+              "\n\nREPOSITORY EVIDENCE:\n"+state[:15000])
+    answer = ask(system,prompt,180)
     if answer.strip().upper() == "DONE":
         return None
     match = re.search(r"(?im)^TASK:\s*(.+)$",answer)
@@ -165,7 +165,11 @@ def main():
                         target_source[declaration.end():])
                     body_end = declaration.end() + next_declaration.start() if next_declaration else len(target_source)
                     function_body = target_source[declaration.start():body_end]
-                    if not re.search(r"TODO|FIXME|XXX|NotImplementedError", function_body):
+                    has_explicit_failure = re.search(
+                        r"(?i)\\b(failing test|test failure|regression|crash|incorrect|bug|defect|"
+                        r"throws|fails to|does not|wrong result)\\b", task)
+                    if not has_explicit_failure and not re.search(
+                            r"TODO|FIXME|XXX|NotImplementedError", function_body):
                         skipped.append(task + " [symbol exists without defect marker in its implementation]")
                         print("TASK_SKIPPED_ALREADY_IMPLEMENTED: " + task, flush=True)
                         continue
