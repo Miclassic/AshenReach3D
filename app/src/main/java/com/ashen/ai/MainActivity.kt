@@ -1190,7 +1190,10 @@ class MainActivity : Activity() {
                                 val contentIsValidJson = try { jsonContent.isNotBlank() && JSONObject(jsonContent).length() >= 0 } catch (_: Exception) { false }
                                 if (completion == null || choice == null || !contentIsPresent ||
                                     !contentIsValidJson || finishReason == "length") {
-                                    failures.add("$providerName returned unusable completion (finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson)")
+                                    val diagnostic = "Непригодный ответ: finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson"
+                                    failures.add("$providerName returned unusable completion ($diagnostic)")
+                                    providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "transport_or_parse_error", responseCode, diagnostic))
+                                    runOnUiThread { appendLiveActivityLog("ОТВЕТ ПРОВАЙДЕРА", "$providerName · HTTP $responseCode · $diagnostic", true) }
                                     continue
                                 }
                                 providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "success", responseCode))
