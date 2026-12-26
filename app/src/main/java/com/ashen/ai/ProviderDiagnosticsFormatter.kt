@@ -15,8 +15,8 @@ object ProviderDiagnosticsFormatter {
     const val INDEPENDENT_REVIEW_MODEL = "google/gemma-4-26b-a4b-it:free"
 
     /** Uses the request-selected model for independent review instead of overwriting it with the provider default. */
-    fun resolveModel(purpose: String, requestedModel: String?, configuredModel: String): String =
-        if (purpose == "independent_review" && !requestedModel.isNullOrBlank()) requestedModel else configuredModel
+    fun resolveModel(providerName: String, purpose: String, requestedModel: String?, configuredModel: String): String =
+        if (providerName == "OpenRouter" && purpose == "independent_review" && !requestedModel.isNullOrBlank()) requestedModel else configuredModel
 
     fun shouldRetryIncompleteReview(attempts: List<ProviderAttemptRecord>): Boolean =
         attempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }
