@@ -91,10 +91,46 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         // Keep the chat composer visible above the software keyboard instead of panning it off-screen.
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        installCrashRecorder()
         buildUi()
         initializeNativeEngine()
+        val previousCrash = getSharedPreferences("ashen_diagnostics", MODE_PRIVATE)
+            .getString("last_uncaught_crash", null)
+        if (!previousCrash.isNullOrBlank()) {
+            getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
+                .remove("last_uncaught_crash").apply()
+            addMessage("Диагностика аварийного завершения", previousCrash)
+        }
         if (!handleVisualCapture()) {
             addMessage("Ashen AI", "Привет! Я Ashen. Помогаю с повседневными задачами и созданием проектов в ASHEN ENGINE.")
+        }
+    }
+
+    /**
+     * Persist the uncaught exception before Android terminates the process.
+     * The next launch surfaces the stack trace in the selectable chat log.
+     */
+    private fun installCrashRecorder() {
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val trace = java.io.StringWriter().also { writer ->
+                    error.printStackTrace(java.io.PrintWriter(writer))
+                }.toString()
+                val report = "Поток: ${thread.name}\\nТип: ${error.javaClass.name}\\n\\n" +
+                    trace.take(6800)
+                getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
+                    .putString("last_uncaught_crash", report)
+                    .commit()
+            } catch (_: Throwable) {
+                // Crash reporting must never replace the original exception.
+            }
+            if (previousHandler != null) {
+                previousHandler.uncaughtException(thread, error)
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
         }
     }
 
@@ -704,7 +740,14 @@ class MainActivity : Activity() {
         val imageForRequest = visualCapture
 
         // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
-        if (imageForRequest == null && AutonomousIntentRouter.shouldDispatch(prompt)) {
+        val shouldDispatchAutonomously = try {
+            AutonomousIntentRouter.shouldDispatch(prompt)
+        } catch (error: Exception) {
+            addMessage("Ashen AI", "Не удалось определить тип запроса: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}")
+            status.text = "Ошибка маршрутизации запроса"
+            return
+        }
+        if (imageForRequest == null && shouldDispatchAutonomously) {
             input.setText("")
             addMessage("Ты", prompt)
             status.text = "Передаю задачу автономному агенту…"
