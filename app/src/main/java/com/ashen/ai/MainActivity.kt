@@ -1061,11 +1061,11 @@ class MainActivity : Activity() {
                     (prompt.length >= 350 || sceneContext.isNotBlank() || webContext.isNotBlank() || wantsReferences)
                 if (needsIndependentReview) {
                     try {
-                        val reviewSystem = "Ты — независимый проверяющий ответов Ashen. Сравни запрос пользователя с предложенным JSON-ответом. Не переписывай ответ и не создавай actions. Ищи только существенные пропуски, противоречия и неподтверждённые заявления. Верни строго JSON: {\\"issues\\":[\\\"...\\"]}. Если существенных проблем нет, верни пустой issues."
+                        val reviewSystem = "Ты — независимый проверяющий ответов Ashen. Сравни запрос пользователя с предложенным JSON-ответом. Не переписывай ответ и не создавай actions. Ищи только существенные пропуски, противоречия и неподтверждённые заявления. Верни строго JSON: {\"issues\":[\"...\"]}. Если существенных проблем нет, верни пустой issues."
                         val reviewMessages = JSONArray()
                             .put(JSONObject().put("role", "system").put("content", reviewSystem))
                             .put(JSONObject().put("role", "user").put("content",
-                                "ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\\n" + prompt.take(1800) +
+                                "ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n" + prompt.take(1800) +
                                 "\\n\\nПРЕДЛОЖЕННЫЙ ОТВЕТ:\\n" + parsed.toString().take(5000)))
                         val reviewBody = JSONObject().put("model", "openrouter/free")
                             .put("messages", reviewMessages).put("temperature", 0.1)
@@ -1098,7 +1098,7 @@ class MainActivity : Activity() {
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
                 var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
                 val baseDetails = cleanAssistantField(parsed.optString("details", ""))
-                val details = listOf(baseDetails, independentReviewDetails).filter { it.isNotBlank() }.joinToString("\\n")
+                val details = listOf(baseDetails, independentReviewDetails).filter { it.isNotBlank() }.joinToString("\n")
                 val important = cleanAssistantField(parsed.optString("important", ""))
                 val watch = cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
