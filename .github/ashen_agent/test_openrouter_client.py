@@ -84,6 +84,15 @@ class DualProviderTests(unittest.TestCase):
                 client.chat_completion([], 64, 0.1, "developer")
         self.assertEqual(call.call_count, 2)
 
+    def test_single_provider_retries_once_after_transient_5xx(self):
+        with patch.dict(os.environ, {"GROQ_API_KEY": "", "OPENROUTER_API_KEY": "or-key",
+                                     "ASHEN_DEVELOPER_PROVIDER_ORDER": "openrouter"}), \\
+             patch.object(client.urllib.request, "urlopen",
+                          side_effect=[http_error(503), response("recovered")]) as call:
+            result = client.chat_completion([], 64, 0.1, "developer")
+        self.assertEqual(result["_ashen_provider"], "openrouter")
+        self.assertEqual(call.call_count, 2)
+
     def test_only_configured_provider_is_used(self):
         with patch.dict(os.environ, {"GROQ_API_KEY": "", "OPENROUTER_API_KEY": "or-key"}), \
              patch.object(client.urllib.request, "urlopen", return_value=response()) as call:
