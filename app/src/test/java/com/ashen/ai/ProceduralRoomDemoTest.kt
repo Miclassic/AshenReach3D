@@ -45,9 +45,15 @@ class ProceduralRoomDemoTest {
         assertTrue(nonLampIds.intersect(ProceduralRoomDemo.lampObjectIds(existing)).isEmpty())
     }
 
-    @Test fun lampIsEmissiveAndDefaultShadeIsGreen() {
-        val lamp = ProceduralRoomDemo.lamp()
-        assertTrue(lamp.any { it.name.endsWith("абажур") && it.material == "green" && it.emissive })
-        assertTrue(lamp.any { it.material == "glow" && it.emissive })
+    @Test fun lampShadeMaterialTracksRequestedColor() {
+        listOf("green", "red", "blue", "white", "black", "yellow", "purple", "orange").forEach { color ->
+            val shade = ProceduralRoomDemo.lamp(color).single { it.name.endsWith("абажур") }
+            assertEquals(color, shade.material)
+            assertTrue(shade.emissive)
+        }
+        assertEquals("green", ProceduralRoomDemo.normalizeShadeColor("зелёная"))
+        assertEquals("blue", ProceduralRoomDemo.normalizeShadeColor("синяя"))
+        assertEquals("cream", ProceduralRoomDemo.normalizeShadeColor("неизвестный цвет"))
+        assertTrue(ProceduralRoomDemo.lamp().any { it.material == "glow" && it.emissive })
     }
 }

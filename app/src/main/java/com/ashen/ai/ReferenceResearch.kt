@@ -31,19 +31,20 @@ object ReferenceResearch {
     fun searchForCreation(prompt: String, limit: Int = 6): List<Reference> {
         val text = prompt.lowercase().replace('ё', 'е')
         val terms = listOf(
-            "dark wooden desk" to listOf("стол"),
-            "gaming chair" to listOf("игров", "кресл", "стул"),
-            "vintage typewriter" to listOf("печатн", "машинк"),
-            "green desk lamp" to listOf("ламп", "абажур"),
-            "room interior" to listOf("комнат", "интерьер"),
-            "computer keyboard" to listOf("клавиатур"),
-            "computer mouse" to listOf("мыш"),
-            "computer monitor" to listOf("монитор")
-        ).filter { (_, keys) -> keys.any(text::contains) }.map { it.first }
+            Triple("тёмный деревянный стол", "dark wooden desk", listOf("стол")),
+            Triple("игровой стул", "gaming chair", listOf("игров", "кресл", "стул")),
+            Triple("печатная машинка", "vintage typewriter", listOf("печатн", "машинк")),
+            Triple("зелёная настольная лампа", "green desk lamp", listOf("ламп", "абажур")),
+            Triple("комната интерьер", "room interior", listOf("комнат", "интерьер")),
+            Triple("компьютерная клавиатура", "computer keyboard", listOf("клавиатур")),
+            Triple("компьютерная мышь", "computer mouse", listOf("мыш")),
+            Triple("компьютерный монитор", "computer monitor", listOf("монитор"))
+        ).filter { (_, _, keys) -> keys.any(text::contains) }
         if (terms.isEmpty()) return search(prompt, limit)
         val results = LinkedHashMap<String, Reference>()
-        for (term in terms.take(5)) {
-            for (reference in search(term, 1)) {
+        for ((localized, english, _) in terms.take(5)) {
+            val found = search(localized, 1).ifEmpty { search(english, 1) }
+            for (reference in found) {
                 results.putIfAbsent(reference.imageUrl, reference)
                 if (results.size >= limit.coerceIn(1, 8)) return results.values.toList()
             }
