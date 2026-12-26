@@ -21,6 +21,21 @@ object ProviderDiagnosticsFormatter {
     ): Boolean = !isViewportReview && !hasImage && hasBothProviders &&
         (isProviderDiagnostics || promptLength >= 350 || hasSceneContext || hasWebContext || wantsReferences)
 
+    /** Diagnostic cards must be derived from observed attempts, never model-authored claims. */
+    fun important(attempts: List<ProviderAttemptRecord>): String =
+        if (attempts.isEmpty()) {
+            "Сетевые попытки не зарегистрированы; доступность провайдеров не подтверждена."
+        } else {
+            "Статусы сформированы по фактическим попыткам. HTTP 200 сам по себе не означает, что генерация вернула пригодный ответ."
+        }
+
+    fun watch(attempts: List<ProviderAttemptRecord>): String =
+        if (attempts.any { it.purpose == "independent_review" && it.outcome in setOf("review_failed", "incomplete_completion", "invalid_completion") }) {
+            "Проверь итог независимой проверки: она считается выполненной только после получения и разбора ответа."
+        } else {
+            "Смотри на результат каждого провайдера и итог независимой проверки; незавершённые попытки не считаются успешными."
+        }
+
     fun format(attempts: List<ProviderAttemptRecord>): String {
         val providers = listOf("Groq", "OpenRouter")
         val report = mutableListOf<String>()
