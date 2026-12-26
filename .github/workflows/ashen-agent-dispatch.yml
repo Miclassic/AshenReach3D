@@ -1,6 +1,7 @@
 name: ASHEN Autonomous Dispatch Bridge
 
 on:
+  # Manual / API workflow_dispatch (used by the Ashen Android app today).
   workflow_dispatch:
     inputs:
       goal:
@@ -20,6 +21,12 @@ on:
         type: choice
         options: ["1", "2", "3", "4"]
 
+  # External API trigger that does not depend on workflow_dispatch registration.
+  # POST /repos/{owner}/{repo}/dispatches with event_type: ashen-autonomous
+  # and client_payload: { goal, target_branch, max_tasks }.
+  repository_dispatch:
+    types: [ashen-autonomous, ashen-diagnostics]
+
 permissions:
   contents: write
   pull-requests: write
@@ -34,10 +41,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
+      - name: Resolve run parameters
+        id: params
+        run: |
+          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+            GOAL='${{ github.event.client_payload.goal }}'
+            TARGET='${{ github.event.client_payload.target_branch }}'
+            MAX='${{ github.event.client_payload.max_tasks }}'
+          else
+            GOAL='${{ inputs.goal }}'
+            TARGET='${{ inputs.target_branch }}'
+            MAX='${{ inputs.max_tasks }}'
+          fi
+          if [ -z "$GOAL" ]; then
+            GOAL='Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements to reliability, correctness, scene editing and rendering. Implement them one at a time, test each change and stop when no safe task remains.'
+          fi
+          if [ -z "$TARGET" ]; then
+            TARGET='ashen/reference-ingestion-and-model-quality'
+          fi
+          if [ -z "$MAX" ]; then
+            MAX='2'
+          fi
+          {
+            echo "goal<<EOF"
+            printf '%s\n' "$GOAL"
+            echo "EOF"
+            echo "target_branch=$TARGET"
+            echo "max_tasks=$MAX"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Checkout the active ASHEN development branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.target_branch || 'ashen/reference-ingestion-and-model-quality' }}
+          ref: ${{ steps.params.outputs.target_branch }}
           fetch-depth: 0
 
       # The app's live-console APK expects COMMAND/OUTPUT/COMMAND_RESULT events.
@@ -87,8 +123,8 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-          ASHEN_GOAL: ${{ inputs.goal || 'Проведи диагностику ASHEN ENGINE: прочитай реальные исходники, проверь Kotlin/JNI/C++ интеграцию, выполни unit-тесты и сборку APK.' }}
-          ASHEN_MAX_TASKS: ${{ inputs.max_tasks || '1' }}
+          ASHEN_GOAL: ${{ steps.params.outputs.goal }}
+          ASHEN_MAX_TASKS: ${{ steps.params.outputs.max_tasks }}
         run: |
           # Explicit diagnostics are deterministic and do not call the Groq planner.
           # Engineering-task mode still validates GROQ_API_KEY inside the coordinator.
@@ -98,8 +134,8 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          ASHEN_GOAL_FOR_PR: ${{ inputs.goal || 'Проведи диагностику ASHEN ENGINE.' }}
-          ASHEN_TARGET_BRANCH: ${{ inputs.target_branch || 'ashen/reference-ingestion-and-model-quality' }}
+          ASHEN_GOAL_FOR_PR: ${{ steps.params.outputs.goal }}
+          ASHEN_TARGET_BRANCH: ${{ steps.params.outputs.target_branch }}
         run: |
           BASE_BRANCH="$ASHEN_TARGET_BRANCH"
           case "$BASE_BRANCH" in
