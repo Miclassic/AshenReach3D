@@ -17,7 +17,7 @@ object ProceduralRoomDemo {
         val emissive: Boolean = false
     )
 
-    fun roomScene(): List<Part> = buildList {
+    fun roomScene(shadeColor: String = "green"): List<Part> = buildList {
         // Three-sided room and wood floor.
         add(box("Комната · деревянный пол", 0f, -0.535f, -0.55f, 5.4f, 0.07f, 4.8f, "wood"))
         add(box("Комната · задняя стена", 0f, 0.98f, -2.92f, 5.4f, 3.0f, 0.10f, "wall"))
@@ -66,14 +66,26 @@ object ProceduralRoomDemo {
         add(box("Печатная машинка · левая ручка каретки", -0.77f, 0.60f, -0.61f, 0.08f, 0.12f, 0.08f, "brass"))
         add(box("Печатная машинка · правая ручка каретки", 0.27f, 0.60f, -0.61f, 0.08f, 0.12f, 0.08f, "brass"))
 
-        addAll(lamp())
+        addAll(lamp(shadeColor))
     }
 
-    /** Replacement design: warm ivory shade and brass details; only this named group is replaced. */
-    fun redesignedLamp(): List<Part> = lamp(creamShade = true)
+    /** Replacement design preserves the selected shade color and edits only the lamp group. */
+    fun redesignedLamp(shadeColor: String = "cream"): List<Part> = lamp(shadeColor)
 
-    fun lamp(creamShade: Boolean = false): List<Part> {
-        val shadeMaterial = if (creamShade) "cream" else "green"
+    fun normalizeShadeColor(value: String): String = when (value.lowercase().trim()) {
+        "green", "зелёный", "зеленый", "зелёная", "зеленая" -> "green"
+        "red", "красный", "красная" -> "red"
+        "blue", "синий", "синяя", "голубой", "голубая" -> "blue"
+        "white", "белый", "белая" -> "white"
+        "black", "чёрный", "черный", "чёрная", "черная" -> "black"
+        "yellow", "жёлтый", "желтый", "жёлтая", "желтая" -> "yellow"
+        "purple", "фиолетовый", "фиолетовая" -> "purple"
+        "orange", "оранжевый", "оранжевая" -> "orange"
+        else -> "cream"
+    }
+
+    fun lamp(shadeColor: String = "green"): List<Part> {
+        val shadeMaterial = normalizeShadeColor(shadeColor)
         val prefix = "Настольная лампа · "
         return listOf(
             box(prefix + "тяжёлое основание", 0.92f, 0.2925f, -0.42f, 0.38f, 0.075f, 0.34f, "brass"),

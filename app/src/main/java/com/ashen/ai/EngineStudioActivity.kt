@@ -869,6 +869,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             beginEdit()
             var applied = 0
+            val appliedActionIndexes = mutableSetOf<Int>()
             for (i in 0 until actions.length()) {
                 val action = actions.optJSONObject(i) ?: continue
                 when (action.optString("type")) {
@@ -905,10 +906,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (createStandardKeyboard()) applied++
                     }
                     "create_room_demo" -> {
-                        if (createRoomDemo()) applied++
+                        if (createRoomDemo(action)) { applied++; appliedActionIndexes.add(i) }
                     }
                     "redesign_lamp" -> {
-                        if (redesignLamp()) applied++
+                        if (redesignLamp(action)) { applied++; appliedActionIndexes.add(i) }
                     }
                     "procedural_mesh" -> {
                         if (sceneObjects.size >= 256) continue
@@ -1217,8 +1218,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** Build the complete room demo atomically; previous model objects survive until upload succeeds. */
-    private fun createRoomDemo(): Boolean {
-        val parts = try { ProceduralRoomDemo.roomScene() } catch (_: Throwable) { return false }
+    private fun createRoomDemo(action: JSONObject): Boolean {
+        val shadeColor = ProceduralRoomDemo.normalizeShadeColor(action.optString("shade_color", "green"))
+        val parts = try { ProceduralRoomDemo.roomScene(shadeColor) } catch (_: Throwable) { return false }
         if (parts.isEmpty() || parts.size + 2 > 256) return false
         if (sceneObjects.size + parts.size > 256) return false
         if (parts.any { part ->
@@ -1239,7 +1241,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 created.add(obj)
                 if (!uploadMesh(obj) || !uploadTexture(obj))
                     throw IllegalStateException("Не удалось загрузить геометрию или материал ${part.name}")
-                if (part.emissive) NativeEngineBridge.nativeSetObjectEmission(id, 1f, 0.82f, 0.48f, 1.8f)
+                if (part.emissive) {
+                    val emission = if (part.name.endsWith("абажур")) lampShadeEmission(shadeColor)
+                        else floatArrayOf(1f, 0.82f, 0.48f)
+                    NativeEngineBridge.nativeSetObjectEmission(id, emission[0], emission[1], emission[2], 1.35f)
+                }
                 NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, 0f, 0f, 0f, 1f)
             }
         } catch (_: Throwable) {
@@ -1263,8 +1269,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** Replaces only the lamp group. Desk, chair, typewriter and room geometry retain their IDs. */
-    private fun redesignLamp(): Boolean {
-        val parts = try { ProceduralRoomDemo.redesignedLamp() } catch (_: Throwable) { return false }
+    private fun redesignLamp(action: JSONObject): Boolean {
+        val storedColor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("lamp_shade_color", "green") ?: "green"
+        val shadeColor = ProceduralRoomDemo.normalizeShadeColor(action.optString("shade_color", storedColor))
+        val parts = try { ProceduralRoomDemo.redesignedLamp(shadeColor) } catch (_: Throwable) { return false }
         if (parts.isEmpty() || sceneObjects.size + parts.size > 256) return false
         if (parts.any { it.mesh.validate().isNotEmpty() ||
                 runCatching { MeshQualityAnalyzer.inspect(it.mesh) }.getOrNull()
@@ -1283,7 +1291,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 created.add(obj)
                 if (!uploadMesh(obj) || !uploadTexture(obj))
                     throw IllegalStateException("Не удалось загрузить материал ${part.name}")
-                if (part.emissive) NativeEngineBridge.nativeSetObjectEmission(id, 1f, 0.82f, 0.48f, 1.8f)
+                if (part.emissive) {
+                    val emission = if (part.name.endsWith("абажур")) lampShadeEmission(shadeColor)
+                        else floatArrayOf(1f, 0.82f, 0.48f)
+                    NativeEngineBridge.nativeSetObjectEmission(id, emission[0], emission[1], emission[2], 1.35f)
+                }
                 NativeEngineBridge.nativeSetObjectTransform(id, part.x, part.y, part.z, 0f, 0f, 0f, 1f)
             }
         } catch (_: Throwable) {
@@ -1307,6 +1319,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
+    private fun lampShadeEmission(color: String): FloatArray = when (ProceduralRoomDemo.normalizeShadeColor(color)) {
+        "green" -> floatArrayOf(0.10f, 0.82f, 0.22f)
+        "red" -> floatArrayOf(0.90f, 0.12f, 0.08f)
+        "blue" -> floatArrayOf(0.10f, 0.30f, 0.95f)
+        "white" -> floatArrayOf(0.90f, 0.90f, 0.82f)
+        "black" -> floatArrayOf(0.10f, 0.10f, 0.10f)
+        "yellow" -> floatArrayOf(0.95f, 0.72f, 0.10f)
+        "purple" -> floatArrayOf(0.58f, 0.16f, 0.88f)
+        "orange" -> floatArrayOf(0.95f, 0.34f, 0.06f)
+        else -> floatArrayOf(0.90f, 0.78f, 0.54f)
+    }
+
     /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
     private fun applyProceduralMaterial(obj: StudioObject, material: String) {
         val size = 32
@@ -1315,7 +1339,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val palette = when (material) {
             "wood" -> intArrayOf(0xff302018.toInt(), 0xff68432b.toInt(), 0xff8a5a35.toInt())
-            "wall" -> intArrayOf(0xff39383a.toInt(), 0xff514b48.toInt(), 0xff625a52.toInt())
+            "wall" -> intArrayOf(0xff625c56.toInt(), 0xff82786e.toInt(), 0xffa19586.toInt())
             "fabric" -> intArrayOf(0xff172331.toInt(), 0xff26394b.toInt(), 0xff365064.toInt())
             "metal" -> intArrayOf(0xff343b42.toInt(), 0xff7c858b.toInt(), 0xffaeb5b8.toInt())
             "brass" -> intArrayOf(0xff65451f.toInt(), 0xffb58a43.toInt(), 0xffe0bd72.toInt())
@@ -1715,7 +1739,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 it.name == "Настольная лампа · абажур" ||
                     it.name == "Настольная лампа · внутренний рассеиватель"
             }
-            lampParts.forEach { NativeEngineBridge.nativeSetObjectEmission(it.id, 1f, 0.82f, 0.48f, 1.8f) }
+            val shadeColor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
+                .getString("lamp_shade_color", "green") ?: "green"
+            lampParts.forEach { lamp ->
+                val emission = if (lamp.name.endsWith("абажур")) lampShadeEmission(shadeColor)
+                    else floatArrayOf(1f, 0.82f, 0.48f)
+                NativeEngineBridge.nativeSetObjectEmission(lamp.id, emission[0], emission[1], emission[2], 1.35f)
+            }
             if (lampParts.isNotEmpty()) {
                 NativeEngineBridge.nativeSetPointLight(0.92f, 0.72f, -0.42f, 1f, 0.78f, 0.48f, 1.35f, true)
             } else {
