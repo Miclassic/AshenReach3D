@@ -1130,7 +1130,10 @@ class MainActivity : Activity() {
                         }
                         val separator = credentialAndModel.indexOf('|')
                         val apiKey = credentialAndModel.substring(0, separator)
-                        val modelId = credentialAndModel.substring(separator + 1)
+                        val configuredModelId = credentialAndModel.substring(separator + 1)
+                        val modelId = ProviderDiagnosticsFormatter.resolveModel(
+                            purpose, requestBody.optString("model"), configuredModelId
+                        )
                         providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "started"))
                         runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "Запрос отправляется: $providerName · $modelId") }
                         var requestConnection: HttpURLConnection? = null
@@ -1200,8 +1203,14 @@ class MainActivity : Activity() {
                                     runOnUiThread { appendLiveActivityLog("ОТВЕТ ПРОВАЙДЕРА", "$providerName · HTTP $responseCode · $diagnostic", true) }
                                     continue
                                 }
-                                providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "success", responseCode))
-                                runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "$providerName вернул корректный ответ · HTTP $responseCode") }
+                                val successDetail = "finish_reason=$finishReason, content_present=$contentIsPresent, valid_json=$contentIsValidJson"
+                                providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "success", responseCode, successDetail))
+                                runOnUiThread {
+                                    appendLiveActivityLog(
+                                        "ПРОВАЙДЕР",
+                                        "$providerName · purpose=$purpose · $modelId · HTTP $responseCode · $successDetail"
+                                    )
+                                }
                                 return Triple(responseCode, responseBody, providerName)
                             }
                             val retryAfter = parseRetryAfterMillis(requestConnection.getHeaderField("Retry-After"))
