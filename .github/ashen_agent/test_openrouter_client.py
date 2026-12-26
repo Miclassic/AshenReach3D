@@ -35,28 +35,35 @@ class OpenRouterClientTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
         self.assertEqual(json.loads(request.data)["model"], "recursive/flint-v1.1:free")
 
-    def test_planner_uses_registered_nemotron_slug_and_free_fallback(self):
+    def test_planner_uses_ordered_free_fallback_chain(self):
         with patch.dict(os.environ, {
             "ASHEN_PLANNER_MODEL": openrouter_client.DEFAULT_PLANNER_MODEL,
-            "ASHEN_PLANNER_FALLBACK_MODEL": "openrouter/free",
+            "ASHEN_PLANNER_FALLBACK_MODEL": (
+                "nvidia/nemotron-3.5-super-vl:free,openrouter/free"
+            ),
+        }, clear=False):
+            expected = [
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "nvidia/nemotron-3.5-super-vl:free",
+                "openrouter/free",
+            ]
+            self.assertEqual(openrouter_client._model_chain("planner"), expected)
+            self.assertEqual(
+                openrouter_client._model_chain("planner-retry"), expected[1:]
+            )
+
+    def test_default_planner_model_and_fallbacks_are_free_catalog_ids(self):
+        with patch.dict(os.environ, {
+            "ASHEN_PLANNER_MODEL": "",
+            "ASHEN_PLANNER_FALLBACK_MODEL": "",
         }, clear=False):
             self.assertEqual(
                 openrouter_client._model_chain("planner"),
-                ["nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"],
-            )
-            self.assertEqual(
-                openrouter_client._model_chain("planner-retry"),
-                ["openrouter/free"],
-            )
-
-    def test_default_planner_model_uses_registered_slug(self):
-        with patch.dict(os.environ, {
-            "ASHEN_PLANNER_MODEL": "",
-            "ASHEN_PLANNER_FALLBACK_MODEL": "openrouter/free",
-        }, clear=False):
-            self.assertEqual(
-                openrouter_client._model_chain("planner")[0],
-                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                [
+                    "nvidia/nemotron-3-ultra-550b-a55b:free",
+                    "nvidia/nemotron-3.5-super-vl:free",
+                    "openrouter/free",
+                ],
             )
 
     def test_missing_key_stops_before_network(self):
@@ -91,6 +98,60 @@ class OpenRouterClientTests(unittest.TestCase):
         self.assertEqual(call.call_count, 2)
         second_request = call.call_args_list[1].args[0]
         self.assertEqual(json.loads(second_request.data)["model"], "particle-ai/particle-1:free")
+
+
+    def test_empty_primary_response_uses_next_planner_model(self):
+        empty = io.BytesIO(json.dumps({"choices": [{"message": {"content": ""}}]}).encode())
+        valid = io.BytesIO(json.dumps(
+            {"choices": [{"message": {"content": "TASK: implement a safe focused test"}}]}
+        ).encode())
+        with patch.dict(os.environ, {
+            "ASHEN_PLANNER_MODEL": "primary/model:free",
+            "ASHEN_PLANNER_FALLBACK_MODEL": "fallback/model:free,openrouter/free",
+        }, clear=False), patch.object(
+            openrouter_client.urllib.request, "urlopen",
+            side_effect=[empty, valid],
+        ) as call:
+            result = openrouter_client.chat_completion([], 64, 0.1, "planner")
+        self.assertIn("TASK:", openrouter_client.response_text(result))
+        self.assertEqual(call.call_count, 2)
+        self.assertEqual(
+            json.loads(call.call_args_list[1].args[0].data)["model"],
+            "fallback/model:free",
+        )
+
+    def test_empty_responses_rotate_through_all_configured_planner_models(self):
+        empty1 = io.BytesIO(b'{"choices":[{"message":{"content":""}}]}')
+        empty2 = io.BytesIO(b'{"choices":[]}')
+        with patch.dict(os.environ, {
+            "ASHEN_PLANNER_MODEL": "primary/model:free",
+            "ASHEN_PLANNER_FALLBACK_MODEL": "fallback/model:free",
+        }, clear=False), patch.object(
+            openrouter_client.urllib.request, "urlopen",
+            side_effect=[empty1, empty2],
+        ) as call:
+            with self.assertRaisesRegex(RuntimeError, "No planner model returned usable text"):
+                openrouter_client.chat_completion([], 64, 0.1, "planner")
+        self.assertEqual(call.call_count, 2)
+
+    def test_invalid_model_error_uses_next_configured_model(self):
+        error = urllib.error.HTTPError(
+            openrouter_client.API_URL, 400, "invalid model", {},
+            io.BytesIO(b'{"error":{"message":"is not a valid model ID"}}')
+        )
+        valid = io.BytesIO(json.dumps(
+            {"choices": [{"message": {"content": "valid response"}}]}
+        ).encode())
+        with patch.dict(os.environ, {
+            "ASHEN_PLANNER_MODEL": "retired/model:free",
+            "ASHEN_PLANNER_FALLBACK_MODEL": "known/model:free",
+        }, clear=False), patch.object(
+            openrouter_client.urllib.request, "urlopen",
+            side_effect=[error, valid],
+        ) as call:
+            result = openrouter_client.chat_completion([], 64, 0.1, "planner")
+        self.assertEqual(openrouter_client.response_text(result), "valid response")
+        self.assertEqual(call.call_count, 2)
 
     def test_paid_model_is_rejected(self):
         with patch.dict(os.environ, {"ASHEN_AGENT_MODEL": "some/paid-model"}):
