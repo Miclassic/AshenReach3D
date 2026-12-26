@@ -131,6 +131,7 @@ def _record_headers(provider, headers, status=None):
     if remaining is not None:
         try:
             state["remaining_tokens"] = max(0, int(remaining))
+            state["remaining_observed_at"] = time.time()
         except (TypeError, ValueError):
             pass
     if reset:
@@ -151,7 +152,8 @@ def _ordered_candidates(chain, estimated_tokens):
         if state.get("cooldown_until", 0) > now:
             skipped.append(provider + "(cooldown)")
             continue
-        remaining = state.get("remaining_tokens")
+        observed_at = state.get("remaining_observed_at", 0)
+        remaining = state.get("remaining_tokens") if now - observed_at <= 60 else None
         if remaining is not None and remaining < estimated_tokens:
             skipped.append(provider + "(insufficient-reported-token-budget)")
             continue
