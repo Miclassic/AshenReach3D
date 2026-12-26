@@ -27,6 +27,8 @@ object ProviderDiagnosticsFormatter {
             val status = when (latest.outcome) {
                 "success" -> "успешный ответ, HTTP ${latest.httpCode ?: "не указан"}."
                 "http_error" -> "HTTP-ошибка ${latest.httpCode ?: "не указан"}."
+                "incomplete_completion" -> "HTTP ${latest.httpCode ?: "не указан"}, генерация оборвалась по лимиту (finish_reason=length): ${latest.detail.ifBlank { "содержимое ответа отсутствует" }}."
+                "invalid_completion" -> "HTTP ${latest.httpCode ?: "не указан"}, провайдер вернул непригодное содержимое: ${latest.detail.ifBlank { "причина не указана" }}."
                 "transport_or_parse_error" -> "ошибка транспорта/разбора: ${latest.detail.ifBlank { "подробности отсутствуют" }}."
                 "started" -> "запрос начат, но результат не зарегистрирован."
                 else -> "${latest.outcome}."
