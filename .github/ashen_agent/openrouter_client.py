@@ -19,6 +19,7 @@ PROVIDERS = {
         "developer_model_env": "ASHEN_OPENROUTER_DEVELOPER_MODEL",
         "reviewer_model_env": "ASHEN_OPENROUTER_REVIEWER_MODEL",
         "default_model": "google/gemma-4-26b-a4b-it:free",
+        "default_reviewer_model": "google/gemma-4-31b-it:free",
     },
 }
 
@@ -43,7 +44,7 @@ def _provider_chain(purpose="developer"):
 def _model(provider, purpose):
     config = PROVIDERS[provider]
     role = _role(purpose)
-    return os.getenv(config[role + "_model_env"], "").strip() or config["default_model"]
+    return os.getenv(config[role + "_model_env"], "").strip() or config.get("default_" + role + "_model", config["default_model"])
 
 
 def _error_detail(raw, fallback):
