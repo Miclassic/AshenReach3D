@@ -831,7 +831,7 @@ class MainActivity : Activity() {
         if (visualAnalysis) beginScan()
         worker.execute {
             try {
-                fun executeProviderRequest(requestBody: JSONObject, allowReducedImageRetry: Boolean = false): Triple<Int, String, String> {
+                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false): Triple<Int, String, String> {
                     val imageRequest = requestBody.toString().contains("\"image_url\"")
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
                         (requestBody.optJSONArray("messages")?.toString()?.length ?: 0) / 3).coerceAtLeast(1)
@@ -897,7 +897,7 @@ class MainActivity : Activity() {
                             }
                             val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
                             failures.add("$providerName HTTP $responseCode: ${responseBody.take(220)}")
-                            if (responseCode == 413 && allowReducedImageRetry) {
+                            if (responseCode == 413 && allowReducedPayloadRetry) {
                                 return Triple(responseCode, responseBody, providerName)
                             }
                             if (responseCode == 413 || (responseCode == 400 && shouldRetry.equals("false", true))) {
@@ -980,7 +980,21 @@ class MainActivity : Activity() {
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))
-                var (code, raw, activeProvider) = executeProviderRequest(body, isViewportReview)
+                var (code, raw, activeProvider) = executeProviderRequest(body, allowReducedPayloadRetry = true)
+                if (code == 413 && imageForModel == null) {
+                    // Retry text once with only the current turn: remove history and
+                    // reduce completion demand instead of replaying the oversized payload.
+                    val compactMessages = JSONArray()
+                        .put(messages.getJSONObject(0))
+                        .put(userMessage)
+                    val compactBody = JSONObject(body.toString())
+                        .put("messages", compactMessages)
+                        .put("max_tokens", 900)
+                    val compactResult = executeProviderRequest(compactBody, allowReducedPayloadRetry = true)
+                    code = compactResult.first
+                    raw = compactResult.second
+                    activeProvider = compactResult.third
+                }
                 if (isViewportReview && code == 413 && imageForModel != null) {
                     val factor = 512f / maxOf(imageForModel.width, imageForModel.height).toFloat()
                     val retryBitmap = Bitmap.createScaledBitmap(imageForModel,
@@ -998,7 +1012,7 @@ class MainActivity : Activity() {
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
                         .put("temperature", 0.2).put("max_tokens", 600)
                         .put("response_format", JSONObject().put("type", "json_object"))
-                    val retryResult = executeProviderRequest(retryBody, isViewportReview)
+                    val retryResult = executeProviderRequest(retryBody, allowReducedPayloadRetry = true)
                     code = retryResult.first
                     raw = retryResult.second
                     activeProvider = retryResult.third
