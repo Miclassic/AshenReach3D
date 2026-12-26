@@ -43,6 +43,9 @@ class MainActivity : Activity() {
         }
     }
     private var eventTone: android.media.ToneGenerator? = null
+    private val providerRemainingTokens = mutableMapOf<String, Long>()
+    private val providerRemainingObservedAt = mutableMapOf<String, Long>()
+    private val providerCooldownUntil = mutableMapOf<String, Long>()
 
     // Keep a short, text-only dialogue so Ashi can understand follow-up answers.
     private fun recentConversationMessages(): JSONArray {
@@ -330,10 +333,13 @@ class MainActivity : Activity() {
             menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
             menu.add("Управление экраном").setOnMenuItemClickListener { showAccessibilityHelp(); true }
             menu.add("Статус подключения").setOnMenuItemClickListener {
+                val groqSaved = (prefs.getString("groq_api_key", prefs.getString("api_key", "")) ?: "").isNotBlank()
+                val openRouterSaved = (prefs.getString("openrouter_api_key", "") ?: "").isNotBlank()
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("Состояние Ashen")
-                    .setMessage(status.text.toString() + "\n\nOpenRouter: " +
-                        (if ((prefs.getString("openrouter_api_key", "") ?: "").isNotBlank()) "ключ сохранён" else "ключ не добавлен") +
+                    .setMessage(status.text.toString() + "\n\nGroq: " +
+                        (if (groqSaved) "ключ сохранён" else "ключ не добавлен") + "\nOpenRouter: " +
+                        (if (openRouterSaved) "ключ сохранён" else "ключ не добавлен") +
                         "\nУправление экраном: " + (if (AgentAccessibilityService.instance != null) "включено" else "не подключено"))
                     .setPositiveButton("ОК", null).show()
                 true
@@ -810,8 +816,13 @@ class MainActivity : Activity() {
             }
         }
 
-        val key = prefs.getString("openrouter_api_key", "") ?: ""
-        if (key.isBlank()) { AgentAccessibilityService.instance?.onCaptureConsumed(); addMessage("Ashen AI", "Сначала добавь API-ключ OpenRouter в «Настройки». Получить его можно на openrouter.ai/keys."); return }
+        val groqKey = prefs.getString("groq_api_key", prefs.getString("api_key", "")) ?: ""
+        val openRouterKey = prefs.getString("openrouter_api_key", "") ?: ""
+        if (groqKey.isBlank() && openRouterKey.isBlank()) {
+            AgentAccessibilityService.instance?.onCaptureConsumed()
+            addMessage("Ashen AI", "Добавь хотя бы один API-ключ — Groq или OpenRouter — в «Настройки».")
+            return
+        }
         input.setText("")
         if (imageForRequest != null) visualCapture = null
         addMessage("Ты", prompt)
@@ -820,35 +831,121 @@ class MainActivity : Activity() {
         if (visualAnalysis) beginScan()
         worker.execute {
             try {
-                fun executeOpenRouterRequest(requestBody: JSONObject): Pair<Int, String> {
-                    var lastError: Exception? = null
-                    for (attempt in 0..2) {
+                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null): Triple<Int, String, String> {
+                    val serializedMessages = requestBody.optJSONArray("messages")?.toString().orEmpty()
+                    val imageRequest = serializedMessages.contains("\"image_url\"")
+                    // Base64 image bytes are not text tokens. Estimate their vision budget
+                    // separately so a large encoded bitmap does not falsely exhaust TPM headroom.
+                    val tokenEstimateText = if (imageRequest) {
+                        serializedMessages.replace(Regex("data:image/[^;]+;base64,[A-Za-z0-9+/=]+"), "<image_payload>")
+                    } else serializedMessages
+                    val imageCount = if (imageRequest) Regex("\"image_url\"").findAll(serializedMessages).count() else 0
+                    val requestedTokens = (requestBody.optInt("max_tokens", 0) +
+                        (tokenEstimateText.length + 1) / 2 + imageCount * 4096).coerceAtLeast(1)
+                    val providers = mutableListOf<Triple<String, String, String>>()
+                    if (groqKey.isNotBlank()) {
+                        val groqModel = if (imageRequest) "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
+                        providers.add(Triple("Groq", "https://api.groq.com/openai/v1/chat/completions", groqKey + "|" + groqModel))
+                    }
+                    if (openRouterKey.isNotBlank()) {
+                        providers.add(Triple("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", openRouterKey + "|openrouter/free"))
+                    }
+                    val now = System.currentTimeMillis()
+                    val eligible = providers.filter { provider ->
+                        if (provider.first == excludedProvider) return@filter false
+                        val cooldown = providerCooldownUntil[provider.first] ?: 0L
+                        val observedAt = providerRemainingObservedAt[provider.first] ?: 0L
+                        val remaining = if (now - observedAt <= 60000L) providerRemainingTokens[provider.first] else null
+                        cooldown <= now && (remaining == null || remaining >= requestedTokens)
+                    }.sortedWith(compareByDescending<Triple<String, String, String>> {
+                        val observedAt = providerRemainingObservedAt[it.first] ?: 0L
+                        if (now - observedAt <= 60000L) providerRemainingTokens[it.first] ?: -1L else -1L
+                    })
+                    val failures = mutableListOf<String>()
+                    if (eligible.isEmpty()) {
+                        throw Exception("Оба провайдера временно недоступны по полученным лимитам или cooldown. Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся.")
+                    }
+                    for ((providerName, endpoint, credentialAndModel) in eligible) {
+                        val separator = credentialAndModel.indexOf('|')
+                        val apiKey = credentialAndModel.substring(0, separator)
+                        val modelId = credentialAndModel.substring(separator + 1)
                         var requestConnection: HttpURLConnection? = null
                         try {
-                            requestConnection = (URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+                            val providerBody = JSONObject(requestBody.toString()).put("model", modelId)
+                            if (providerName == "Groq") {
+                                val tokenBudget = providerBody.optInt("max_tokens", 0)
+                                providerBody.remove("max_tokens")
+                                if (tokenBudget > 0) providerBody.put("max_completion_tokens", tokenBudget)
+                            }
+                            requestConnection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                                 requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
                                 setRequestProperty("Content-Type", "application/json")
-                                setRequestProperty("Authorization", "Bearer $key")
-                                setRequestProperty("HTTP-Referer", "https://github.com/Miclassic/AshenReach3D")
-                                setRequestProperty("X-Title", "Ashen AI")
+                                setRequestProperty("Authorization", "Bearer $apiKey")
+                                if (providerName == "OpenRouter") {
+                                    setRequestProperty("HTTP-Referer", "https://github.com/Miclassic/AshenReach3D")
+                                    setRequestProperty("X-Title", "Ashen AI")
+                                }
                             }
-                            requestConnection.outputStream.use { it.write(requestBody.toString().toByteArray(Charsets.UTF_8)) }
+                            requestConnection.outputStream.use { it.write(providerBody.toString().toByteArray(Charsets.UTF_8)) }
                             val responseCode = requestConnection.responseCode
+                            val remainingHeader = requestConnection.getHeaderField("x-ratelimit-remaining-tokens")
+                                ?: requestConnection.getHeaderField("X-RateLimit-Remaining-Tokens")
+                            if (remainingHeader != null) remainingHeader.toLongOrNull()?.let {
+                                providerRemainingTokens[providerName] = it.coerceAtLeast(0L)
+                                providerRemainingObservedAt[providerName] = System.currentTimeMillis()
+                            }
                             val responseStream = if (responseCode in 200..299) requestConnection.inputStream else requestConnection.errorStream
                             val responseBody = responseStream?.bufferedReader()?.use { it.readText() } ?: ""
-                            if (responseCode !in listOf(429, 502, 503, 504) || attempt == 2) {
-                                return Pair(responseCode, responseBody)
+                            if (responseCode in 200..299) {
+                                // HTTP 200 is not enough: reject empty, malformed or truncated
+                                // completions here so the other provider can still answer.
+                                val completion = try { JSONObject(responseBody) } catch (_: Exception) { null }
+                                val choices = completion?.optJSONArray("choices")
+                                val choice = choices?.optJSONObject(0)
+                                val message = choice?.optJSONObject("message")
+                                val content = message?.opt("content")
+                                val contentText = when (content) {
+                                    is String -> content
+                                    is JSONArray -> (0 until content.length()).mapNotNull { index ->
+                                        content.optJSONObject(index)?.optString("text")?.takeIf { it.isNotBlank() }
+                                    }.joinToString("\n")
+                                    else -> ""
+                                }.trim()
+                                val contentIsPresent = contentText.isNotBlank()
+                                val finishReason = choice?.optString("finish_reason").orEmpty()
+                                val jsonContent = contentText.substringAfter("{", "").let {
+                                    if (it.isNotEmpty()) "{$it" else contentText
+                                }.substringBeforeLast("}") + "}"
+                                val contentIsValidJson = try { JSONObject(jsonContent); true } catch (_: Exception) { false }
+                                if (completion == null || choice == null || !contentIsPresent ||
+                                    !contentIsValidJson || finishReason == "length") {
+                                    failures.add("$providerName returned unusable completion (finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson)")
+                                    continue
+                                }
+                                return Triple(responseCode, responseBody, providerName)
                             }
-                            lastError = Exception("OpenRouter HTTP $responseCode: ${responseBody.take(250)}")
-                        } catch (e: java.net.SocketTimeoutException) {
-                            lastError = e
-                            if (attempt == 2) throw Exception("OpenRouter не ответил за отведённое время после 3 попыток. Последняя причина: ${e.message ?: "тайм-аут"}", e)
+                            val retryAfter = requestConnection.getHeaderField("Retry-After")?.toLongOrNull()
+                            if (responseCode == 429) {
+                                providerCooldownUntil[providerName] = System.currentTimeMillis() + ((retryAfter ?: 30L).coerceIn(1L, 3600L) * 1000L)
+                            } else if (responseCode in listOf(502, 503, 504)) {
+                                providerCooldownUntil[providerName] = System.currentTimeMillis() + 2000L
+                            }
+                            val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
+                            failures.add("$providerName HTTP $responseCode: ${responseBody.take(220)}")
+                            if (responseCode == 413 && allowReducedPayloadRetry) {
+                                return Triple(responseCode, responseBody, providerName)
+                            }
+                            if (responseCode == 413 || (responseCode == 400 && shouldRetry.equals("false", true))) {
+                                throw Exception("$providerName отклонил запрос как слишком большой или неповторяемый (X-Should-Retry=$shouldRetry). Не отправляю тот же payload второму провайдеру; требуется уменьшить запрос.")
+                            }
+                        } catch (e: Exception) {
+                            if (e.message?.contains("Не отправляю тот же payload") == true) throw e
+                            failures.add("$providerName: ${e.message ?: e.javaClass.simpleName}")
                         } finally {
                             requestConnection?.disconnect()
                         }
-                        Thread.sleep(if (attempt == 0) 1200L else 2500L)
                     }
-                    throw lastError ?: Exception("OpenRouter не смог выполнить запрос после 3 попыток.")
+                    throw Exception("Не удалось получить ответ ни от одного настроенного провайдера. " + failures.joinToString(" | "))
                 }
                 val system = """Ты — Ashen AI, умный и человечный помощник и оператор ASHEN ENGINE. Отвечай на русском просто, естественно и по делу, как дружелюбный помощник для обычного человека, а не как инженерный конфигуратор. Понимай свободные описания, необычные идеи и придуманные пользователем вещи; не требуй, чтобы человек знал технические термины или параметры. Для обычного запроса на создание распространённого предмета сам выбери разумную стандартную конструкцию и размеры. Например, на запрос «создай ПК-клавиатуру» не спрашивай размеры и раскладку: по умолчанию создай полноразмерную компактную ANSI/QWERTY-клавиатуру с корпусом, рамкой, отдельными клавишами, пробелом и основными функциональными группами. Для составных моделей формируй целостную геометрию через procedural_mesh: один корпус и осмысленно расположенные детали; размеры задавай width/height/depth непосредственно в мешах, координаты — x/y/z. Не создавай случайные сетки из кубов. Если пользователь придумывает собственный предмет, помоги уточнить только его назначение или внешний вид одним простым вопросом, затем реализуй. Если одна пользовательская предпочтительная характеристика действительно сильно меняет результат, задай ОДИН короткий понятный вопрос о предпочтении (например, «компактную или полноразмерную?»), а не список технических вопросов. Не спрашивай длину, ширину, высоту, число полигонов, топологию, расположение вершин и другие внутренние параметры — выбирай их сам. Если запрос уже достаточно понятен или пользователь отвечает «на своё усмотрение», «как считаешь лучше», «сделай сам», сразу переходи к реализации с разумными допущениями. Если идея необычная или неполная, сначала коротко перефразируй, что понял, и задай только самый важный уточняющий вопрос; не отвергай её из-за отсутствия готового шаблона. Не задавай повторно вопросы, на которые пользователь уже ответил в текущем диалоге. Если в запросе уже указан цвет абажура или лампы, сразу передавай его в shade_color для create_room_demo или redesign_lamp и не переспрашивай. Поддерживаемые цвета: green, red, blue, white, black, yellow, purple, orange, cream, pink, brown, gray, silver, gold, teal. Для новой комнаты по умолчанию используй зелёный абажур, если цвет не указан. При необходимости уточнения верни пустые actions и scene_actions и дождись ответа; после ответа используй всю историю диалога и продолжай задачу, не начинай её заново. Не обещай возможности, которых нет в текущем коде и инструментах. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Для запросов диагностики, проверки, анализа сцены или поиска причин неисправности обязательно заполняй details полноценным отчётом: проверенные данные, найденные проблемы, вероятные причины, ограничения проверки и следующие технические шаги. Не помещай единственный результат только в reply. Для создания предметов используй понятные пользователю допущения и наводящие вопросы только о творческом выборе, а не о технических размерах. Если запрос достаточно понятен — создавай сцену сразу. Если диагностических данных недостаточно, прямо укажи это и перечисли, чего именно не хватает. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ASHEN ENGINE; добавляй его только если пользователь явно просит изменить исходный код), run_autonomous_agent (goal — долгосрочная цель автономной разработки; max_tasks — число задач от 1 до 4; используй только по явной просьбе пользователя запустить автономную работу), open_app, input_text, back, home, click_text, scroll. Если пользователь явно просит запустить автономную разработку ASHEN ENGINE, продолжать улучшения самостоятельно или оставить Ашу работать несколько часов, добавь одно действие run_autonomous_agent с label="Запустить автономную разработку", goal, описывающим цель, и max_tasks="2" по умолчанию. Не запускай его для обычных просьб исправить одну конкретную ошибку — для них используй run_code_agent. Автономный запуск должен быть показан пользователю для одного подтверждения. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ASHEN ENGINE, если пользователь явно просит изменить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. Для сложных предметов и составных моделей НИКОГДА не используй add_object как способ собрать предмет из разбросанных стандартных кубов: add_object разрешён только когда пользователь прямо просит один отдельный примитив (куб, шар, цилиндр или плоскость). Для клавиатуры обязательно используй детерминированную операцию create_keyboard. Для мебели, техники и других составных предметов без отдельной детерминированной сборки используй procedural_mesh с осмысленными размерами и координатами x/y/z, размещай детали рядом в единой конструкции; не создавай сетку случайных кубов и не оставляй детали в стандартных координатах по умолчанию. Если не можешь описать целостную конструкцию с доступными операциями, не меняй сцену и честно объясни ограничение. Подтверждённые операции: create_chair (детерминированно создаёт композицию кресла из 14 отдельных редактируемых деталей, заменяя прежние объекты модели и сохраняя пол/солнце), create_keyboard (детерминированно создаёт клавиатуру из 66 отдельных редактируемых деталей: корпус, 64 отдельные клавиши и пробел; заменяет прежние объекты модели и сохраняет пол/солнце), create_room_demo (создаёт комнату с полом и тремя стенами, тёмный деревянный стол с процедурной текстурой, игровой стул, печатную машинку с отдельными клавишами и настольную лампу с текстурированным абажуром и локальным светом), redesign_lamp (заменяет только детали группы «Настольная лампа ·», сохраняя IDs и геометрию стола, стула, печатной машинки и комнаты), procedural_mesh, add_object (cube, sphere, cylinder, plane), set_mesh, transform_object, select_object, set_camera, rename_object, delete_object. ПРИ ЗАПРОСЕ СОЗДАТЬ КРЕСЛО ОБЯЗАТЕЛЬНО используй scene_actions=[{"type":"create_chair"}] вместо самостоятельной генерации десятков несогласованных мешей. ПРИ ЗАПРОСЕ СОЗДАТЬ КЛАВИАТУРУ ОБЯЗАТЕЛЬНО используй scene_actions=[{"type":"create_keyboard"}]. ПРИ ЗАПРОСЕ СОЗДАТЬ КОМНАТУ С ТЁМНЫМ СТОЛОМ, ИГРОВЫМ СТУЛОМ, ПЕЧАТНОЙ МАШИНКОЙ И НАСТОЛЬНОЙ ЛАМПОЙ ОБЯЗАТЕЛЬНО используй scene_actions=[{"type":"create_room_demo"}]. ПРИ ПРОСЬБЕ ИЗМЕНИТЬ ИЛИ ПЕРЕДЕЛАТЬ ЛАМПУ В ЭТОЙ ДЕМО-КОМНАТЕ ОБЯЗАТЕЛЬНО используй scene_actions=[{"type":"redesign_lamp"}]; не удаляй и не пересоздавай остальные группы. Не создавай вместо клавиш одну общую панель, не заменяй отдельные клавиши двумя коробками и не добавляй к детерминированной сборке дублирующие procedural_mesh детали. После применения операции сообщай факт технического применения и число созданных деталей; не заявляй о визуальном качестве без проверки. Это стартовая процедурная конструкция. После выполнения сообщай только факт технического применения операции и результаты геометрических проверок; никогда не утверждай, что визуально кресло выглядит правильно, что детали не оторваны или что модель прошла визуальную проверку: после create_room_demo и redesign_lamp приложение автоматически снимает реальный кадр viewport и передаёт его vision-модели для сравнения с сохранённым референсом, если PixelCopy завершился успешно. Не заявляй о совпадении до получения отдельного визуального отчёта. Обязательно явно указывай: «Визуальная проверка не выполнена». Не называй модель фотореалистичной или премиальной: Полноценные PBR-материалы не реализованы: доступны процедурные UV-текстуры, эмиссия абажура и один локальный точечный свет для демо-комнаты. Автоматическая визуальная оценка выполняется только по реально захваченному кадру и доступному фото-референсу; если снимок или референс недоступен, явно сообщай, что визуальная проверка не выполнена. Для произвольной геометрии set_mesh использует target, positions (плоский массив xyz), indices (треугольники, индексы вершин) и необязательные normals (по одному xyz-вектору на вершину) и uvs (по одной паре UV на вершину); если normals отсутствуют, движок вычисляет плоские нормали. Команда procedural_mesh создаёт отдельный редактируемый custom mesh прямо в сцене: shape=rounded_box|beveled_box|box с width/height/depth/bevel/segments; shape=ellipsoid с radius_x/radius_y/radius_z (или width/height/depth), segments и rings; shape=torus с major_radius/minor_radius, segments и tube_segments; shape=lathe с profile=[[radius,y],...] и segments; shape=sweep с path=[[x,y,z],...] radius и segments; shape=smooth_sweep с контрольным path=[[x,y,z],...], radius, segments и curve_segments для Catmull-Rom плавной траектории; shape=extrude с выпуклым profile=[[x,y],...] и depth. Опциональный subdivide=true выполняет один проход разбиения треугольников. Генератор вычисляет нормали и UV; для мебели строй детали отдельными procedural_mesh объектами, а затем используй transform_object. Лимиты геометрии проверяются до загрузки. Extrude пока принимает только выпуклые профили. UV сохраняются и передаются в native scene data. В Studio можно вручную назначить изображение custom mesh с UV-развёрткой; native Vulkan renderer загружает RGBA-изображение через staging buffer в VkImage и использует sampler + per-object descriptor set для выборки в fragment shader. Размер изображения ограничен 128×128. Пока нет mipmaps, PBR-шейдера и реальной системы назначения PBR-параметров, нескольких texture maps, полноценной системы material assets и команды Asha для назначения текстуры. Не утверждай, что эти функции реализованы. Лимиты — 65536 вершин и 32768 индексов. Передавай только конечные координаты и корректные треугольные индексы. Для составного предмета создавай отдельные объекты-компоненты и задавай им независимые меши, затем расставляй их через transform_object. ОБЯЗАТЕЛЬНЫЙ КОНТРОЛЬ КАЧЕСТВА СЦЕНЫ: до формирования scene_actions составь внутренний перечень обязательных видимых компонентов предмета и выбери только реально поддерживаемые операции. Для кресла должны быть различимы сиденье, спинка, две опоры/боковины и устойчивое основание/ножки; конструкция зависит от референса. Каждый компонент должен иметь объёмную геометрию, а не быть тонкой плоскостью. Не используй plane, плоские пластины или случайные полосы как замену объёмным деталям. Не создавай несвязанные детали, висящие в воздухе, без конструктивной причины. Проверяй пропорции, пересечения, положение относительно пола и наличие обязательных компонентов. Если текущих операций недостаточно для приемлемого результата, НЕ создавай случайную заглушку и НЕ заявляй об успехе: верни пустой scene_actions, честно перечисли недостающие операции в reply/details и объясни ограничение. Отсутствие референса само по себе не является причиной отказаться от базовой геометрии. Разделяй в отчёте команды сформированы, команды применены, геометрия структурно проверена и визуальное качество автоматически не проверено. Не заявляй, что модель реалистична или готова без подтверждения. Не подменяй сложную модель примитивом, если можешь описать геометрию явно. Custom mesh использует направленное освещение по нормалям и базовый vertex-color материал; UV-координаты сохраняются и передаются, но текстуры, UV-шейдинг, PBR и точное выделение по треугольникам ещё не реализованы. Указывай только необходимые поля. Для обычных вопросов scene_actions=[]. Не заявляй о поддержке геометрических или визуальных возможностей, которых ещё нет в движке. У тебя есть собственная долговременная память: используй переданные проверенные знания, но не считай их непогрешимыми. Не сохраняй диалоги и мнения пользователя как знания. В JSON дополнительно верни memory_candidates — максимум 5 коротких долговечных технических фактов, только если они подтверждены минимум двумя независимыми источниками из переданного веб-контекста; каждый объект: {"category":"mesh|topology|uv|materials|workflow|general","content":"самостоятельный проверяемый факт","source_urls":["точный URL источника 1","точный URL источника 2"],"confidence":0.0}. Не придумывай URL. Если подходящих фактов нет, верни пустой массив. OpenRouter — внешний учитель и аналитик, а не источник истины: не записывай предположения и ответы без источников в проверенную память."""
                 val isViewportReview = imageForRequest != null &&
@@ -879,7 +976,7 @@ class MainActivity : Activity() {
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ASHEN ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ASHEN ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
                     else boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
-                val model = "openrouter/free"
+                val model = "openrouter/free" // The selected provider overrides this model.
                 if (imageForModel != null) {
                     val maxSide = if (isViewportReview) 768 else 1440
                     val quality = if (isViewportReview) 55 else 82
@@ -918,7 +1015,22 @@ class MainActivity : Activity() {
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))
-                var (code, raw) = executeOpenRouterRequest(body)
+                var (code, raw, activeProvider) = executeProviderRequest(body, allowReducedPayloadRetry = true)
+                if (code == 413 && imageForModel == null) {
+                    // Retry text once with only the current turn: remove history and
+                    // reduce completion demand instead of replaying the oversized payload.
+                    val compactMessages = JSONArray()
+                        .put(messages.getJSONObject(0))
+                        .put(userMessage)
+                    val compactBody = JSONObject(body.toString())
+                        .put("messages", compactMessages)
+                        .put("max_tokens", 900)
+                    val reducedRetryProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
+                    val compactResult = executeProviderRequest(compactBody, allowReducedPayloadRetry = true, excludedProvider = reducedRetryProvider)
+                    code = compactResult.first
+                    raw = compactResult.second
+                    activeProvider = compactResult.third
+                }
                 if (isViewportReview && code == 413 && imageForModel != null) {
                     val factor = 512f / maxOf(imageForModel.width, imageForModel.height).toFloat()
                     val retryBitmap = Bitmap.createScaledBitmap(imageForModel,
@@ -936,21 +1048,15 @@ class MainActivity : Activity() {
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
                         .put("temperature", 0.2).put("max_tokens", 600)
                         .put("response_format", JSONObject().put("type", "json_object"))
-                    val retryConn = (URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
-                        setRequestProperty("Content-Type", "application/json"); setRequestProperty("Authorization", "Bearer $key")
-                        setRequestProperty("HTTP-Referer", "https://github.com/Miclassic/AshenReach3D")
-                        setRequestProperty("X-Title", "Ashen AI")
-                    }
-                    try {
-                        retryConn.outputStream.use { it.write(retryBody.toString().toByteArray(Charsets.UTF_8)) }
-                        code = retryConn.responseCode
-                        raw = (if (code in 200..299) retryConn.inputStream else retryConn.errorStream).bufferedReader().use { it.readText() }
-                    } finally { retryConn.disconnect() }
+                    val reducedImageRetryProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
+                    val retryResult = executeProviderRequest(retryBody, allowReducedPayloadRetry = true, excludedProvider = reducedImageRetryProvider)
+                    code = retryResult.first
+                    raw = retryResult.second
+                    activeProvider = retryResult.third
                 }
                 if (code !in 200..299) {
                     if (isViewportReview && code == 413) throw Exception("VISUAL_REVIEW_LIMIT")
-                    throw Exception("OpenRouter HTTP $code: ${raw.take(350)}")
+                    throw Exception("$activeProvider HTTP $code: ${raw.take(350)}")
                 }
                 val responseRoot = try { JSONObject(raw) } catch (e: Exception) {
                     throw Exception("OpenRouter вернул некорректный JSON (HTTP $code): ${raw.take(300)}", e)
@@ -972,12 +1078,12 @@ class MainActivity : Activity() {
                     is String -> contentValue
                     is JSONArray -> (0 until contentValue.length()).mapNotNull { i ->
                         contentValue.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() }
-                    }.joinToString("\\n")
+                    }.joinToString("\n")
                     else -> ""
                 }.trim()
                 if (responseText.isBlank()) {
                     val finishReason = firstChoice.optString("finish_reason", "не указан")
-                    throw Exception(if (finishReason == "length") "OpenRouter исчерпал лимит генерации до начала текстового ответа (finish_reason=length). Увеличен лимит вывода; повтори запрос. Если повторится, потребуется сменить бесплатную модель маршрутизатора." else "OpenRouter вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
+                    throw Exception(if (finishReason == "length") "Провайдер исчерпал лимит генерации до завершения ответа (finish_reason=length). Запрос автоматически проверен на втором провайдере, если он доступен." else "Провайдер вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
                 }
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = try {
@@ -985,9 +1091,52 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     throw Exception("Модель вернула ответ, который не удалось разобрать как JSON: ${responseText.take(300)}", e)
                 }
+                var independentReviewDetails = ""
+                val needsIndependentReview = !isViewportReview && imageForModel == null &&
+                    groqKey.isNotBlank() && openRouterKey.isNotBlank() &&
+                    (prompt.length >= 350 || sceneContext.isNotBlank() || webContext.isNotBlank() || wantsReferences)
+                if (needsIndependentReview) {
+                    try {
+                        val reviewSystem = "Ты — независимый проверяющий ответов Ashen. Сравни запрос пользователя с предложенным JSON-ответом. Не переписывай ответ и не создавай actions. Ищи только существенные пропуски, противоречия и неподтверждённые заявления. Верни строго JSON: {\"issues\":[\"...\"]}. Если существенных проблем нет, верни пустой issues."
+                        val reviewMessages = JSONArray()
+                            .put(JSONObject().put("role", "system").put("content", reviewSystem))
+                            .put(JSONObject().put("role", "user").put("content",
+                                "ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n" + prompt.take(1800) +
+                                "\n\nПРЕДЛОЖЕННЫЙ ОТВЕТ:\n" + parsed.toString().take(5000)))
+                        val reviewBody = JSONObject().put("model", "openrouter/free")
+                            .put("messages", reviewMessages).put("temperature", 0.1)
+                            .put("max_tokens", 350)
+                            .put("response_format", JSONObject().put("type", "json_object"))
+                        val reviewResult = executeProviderRequest(
+                            reviewBody, excludedProvider = activeProvider
+                        )
+                        if (reviewResult.first in 200..299) {
+                            val reviewRoot = JSONObject(reviewResult.second)
+                            val reviewContent = reviewRoot.optJSONArray("choices")
+                                ?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+                            val reviewJson = JSONObject(reviewContent.substringAfter("{", "").let {
+                                if (it.isNotEmpty()) "{$it" else reviewContent
+                            }.substringBeforeLast("}") + "}")
+                            val issues = reviewJson.optJSONArray("issues") ?: JSONArray()
+                            val findings = (0 until issues.length()).mapNotNull { i ->
+                                issues.optString(i).takeIf { it.isNotBlank() }
+                            }
+                            independentReviewDetails = if (findings.isNotEmpty()) {
+                                "Независимая проверка вторым провайдером обнаружила замечания: " +
+                                    findings.take(3).joinToString("; ")
+                            } else {
+                                "Независимая проверка вторым провайдером выполнена: существенных замечаний не найдено."
+                            }
+                        }
+                    } catch (reviewError: Exception) {
+                        // A failed optional review must not discard the primary valid answer.
+                        independentReviewDetails = "Второй провайдер не смог завершить независимую проверку; основной ответ сохранён."
+                    }
+                }
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
                 var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
-                val details = cleanAssistantField(parsed.optString("details", ""))
+                val baseDetails = cleanAssistantField(parsed.optString("details", ""))
+                val details = listOf(baseDetails, independentReviewDetails).filter { it.isNotBlank() }.joinToString("\n")
                 val important = cleanAssistantField(parsed.optString("important", ""))
                 val watch = cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
@@ -1544,9 +1693,10 @@ runOnUiThread {
 
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
-        val key = EditText(this).apply { hint = "OpenRouter API Key (sk-or-...)"; inputType = 129; setText(prefs.getString("openrouter_api_key", "")) }
+        val groqKey = EditText(this).apply { hint = "Groq API Key (gsk_...)"; inputType = 129; setText(prefs.getString("groq_api_key", prefs.getString("api_key", ""))) }
+        val openRouterKey = EditText(this).apply { hint = "OpenRouter API Key (sk-or-...)"; inputType = 129; setText(prefs.getString("openrouter_api_key", "")) }
         val modelInfo = TextView(this).apply {
-            text = "Модель: OpenRouter Free Router (openrouter/free). Автоматически выбирает бесплатную модель, поддерживающую нужный тип запроса, включая изображения."
+            text = "Groq: GPT-OSS 120B для текста и Qwen 3.8 27B для изображений. OpenRouter: Free Router. Выбор учитывает известный остаток токенов и временную недоступность; при превышении размера запрос не дублируется без изменений."
             textSize = 13f
             setTextColor(0xffbdbdbd.toInt())
             setPadding(0, dp(6), 0, dp(10))
@@ -1556,16 +1706,23 @@ runOnUiThread {
             inputType = 129
             setText(prefs.getString("github_token", ""))
         }
-        box.addView(TextView(this).apply { text = "OpenRouter-ключ хранится в зашифрованном хранилище Android. GitHub-токен также хранится зашифрованно на устройстве. Создай fine-grained token только для Miclassic/AshenReach3D с разрешениями Actions: Read and write и Contents: Read and write. Не используй classic PAT и не отправляй токен в чат." })
+        box.addView(TextView(this).apply { text = "Ключи Groq и OpenRouter хранятся в зашифрованном хранилище Android. Достаточно одного ключа; при наличии обоих диспетчер учитывает доступный остаток токенов и временные ограничения каждого провайдера. GitHub-токен хранится отдельно и зашифрованно. Не отправляй ключи в чат." })
         val eventSounds = CheckBox(this).apply {
             text = "Звуковые события (старт, этапы, ошибки, завершение)"
             isChecked = prefs.getBoolean("event_sounds", true)
         }
-        box.addView(key); box.addView(modelInfo); box.addView(githubToken); box.addView(eventSounds)
+        box.addView(groqKey); box.addView(openRouterKey); box.addView(modelInfo); box.addView(githubToken); box.addView(eventSounds)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ashen AI").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
-                prefs.edit().putString("openrouter_api_key", key.text.toString().trim()).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
-                status.text = if (key.text.isNotBlank()) "Ключ OpenRouter сохранён на устройстве" else "Добавь ключ OpenRouter для подключения ИИ"
+                val groqValue = groqKey.text.toString().trim()
+                val openRouterValue = openRouterKey.text.toString().trim()
+                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
+                status.text = when {
+                    groqValue.isNotBlank() && openRouterValue.isNotBlank() -> "Groq + OpenRouter сохранены · резервирование включено"
+                    groqValue.isNotBlank() -> "Ключ Groq сохранён на устройстве"
+                    openRouterValue.isNotBlank() -> "Ключ OpenRouter сохранён на устройстве"
+                    else -> "Добавь ключ Groq или OpenRouter для подключения ИИ"
+                }
             }.setNegativeButton("Отмена", null).show()
     }
 }
