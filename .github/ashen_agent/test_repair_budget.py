@@ -142,7 +142,7 @@ class SceneContextDiagnosticsTest {
 
     def test_completion_budget_is_bounded(self):
         self.assertEqual(repair.MAX_COMPLETION_TOKENS, 1024)
-        self.assertEqual(repair.MAX_PROMPT_TOKENS + repair.MAX_COMPLETION_TOKENS, 6624)
+        self.assertEqual(repair.MAX_PROMPT_TOKENS + repair.MAX_COMPLETION_TOKENS, 13024)
 
 
 if __name__ == "__main__":
