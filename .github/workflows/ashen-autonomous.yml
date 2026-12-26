@@ -1,6 +1,9 @@
 name: ASHEN Autonomous Development (Free)
 
 on:
+  push:
+    branches:
+      - ashen/live-agent-console
   workflow_dispatch:
     inputs:
       goal:
@@ -37,7 +40,7 @@ jobs:
       - name: Checkout the active ASHEN development branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.target_branch }}
+          ref: ${{ inputs.target_branch || 'ashen/reference-ingestion-and-model-quality' }}
           fetch-depth: 0
 
       # The app's live-console APK expects COMMAND/OUTPUT/COMMAND_RESULT events.
@@ -87,8 +90,8 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-          ASHEN_GOAL: ${{ inputs.goal }}
-          ASHEN_MAX_TASKS: ${{ inputs.max_tasks }}
+          ASHEN_GOAL: ${{ inputs.goal || 'Проведи диагностику ASHEN ENGINE: прочитай реальные исходники, проверь Kotlin/JNI/C++ интеграцию, выполни unit-тесты и сборку APK.' }}
+          ASHEN_MAX_TASKS: ${{ inputs.max_tasks || '1' }}
         run: |
           # Explicit diagnostics are deterministic and do not call the Groq planner.
           # Engineering-task mode still validates GROQ_API_KEY inside the coordinator.
@@ -98,8 +101,8 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          ASHEN_GOAL_FOR_PR: ${{ inputs.goal }}
-          ASHEN_TARGET_BRANCH: ${{ inputs.target_branch }}
+          ASHEN_GOAL_FOR_PR: ${{ inputs.goal || 'Проведи диагностику ASHEN ENGINE.' }}
+          ASHEN_TARGET_BRANCH: ${{ inputs.target_branch || 'ashen/reference-ingestion-and-model-quality' }}
         run: |
           BASE_BRANCH="$ASHEN_TARGET_BRANCH"
           case "$BASE_BRANCH" in
