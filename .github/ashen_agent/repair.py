@@ -170,7 +170,7 @@ def context_files(paths, task):
         terms.update({"component", "part", "mesh", "submesh", "material", "object"})
     if re.search(r"chair|furniture|кресл|стул", task, re.I):
         terms.update({"chair", "furniture", "procedural", "seat", "backrest", "armrest", "leg"})
-    cpp_task = bool(re.search(r"\\b(c\\+\\+|cpp|native|vulkan|renderer|memory|pointer|resource|allocation|leak|destructor)\\b", task, re.I))
+    cpp_task = bool(re.search(r"\b(c\+\+|cpp|native|vulkan|renderer|memory|pointer|resource|allocation|leak|destructor)\b", task, re.I))
     anchors = {
         "scene_actions", "ashen_scene_actions", "applyagentactions",
         "findagenttarget", "add_object", "transform_object",
@@ -190,9 +190,9 @@ def context_files(paths, task):
         name = pathlib.PurePosixPath(p).name.lower()
         # Prefer actual model/Studio implementation files for component-color work.
         if "color" in terms or "colour" in terms:
-            if name == "meshdata.kt": score += 70
-            elif name == "enginestudioactivity.kt": score += 60
-            elif name == "proceduralfurniture.kt": score += 45
+            if name == "meshdata.kt": score += 80
+            elif name == "enginestudioactivity.kt": score += 75
+            elif name == "proceduralfurniture.kt": score += 40
             elif name == "nativeenginebridge.kt": score += 35
             elif name == "native_engine.cpp": score += 25
             elif p.startswith("app/src/main/shaders/"): score += 15
@@ -285,7 +285,7 @@ def context_files(paths, task):
             hits = [i for i, line in enumerate(lines)
                     if any(term in line.lower() for term in terms
                            if term not in {"json", "implementation", "improve", "inspect"})]
-        tests_requested = bool(re.search(r"\\b(test|tests|unit|integration)\\b|тест", task, re.I))
+        tests_requested = bool(re.search(r"\b(test|tests|unit|integration)\b|тест", task, re.I))
         if "/src/test/" in p and (not tests_requested or
                                   sum("/src/test/" not in key for key in files) < 2 or
                                   any("/src/test/" in key for key in files)):
