@@ -84,12 +84,12 @@ class MainActivity : Activity() {
     private var scanLabel: TextView? = null
     private var scanPulse: android.animation.ObjectAnimator? = null
     private fun beginScan() {
-        val v=TextView(this).apply { text="✦  Ashen изучает изображение…"; textSize=13f; setTextColor(gold); setPadding(dp(12),dp(10),dp(12),dp(10)); background=rounded(0xff292929.toInt(),14) }
-        scanLabel=v
-        log.addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(8) })
-        scanPulse=android.animation.ObjectAnimator.ofFloat(v,"alpha",0.4f,1f).apply { duration=850; repeatMode=android.animation.ValueAnimator.REVERSE; repeatCount=android.animation.ValueAnimator.INFINITE; start() }
+        updateLiveActivity("Аша изучает изображение", "Подготавливаю кадр и анализирую видимые детали.")
+        appendLiveActivityLog("ИЗОБРАЖЕНИЕ", "Начат визуальный анализ.")
     }
-    private fun endScan() { scanPulse?.cancel(); scanPulse=null; scanLabel?.let { log.removeView(it) }; scanLabel=null }
+    private fun endScan() {
+        appendLiveActivityLog("ИЗОБРАЖЕНИЕ", "Этап визуального анализа завершён.")
+    }
     private val gold = Color.rgb(221, 185, 112)
     private val bg = Color.rgb(17, 22, 32)
 
@@ -491,6 +491,26 @@ class MainActivity : Activity() {
                 text.setSpan(span, start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
+        val code = Regex("`([^`]+)`")
+        for (m in code.findAll(text.toString()).toList().asReversed()) {
+            val start = m.range.first
+            val end = m.range.last + 1
+            val inner = m.groupValues[1]
+            text.replace(start, end, inner)
+            text.setSpan(android.text.style.TypefaceSpan("monospace"), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.BackgroundColorSpan(0xff303b4b.toInt()), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.ForegroundColorSpan(0xff9eddf0.toInt()), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val headings = Regex("(?m)^#{1,3}\\s+(.+)$")
+        for (m in headings.findAll(text.toString()).toList().asReversed()) {
+            val start = m.range.first
+            val end = m.range.last + 1
+            val inner = m.groupValues[1]
+            text.replace(start, end, inner)
+            text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.RelativeSizeSpan(1.08f), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.ForegroundColorSpan(0xff8bdcf0.toInt()), start, start + inner.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         val hi = Regex("""==(.+?)==""")
         for (m in hi.findAll(text.toString()).toList().asReversed()) {
             val start = m.range.first
@@ -617,8 +637,11 @@ class MainActivity : Activity() {
         line.addView(bubble, LinearLayout.LayoutParams(maxWidth, -2))
         log.addView(line, LinearLayout.LayoutParams(-1, -2))
         line.alpha = 0f
-        line.translationY = dp(10).toFloat()
-        line.animate().alpha(1f).translationY(0f).setDuration(240).start()
+        line.translationY = dp(12).toFloat()
+        line.scaleX = 0.985f
+        line.scaleY = 0.985f
+        line.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).setDuration(280).start()
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -645,7 +668,7 @@ class MainActivity : Activity() {
         val bubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(11))
-            if (isUser) background = rounded(0xff303030.toInt(), 20)
+            background = rounded(if (isUser) 0xff34313f.toInt() else 0xff1d2837.toInt(), 20)
         }
         if (!isUser) {
             bubble.addView(TextView(this).apply {
@@ -657,10 +680,11 @@ class MainActivity : Activity() {
             })
         }
         val body = TextView(this).apply {
-            text = message
+            text = styledAshenText(message)
             textSize = 15f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             setTextColor(0xffeeeeee.toInt())
-            setLineSpacing(dp(3).toFloat(), 1f)
+            setLineSpacing(dp(4).toFloat(), 1f)
             setTextIsSelectable(true)
         }
         bubble.addView(body)
@@ -668,8 +692,11 @@ class MainActivity : Activity() {
         line.addView(bubble, LinearLayout.LayoutParams(maxWidth, -2))
         log.addView(line, LinearLayout.LayoutParams(-1, -2))
         line.alpha = 0f
-        line.translationY = dp(10).toFloat()
-        line.animate().alpha(1f).translationY(0f).setDuration(240).start()
+        line.translationY = dp(12).toFloat()
+        line.scaleX = 0.985f
+        line.scaleY = 0.985f
+        line.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).setDuration(280).start()
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
