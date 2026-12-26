@@ -146,6 +146,10 @@ def main():
         target_match = re.search(
             r"(app/src/main/[A-Za-z0-9_./-]+\.(?:kt|cpp|h|vert|frag))", task)
         target_file = target_match.group(1) if target_match else ""
+        if not target_file:
+            skipped.append(task + " [no exact source file path]")
+            print("TASK_REJECTED_NO_EXACT_TARGET: planner must name an exact source file.", flush=True)
+            continue
         if target_file:
             target_path = pathlib.Path(target_file)
             target_source = target_path.read_text(errors="replace") if target_path.is_file() else ""
@@ -166,7 +170,7 @@ def main():
                     body_end = declaration.end() + next_declaration.start() if next_declaration else len(target_source)
                     function_body = target_source[declaration.start():body_end]
                     has_explicit_failure = re.search(
-                        r"(?i)\\b(failing test|test failure|regression|crash|incorrect|bug|defect|"
+                        r"(?i)\\b(failing test|test failure|regression|crash|incorrect|bug|defect|missing|"
                         r"throws|fails to|does not|wrong result)\\b", task)
                     if not has_explicit_failure and not re.search(
                             r"TODO|FIXME|XXX|NotImplementedError", function_body):
