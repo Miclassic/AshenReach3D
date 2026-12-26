@@ -50,6 +50,19 @@ class PlannerResponseTests(unittest.TestCase):
                 [], [])
         self.assertEqual(result, task)
 
+    def test_planner_retries_with_separate_model_after_tool_markup(self):
+        from unittest.mock import patch
+        task = ("Extend the selected-object color handler in "
+                "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt "
+                "with safe component color validation.")
+        with patch.object(autonomous, "ask",
+                          side_effect=["I'll inspect the repo <tool_call>shell</tool_call>",
+                                       "TASK: " + task]) as mocked:
+            result = autonomous.plan("Improve component color editing", "Source evidence", [], [])
+        self.assertEqual(result, task)
+        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual(mocked.call_args.kwargs["purpose"], "planner-retry")
+
     def test_exact_done(self):
         self.assertIsNone(autonomous.parse_planner_response("DONE"))
 
