@@ -783,7 +783,13 @@ class MainActivity : Activity() {
                     for (i in 0 until history.length()) messages.put(history.getJSONObject(i))
                 }
                 messages.put(userMessage)
-                val body = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
+                // Groq Qwen vision has a 1000 output-tokens/minute ceiling on this tier.
+                // Bound the completion budget explicitly; otherwise the provider's default
+                // expectation (1064+ tokens in observed failures) rejects the request before generation.
+                val outputTokenBudget = if (imageForModel != null) 750 else 900
+                val body = JSONObject().put("model", model).put("messages", messages)
+                    .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
+                    .put("response_format", JSONObject().put("type", "json_object"))
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 var code = conn.responseCode
                 var raw = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
@@ -803,7 +809,8 @@ class MainActivity : Activity() {
                         .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + retryEncoded))))
                     val retryBody = JSONObject().put("model", "qwen/qwen3.8-27b")
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
-                        .put("temperature", 0.2).put("response_format", JSONObject().put("type", "json_object"))
+                        .put("temperature", 0.2).put("max_tokens", 600)
+                        .put("response_format", JSONObject().put("type", "json_object"))
                     val retryConn = (URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
                         setRequestProperty("Content-Type", "application/json"); setRequestProperty("Authorization", "Bearer $key")
