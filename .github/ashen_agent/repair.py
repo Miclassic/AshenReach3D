@@ -10,7 +10,7 @@ MAX_TOTAL = 12000
 MAX_PROMPT_TOKENS = 5600
 MAX_COMPLETION_TOKENS = 1024
 TOKEN_CHARS_PER_TOKEN = 3  # Conservative preflight estimate; no tokenizer dependency.
-ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
+ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/test/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
 
