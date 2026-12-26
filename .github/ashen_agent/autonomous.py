@@ -1,15 +1,60 @@
 #!/usr/bin/env python3
 """Free-tier, bounded ASHEN autonomous development coordinator."""
-import json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
+PROGRESS_SHA = None
+PROGRESS_EVENTS = []
 
 def event(role, message):
-    """Emit concise, factual progress markers for the in-app activity feed."""
+    """Publish factual progress markers without exposing model reasoning or user prompts."""
+    global PROGRESS_SHA
     clean_role = re.sub(r"[^A-Z0-9_]", "_", str(role).upper())[:24]
     clean_message = re.sub(r"[\r\n|]+", " ", str(message)).strip()[:220]
+    item = {"role": clean_role, "message": clean_message, "at": int(time.time())}
+    PROGRESS_EVENTS.append(item)
+    payload = {
+        "run_id": int(os.getenv("GITHUB_RUN_ID", "0") or "0"),
+        "updated_at": int(time.time()),
+        "events": PROGRESS_EVENTS[-100:]
+    }
     print(f"ASHEN_EVENT|{clean_role}|{clean_message}", flush=True)
+    token = os.getenv("GITHUB_TOKEN", "")
+    repository = os.getenv("GITHUB_REPOSITORY", "Miclassic/AshenReach3D")
+    if not token:
+        return
+    url = f"https://api.github.com/repos/{repository}/contents/.github/ashen_agent/progress.json"
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+        "User-Agent": "ASHEN-Autonomous-Progress/1.0"
+    }
+    try:
+        if PROGRESS_SHA is None:
+            try:
+                request = urllib.request.Request(url + "?ref=ashen-progress", headers=headers)
+                with urllib.request.urlopen(request, timeout=15) as response:
+                    PROGRESS_SHA = json.loads(response.read()).get("sha")
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+        body = {
+            "message": "ASHEN live progress update",
+            "content": base64.b64encode(json.dumps(payload, ensure_ascii=False).encode()).decode(),
+            "branch": "ashen-progress"
+        }
+        if PROGRESS_SHA:
+            body["sha"] = PROGRESS_SHA
+        request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="PUT")
+        with urllib.request.urlopen(request, timeout=20) as response:
+            result = json.loads(response.read())
+        PROGRESS_SHA = (result.get("content") or {}).get("sha")
+    except Exception as exc:
+        PROGRESS_SHA = None
+        print("ASHEN_PROGRESS_CHANNEL_WARNING: " + str(exc)[:240], flush=True)
 
 def run(cmd, check=True, timeout=900, env=None):
     p = subprocess.run(cmd, text=True, stdout=subprocess.PIPE,
@@ -118,7 +163,7 @@ def main():
             print("AUTONOMOUS_QUEUE_EMPTY: no further safe task identified.")
             break
         print(f"AUTONOMOUS_TASK_{index+1}: {task}",flush=True)
-        event("ARCHITECT", f"Задача выбрана: {task}")
+        event("ARCHITECT", "План готов; выбрана следующая задача по текущей цели.")
         base = run(["git","rev-parse","HEAD"])[1].strip()
         env = os.environ.copy()
         env["ASHEN_TASK"] = task
