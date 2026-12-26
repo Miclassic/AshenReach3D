@@ -57,7 +57,7 @@ object ReferenceResearch {
         self.assertLess(len(files[target]), 1800)
 
     def test_diff_parser_strips_apply_patch_end_of_file_sentinel(self):
-        patch = "\\n".join([
+        patch = "\n".join([
             "diff --git a/example.kt b/example.kt",
             "--- a/example.kt",
             "+++ b/example.kt",
