@@ -90,7 +90,8 @@ jobs:
           ASHEN_GOAL: ${{ inputs.goal }}
           ASHEN_MAX_TASKS: ${{ inputs.max_tasks }}
         run: |
-          test -n "$GROQ_API_KEY" || (echo "Missing GROQ_API_KEY. No paid fallback is configured." && exit 1)
+          # Explicit diagnostics are deterministic and do not call the Groq planner.
+          # Engineering-task mode still validates GROQ_API_KEY inside the coordinator.
           python3 "$RUNNER_TEMP/ashen-autonomous.py"
 
       - name: Publish accepted changes as a draft pull request
