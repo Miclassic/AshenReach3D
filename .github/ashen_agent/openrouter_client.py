@@ -8,11 +8,18 @@ import urllib.request
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "recursive/flint-v1.1:free"
 DEFAULT_FALLBACK_MODEL = "particle-ai/particle-1:free"
-DEFAULT_PLANNER_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
-# Keep the planner resilient without depending on the random free router alone.
+# IDs verified against the live OpenRouter free-model catalog on 2026-12-26.
+DEFAULT_PLANNER_MODEL = "z-ai/glm-5.3:free"
+# Prefer coding/agent models with published free endpoints before the random router.
 DEFAULT_PLANNER_FALLBACK_MODEL = (
-    "nvidia/nemotron-3.5-super-vl:free,openrouter/free"
+    "prime-intellect/intellect-4:free,particle-ai/particle-1:free,"
+    "recursive/flint-v1.1:free,nvidia/nemotron-3.5-super-vl:free,openrouter/free"
 )
+PLANNER_REASONING_MODELS = {
+    "z-ai/glm-5.3:free",
+    "prime-intellect/intellect-4:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+}
 
 
 def _split_models(value):
@@ -76,10 +83,15 @@ def chat_completion(messages, max_tokens, temperature, purpose="agent"):
     models = _model_chain(purpose)
     failures = []
     for index, model in enumerate(models):
-        payload = json.dumps({
+        request_payload = {
             "model": model, "temperature": temperature,
             "max_tokens": max_tokens, "messages": messages,
-        }, ensure_ascii=False).encode("utf-8")
+        }
+        # Reasoning consumes the same max_tokens budget as visible text on many
+        # providers. Bound it for planner models so TASK/DONE is not starved.
+        if purpose in ("planner", "planner-retry") and model in PLANNER_REASONING_MODELS:
+            request_payload["reasoning"] = {"effort": "low"}
+        payload = json.dumps(request_payload, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(API_URL, data=payload, headers={
             "Authorization": "Bearer " + api_key,
             "Content-Type": "application/json",
@@ -96,7 +108,20 @@ def chat_completion(messages, max_tokens, temperature, purpose="agent"):
             answer = response_text(data)
             if not answer:
                 failures.append(model + ": empty response content")
-                print("OPENROUTER_EMPTY_RESPONSE=" + model, flush=True)
+                choices = data.get("choices") or []
+                choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+                usage = data.get("usage") or {}
+                details = usage.get("completion_tokens_details") or {}
+                finish = str(choice.get("finish_reason", "unknown"))
+                completion_tokens = str(usage.get("completion_tokens", "unknown"))
+                reasoning_tokens = str(details.get("reasoning_tokens", "unknown"))
+                print(
+                    "OPENROUTER_EMPTY_RESPONSE=" + model +
+                    " FINISH_REASON=" + finish +
+                    " COMPLETION_TOKENS=" + completion_tokens +
+                    " REASONING_TOKENS=" + reasoning_tokens,
+                    flush=True,
+                )
                 continue
             print("OPENROUTER_MODEL=" + model + " PURPOSE=" + purpose, flush=True)
             return data
