@@ -1121,7 +1121,7 @@ runOnUiThread {
                         startAutonomousTracking(dispatchStartedAt)
                     }
                     404 -> {
-                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         addMessage("Ashen AI", "GitHub не нашёл автономный workflow в main. Проверь, что PR #29 уже находится в основной ветке и workflow активен. Платного резервного сервиса нет.")
                         status.text = "Автономный режим ещё не активирован"
                     }
@@ -1130,7 +1130,7 @@ runOnUiThread {
                         status.text = "Недостаточно прав GitHub"
                     }
                     else -> {
-                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         playEventSound("error")
                         addMessage("Ashen AI", "GitHub не принял автономную сессию (HTTP $code). " + detail.take(500))
                         status.text = "Ошибка запуска автономного режима"
@@ -1155,19 +1155,19 @@ runOnUiThread {
     }
 
     private fun startAutonomousTracking(startedAt: Long) {
-        if (startedAt > 0L && prefs.getLong("autonomous_dispatch_since", 0L) != startedAt) {
+        if (startedAt > 0L && getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_dispatch_since", 0L) != startedAt) {
             seenAutonomousEvents.clear()
             lastAutonomousProgress = ""
             lastAutonomousLogPoll = 0L
         }
-        if (startedAt > 0L) prefs.edit().putLong("autonomous_dispatch_since", startedAt).apply()
+        if (startedAt > 0L) getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().putLong("autonomous_dispatch_since", startedAt).apply()
         if (!activityResumed) return
         progressHandler.removeCallbacks(autonomousPoll)
         progressHandler.post(autonomousPoll)
     }
 
     private fun resumeAutonomousTracking() {
-        val startedAt = prefs.getLong("autonomous_dispatch_since", 0L)
+        val startedAt = getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_dispatch_since", 0L)
         if (startedAt > 0L) startAutonomousTracking(startedAt)
     }
 
@@ -1243,8 +1243,8 @@ runOnUiThread {
             try {
                 val token = prefs.getString("github_token", "") ?: ""
                 if (token.isBlank()) throw IllegalStateException("GitHub token is missing")
-                var runId = prefs.getLong("autonomous_run_id", -1L)
-                val since = prefs.getLong("autonomous_dispatch_since", 0L)
+                var runId = getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_run_id", -1L)
+                val since = getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_dispatch_since", 0L)
                 if (runId <= 0L) {
                     val listing = githubGetJson("actions/workflows/ashen-autonomous.yml/runs?branch=main&event=workflow_dispatch&per_page=10", token)
                     val runs = listing.optJSONArray("workflow_runs") ?: JSONArray()
@@ -1254,7 +1254,7 @@ runOnUiThread {
                         if (created >= since - 30000L && candidate.optString("head_branch") == "main") {
                             runId = candidate.optLong("id", -1L)
                             if (runId > 0L) {
-                                prefs.edit().putLong("autonomous_run_id", runId).apply()
+                                getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().putLong("autonomous_run_id", runId).apply()
                                 break
                             }
                         }
@@ -1339,7 +1339,7 @@ runOnUiThread {
                     }
                     if (allJobsComplete) {
                         val success = failedStep.isBlank() && failedJob.isBlank()
-                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        getSharedPreferences("ashen_agent_state", MODE_PRIVATE).edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         runOnUiThread {
                             addMessage("Ход разработки", if (success) "Сессия #$runId завершена. Итоговый результат и Draft PR проверь в GitHub Actions." else "Сессия #$runId завершилась с ошибкой. Изменения не считаются принятыми без успешных тестов и ревью.")
                             playEventSound(if (success) "success" else "error")
@@ -1354,7 +1354,7 @@ runOnUiThread {
                 }
             } finally {
                 autonomousPollInFlight.set(false)
-                if (activityResumed && prefs.getLong("autonomous_dispatch_since", 0L) > 0L) {
+                if (activityResumed && getSharedPreferences("ashen_agent_state", MODE_PRIVATE).getLong("autonomous_dispatch_since", 0L) > 0L) {
                     progressHandler.postDelayed(autonomousPoll, 20000L)
                 }
             }
