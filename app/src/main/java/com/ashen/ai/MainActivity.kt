@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private val progressHandler by lazy { android.os.Handler(mainLooper) }
     private var activityResumed = false
     private var lastAutonomousProgress = ""
+    private var lastAutonomousLogPoll = 0L
+    private val seenAutonomousEvents = mutableSetOf<String>()
     private val autonomousPoll = object : Runnable {
         override fun run() {
             if (activityResumed) pollAutonomousProgress()
@@ -1076,6 +1078,11 @@ runOnUiThread {
     }
 
     private fun startAutonomousTracking(startedAt: Long) {
+        if (startedAt > 0L && prefs.getLong("autonomous_dispatch_since", 0L) != startedAt) {
+            seenAutonomousEvents.clear()
+            lastAutonomousProgress = ""
+            lastAutonomousLogPoll = 0L
+        }
         if (startedAt > 0L) prefs.edit().putLong("autonomous_dispatch_since", startedAt).apply()
         if (!activityResumed) return
         progressHandler.removeCallbacks(autonomousPoll)
@@ -1127,6 +1134,40 @@ runOnUiThread {
         } catch (_: Exception) { 0L }
     }
 
+    private fun githubGetJobLogEvents(jobId: Long, token: String): List<String> {
+        val connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/jobs/$jobId/logs").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 12000
+            readTimeout = 20000
+            instanceFollowRedirects = true
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) return emptyList()
+            val found = mutableListOf<String>()
+            java.util.zip.ZipInputStream(connection.inputStream).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    val reader = zip.bufferedReader(Charsets.UTF_8)
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.contains("ASHEN_EVENT|")) {
+                            val marker = line.substringAfter("ASHEN_EVENT|").trim()
+                            if (marker.isNotBlank()) found.add(marker.take(280))
+                        }
+                    }
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+            }
+            return found.distinct()
+        } catch (_: Exception) {
+            return emptyList()
+        } finally { connection.disconnect() }
+    }
+
     private fun pollAutonomousProgress() {
         if (!activityResumed) return
         worker.execute {
@@ -1153,6 +1194,37 @@ runOnUiThread {
                 if (runId > 0L) {
                     val jobsResponse = githubGetJson("actions/runs/$runId/jobs?per_page=20", token)
                     val jobs = jobsResponse.optJSONArray("jobs") ?: JSONArray()
+                    val now = System.currentTimeMillis()
+                    if (now - lastAutonomousLogPoll >= 45000L || jobs.length() > 0 && jobs.optJSONObject(0)?.optString("status") == "completed") {
+                        lastAutonomousLogPoll = now
+                        val jobForLogs = jobs.optJSONObject(0)
+                        val jobId = jobForLogs?.optLong("id", -1L) ?: -1L
+                        if (jobId > 0L) {
+                            val events = githubGetJobLogEvents(jobId, token)
+                            val freshEvents = events.filter { seenAutonomousEvents.add(it) }
+                            if (freshEvents.isNotEmpty()) {
+                                runOnUiThread {
+                                    for (entry in freshEvents) {
+                                        val role = entry.substringBefore("|")
+                                        val message = entry.substringAfter("|", "")
+                                        val label = when (role) {
+                                            "ARCHITECT" -> "Архитектор"
+                                            "DEVELOPER" -> "Разработчик"
+                                            "TESTER" -> "Тестировщик"
+                                            "REVIEWER" -> "Ревьюер"
+                                            "ERROR" -> "Ошибка"
+                                            "DONE" -> "Завершение"
+                                            else -> "Система"
+                                        }
+                                        addMessage("Ход разработки · $label", message)
+                                        if (role == "ERROR") playEventSound("error")
+                                        else if (role == "DONE") playEventSound("success")
+                                        else playEventSound("progress")
+                                    }
+                                }
+                            }
+                        }
+                    }
                     var completedSteps = 0
                     var currentStep = ""
                     var failedStep = ""
