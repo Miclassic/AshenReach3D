@@ -295,6 +295,21 @@ def plan(goal, state, completed, skipped=None):
         print("DETERMINISTIC_PLAN: using the user's explicit goal; no planner LLM call.", flush=True)
         return task
 
+    for marker, label in (
+        ("BASELINE_UNIT_TEST_FAILURE:", "Android unit-test"),
+        ("BASELINE_BUILD_FAILURE:", "Android build"),
+    ):
+        position = state.rfind(marker)
+        if position >= 0:
+            evidence = state[position + len(marker):].strip()[-2200:]
+            task = (
+                "Fix the confirmed baseline " + label + " failure. Use this actual CI output "
+                "to identify the failing production code; do not weaken or remove tests. Evidence: " +
+                evidence
+            )
+            print("DETERMINISTIC_PLAN: selected a confirmed baseline " + label + " failure.", flush=True)
+            return validate_planner_task(task)
+
     matches = re.findall(
         r"--- (app/src/main/[A-Za-z0-9_./-]+\.(?:kt|cpp|h|vert|frag)):(\d+) "
         r"\((?:[^)]*?\b)?(TODO|FIXME|XXX|NotImplementedError|NotImplementedException)(?:\s*:[^)]*)?\) ---",
@@ -494,7 +509,27 @@ def main():
     for index in range(limit):
         event("ARCHITECT", f"Анализирую репозиторий и выбираю задачу {index + 1} из {limit}.")
         try:
-            task = plan(goal,snapshot(goal),completed,skipped)
+            state = snapshot(goal)
+            normalized_goal = re.sub(r"\\s+", " ", goal.lower())
+            generic_goal = (
+                "inspect the existing ashen engine code" in normalized_goal
+                and ("find small" in normalized_goal or "evidence-based improvements" in normalized_goal)
+            )
+            if generic_goal:
+                event("TESTER", "Проверяю базовое состояние Android unit-тестов до выбора задачи.")
+                baseline_code, baseline_log = run(
+                    ["gradle", "--no-daemon", "testDebugUnitTest"], check=False, timeout=1200
+                )
+                if baseline_code:
+                    state += "\\nBASELINE_UNIT_TEST_FAILURE:\\n" + baseline_log[-3000:]
+                else:
+                    event("TESTER", "Базовые unit-тесты проходят; проверяю исходную Android-сборку.")
+                    baseline_build_code, baseline_build_log = run(
+                        ["gradle", "--no-daemon", "assembleDebug"], check=False, timeout=2400
+                    )
+                    if baseline_build_code:
+                        state += "\\nBASELINE_BUILD_FAILURE:\\n" + baseline_build_log[-3000:]
+            task = plan(goal,state,completed,skipped)
         except Exception as exc:
             print("PLANNER_STOPPED: "+str(exc))
             event("ERROR", "Планировщик остановился; подробности доступны в Actions.")
