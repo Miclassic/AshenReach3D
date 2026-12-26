@@ -1083,7 +1083,8 @@ class MainActivity : Activity() {
         if (visualAnalysis) beginScan()
         worker.execute {
             try {
-                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null, allowTransientRetry: Boolean = true): Triple<Int, String, String> {
+                val providerAttempts = mutableListOf<ProviderAttemptRecord>()
+                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null, allowTransientRetry: Boolean = true, purpose: String = "primary"): Triple<Int, String, String> {
                     val serializedMessages = requestBody.optJSONArray("messages")?.toString().orEmpty()
                     val imageRequest = serializedMessages.contains("\"image_url\"")
                     // Base64 image bytes are not text tokens. Estimate their vision budget
@@ -1130,7 +1131,8 @@ class MainActivity : Activity() {
                         val separator = credentialAndModel.indexOf('|')
                         val apiKey = credentialAndModel.substring(0, separator)
                         val modelId = credentialAndModel.substring(separator + 1)
-                        runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "Запрос: $providerName · $modelId") }
+                        providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "started"))
+                        runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "Запрос отправляется: $providerName · $modelId") }
                         var requestConnection: HttpURLConnection? = null
                         try {
                             val providerBody = JSONObject(requestBody.toString()).put("model", modelId)
@@ -1191,6 +1193,7 @@ class MainActivity : Activity() {
                                     failures.add("$providerName returned unusable completion (finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson)")
                                     continue
                                 }
+                                providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "success", responseCode))
                                 runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "$providerName вернул корректный ответ · HTTP $responseCode") }
                                 return Triple(responseCode, responseBody, providerName)
                             }
@@ -1204,6 +1207,7 @@ class MainActivity : Activity() {
                             }
                             val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
                             failures.add("$providerName HTTP $responseCode: ${responseBody.take(220)}")
+                            providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "http_error", responseCode, responseBody.take(180)))
                             runOnUiThread {
                                 val hint = when (responseCode) {
                                     401, 403 -> "Проверь API-ключ и права доступа."
@@ -1220,7 +1224,10 @@ class MainActivity : Activity() {
                             }
                         } catch (e: Exception) {
                             if (e.message?.contains("Не отправляю тот же payload") == true) throw e
-                            failures.add("$providerName: ${e.message ?: e.javaClass.simpleName}")
+                            val diagnostic = "${e.javaClass.simpleName}: ${e.message ?: "без подробностей"}".take(180)
+                            failures.add("$providerName: $diagnostic")
+                            providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "transport_or_parse_error", null, diagnostic))
+                            runOnUiThread { appendLiveActivityLog("ОШИБКА ПРОВАЙДЕРА", "$providerName · $diagnostic", true) }
                         } finally {
                             requestConnection?.disconnect()
                         }
@@ -1419,7 +1426,7 @@ class MainActivity : Activity() {
                             .put("max_tokens", 350)
                             .put("response_format", JSONObject().put("type", "json_object"))
                         val reviewResult = executeProviderRequest(
-                            reviewBody, excludedProvider = activeProvider
+                            reviewBody, excludedProvider = activeProvider, purpose = "independent_review"
                         )
                         if (reviewResult.first in 200..299) {
                             val reviewRoot = JSONObject(reviewResult.second)
@@ -1442,6 +1449,7 @@ class MainActivity : Activity() {
                             val findings = (0 until issues.length()).mapNotNull { i ->
                                 issues.optString(i).takeIf { it.isNotBlank() }
                             }
+                            providerAttempts.add(ProviderAttemptRecord(reviewResult.third, "openrouter/free", "independent_review", "review_validated", reviewResult.first))
                             independentReviewDetails = if (findings.isNotEmpty()) {
                                 "Независимая проверка вторым провайдером обнаружила замечания: " +
                                     findings.take(3).joinToString("; ")
@@ -1451,13 +1459,22 @@ class MainActivity : Activity() {
                         }
                     } catch (reviewError: Exception) {
                         // A failed optional review must not discard the primary valid answer.
-                        independentReviewDetails = "Второй провайдер не смог завершить независимую проверку; основной ответ сохранён."
+                        val reason = "${reviewError.javaClass.simpleName}: ${reviewError.message ?: "без подробностей"}".take(220)
+                        providerAttempts.add(ProviderAttemptRecord(if (activeProvider == "Groq") "OpenRouter" else "Groq", "independent-review", "independent_review", "review_failed", null, reason))
+                        runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Не выполнена: $reason", true) }
+                        independentReviewDetails = "Независимая проверка вторым провайдером НЕ выполнена: $reason. Основной ответ сохранён."
                     }
                 }
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
+                val isProviderDiagnostics = Regex("(?iu)(самодиагностик|провайдер|доступност.{0,30}(groq|openrouter)|(groq|openrouter).{0,30}доступност)").containsMatchIn(prompt)
                 var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
                 val baseDetails = cleanAssistantField(parsed.optString("details", ""))
-                val details = listOf(baseDetails, independentReviewDetails).filter { it.isNotBlank() }.joinToString("\n")
+                var details = listOf(baseDetails, independentReviewDetails).filter { it.isNotBlank() }.joinToString("\n")
+                if (isProviderDiagnostics) {
+                    reply = "Проверка провайдеров завершена по фактическим сетевым результатам."
+                    details = ProviderDiagnosticsFormatter.format(providerAttempts)
+                    runOnUiThread { appendLiveActivityLog("ИТОГ ДИАГНОСТИКИ", "Отчёт сформирован по журналу реальных попыток, без выводов модели.") }
+                }
                 val important = cleanAssistantField(parsed.optString("important", ""))
                 val watch = cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
