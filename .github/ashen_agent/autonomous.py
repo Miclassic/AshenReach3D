@@ -277,7 +277,7 @@ def parse_planner_response(answer):
             return validate_planner_task("\n".join(lines[index + 1:]).strip())
         match = re.match(
             r"^\s*(?:[-*]\s*)?(?:#{1,6}\s*)?"
-            r"(?:\*{0,2}TASK\*{0,2}\s*:|\*{0,2}TASK:\*{0,2})"
+            r"(?:\*{0,2}TASK:\*{0,2}|\*{0,2}TASK\*{0,2}\s*:)"
             r"\s*(?::|[-—]\s+)?(.*)$",
             line, re.IGNORECASE)
         if match:
