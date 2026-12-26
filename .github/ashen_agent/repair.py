@@ -78,7 +78,7 @@ def focused_symbol_excerpt(path, lines, task):
             if opened and brace_count <= 0:
                 end = i
                 break
-        selected.update(range(max(0, start - 3), min(len(lines), end + 4)))
+        selected.update(range(max(0, start - 3), min(len(lines), end + 1)))
     else:
         terms = {t.lower() for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", task)}
         hits = [i for i, line in enumerate(lines)
