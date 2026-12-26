@@ -31,6 +31,24 @@ class PlannerResponseTests(unittest.TestCase):
     def test_diagnostic_goal_does_not_capture_regular_build_task(self):
         self.assertFalse(autonomous.is_diagnostic_goal("Add a keyboard model unit test"))
 
+    def test_planner_policy_allows_requested_features_without_todo_markers(self):
+        policy = autonomous.planner_system_prompt()
+        self.assertIn("NOT prerequisites", policy)
+        self.assertIn("user's explicit engineering goal", policy)
+        self.assertIn("Existing functions are expected extension points", policy)
+
+    def test_planner_accepts_feature_task_without_defect_evidence(self):
+        from unittest.mock import patch
+        task = ("Extend setObjectColor in "
+                "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt "
+                "to apply a material color to the selected model component.")
+        with patch.object(autonomous, "ask", return_value="TASK: " + task):
+            result = autonomous.plan(
+                "Добавить поддержку задания цвета отдельным компонентам модели",
+                "No TODO/FIXME markers found. Existing color/material code is present.",
+                [], [])
+        self.assertEqual(result, task)
+
     def test_exact_done(self):
         self.assertIsNone(autonomous.parse_planner_response("DONE"))
 
