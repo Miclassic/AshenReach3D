@@ -278,6 +278,14 @@ def validate_request_budget(messages, max_completion_tokens=MAX_COMPLETION_TOKEN
     return prompt_tokens
 
 
+def strip_diff_sentinels(patch):
+    """Remove non-Git sentinel lines sometimes appended by model diff formatters."""
+    return "\n".join(
+        line for line in patch.splitlines()
+        if line.strip() != "*** End of File ***"
+    ) + "\n"
+
+
 def ask(messages):
     # Avoid Groq's constrained JSON mode: gpt-oss can fail its JSON decoder
     # on long unified diffs even when the model can produce the requested patch.
@@ -349,6 +357,7 @@ def ask(messages):
     if start < 0:
         raise RuntimeError("Groq returned no unified diff: "+content[:1200])
     patch = content[start:].strip()
+    patch = strip_diff_sentinels(patch)
     if "*** Begin Patch" in patch or "*** Update File:" in patch:
         raise RuntimeError("Groq returned apply_patch format instead of unified diff")
     if not re.search(r"^\+\+\+ b/.+", patch, flags=re.MULTILINE):
