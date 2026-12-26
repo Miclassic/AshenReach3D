@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private var liveActivityDetail: TextView? = null
     private var liveActivityLog: LinearLayout? = null
     private var liveActivityIcon: TextView? = null
+    private var liveActivityBadge: TextView? = null
     private var liveActivityAnimator: android.animation.ObjectAnimator? = null
     private var lastAutonomousPollError = ""
 
@@ -736,12 +737,13 @@ class MainActivity : Activity() {
         }
         labels.addView(titleView); labels.addView(detailView)
         header.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(TextView(this).apply {
+        val badge = TextView(this).apply {
             text = "LIVE"; textSize = 9f; letterSpacing = 0.12f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(0xff78e3cf.toInt()); background = rounded(0xff1d4549.toInt(), 8)
             setPadding(dp(8), dp(5), dp(8), dp(5))
-        })
+        }
+        header.addView(badge)
         card.addView(header)
         card.addView(View(this).apply { setBackgroundColor(0x665b83b4) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(10); bottomMargin = dp(8) })
@@ -754,7 +756,7 @@ class MainActivity : Activity() {
         row.addView(card, LinearLayout.LayoutParams(0, -2, 1f))
         log.addView(row, LinearLayout.LayoutParams(-1, -2))
         liveActivityCard = card; liveActivityTitle = titleView; liveActivityDetail = detailView
-        liveActivityLog = entries; liveActivityIcon = icon
+        liveActivityLog = entries; liveActivityIcon = icon; liveActivityBadge = badge
         liveActivityAnimator = android.animation.ObjectAnimator.ofFloat(icon, "rotation", 0f, 360f).apply {
             duration = 4200L; repeatCount = android.animation.ValueAnimator.INFINITE
             interpolator = android.view.animation.LinearInterpolator(); start()
@@ -784,22 +786,31 @@ class MainActivity : Activity() {
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
-    private fun finishLiveActivity(success: Boolean, detail: String) {
+    private fun finishLiveActivity(success: Boolean, detail: String, terminalState: String = if (success) "DONE" else "FAILED") {
         liveActivityAnimator?.cancel(); liveActivityAnimator = null
         liveActivityIcon?.apply {
-            text = if (success) "✓" else "!"
+            text = when (terminalState) { "CANCELLED" -> "Ⅱ"; "DONE" -> "✓"; else -> "!" }
             rotation = 0f
-            setTextColor(if (success) 0xff83e6bd.toInt() else 0xffff9292.toInt())
+            setTextColor(if (success) 0xff83e6bd.toInt() else if (terminalState == "CANCELLED") 0xffffcf86.toInt() else 0xffff9292.toInt())
+        }
+        liveActivityBadge?.apply {
+            text = terminalState
+            setTextColor(when (terminalState) { "DONE" -> 0xff83e6bd.toInt(); "CANCELLED" -> 0xffffcf86.toInt(); else -> 0xffff9292.toInt() })
+            background = rounded(when (terminalState) { "DONE" -> 0xff1d4540.toInt(); "CANCELLED" -> 0xff493b24.toInt(); else -> 0xff492b34.toInt() }, 8)
         }
         liveActivityCard?.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
             if (success) intArrayOf(0xff17372f.toInt(), 0xff1d3040.toInt())
+            else if (terminalState == "CANCELLED") intArrayOf(0xff403522.toInt(), 0xff302b3b.toInt())
             else intArrayOf(0xff40232b.toInt(), 0xff30243b.toInt())
         ).apply {
             cornerRadius = dp(18).toFloat()
-            setStroke(dp(1), if (success) 0xff4b9e83.toInt() else 0xffad5968.toInt())
+            setStroke(dp(1), if (success) 0xff4b9e83.toInt() else if (terminalState == "CANCELLED") 0xffb18a4d.toInt() else 0xffad5968.toInt())
         }
-        updateLiveActivity(if (success) "Задача завершена" else "Задача завершилась с ошибкой", detail)
+        updateLiveActivity(
+            when (terminalState) { "DONE" -> "Задача завершена"; "CANCELLED" -> "Задача отменена"; else -> "Задача завершилась с ошибкой" },
+            detail
+        )
     }
 
     /**
@@ -1535,6 +1546,10 @@ runOnUiThread {
                     }
                 }
                 if (runId > 0L) {
+                    val runResponse = githubGetJson("actions/runs/$runId", token)
+                    val workflowStatus = runResponse.optString("status")
+                    val workflowConclusion = runResponse.optString("conclusion")
+                    val terminalState = AutonomousWorkflowStatus.terminalState(workflowStatus, workflowConclusion)
                     val jobsResponse = githubGetJson("actions/runs/$runId/jobs?per_page=20", token)
                     val jobs = jobsResponse.optJSONArray("jobs") ?: JSONArray()
                     val now = System.currentTimeMillis()
@@ -1579,13 +1594,13 @@ runOnUiThread {
                     var completedSteps = 0
                     var currentStep = ""
                     var failedStep = ""
-                    var allJobsComplete = jobs.length() > 0
+                    var allJobsComplete = terminalState != null
                     var failedJob = ""
                     val recentSteps = mutableListOf<String>()
                     for (i in 0 until jobs.length()) {
                         val job = jobs.optJSONObject(i) ?: continue
                         val jobStatus = job.optString("status")
-                        if (jobStatus != "completed") allJobsComplete = false
+                        if (jobStatus != "completed" && terminalState == null) allJobsComplete = false
                         if (jobStatus == "completed" && job.optString("conclusion") != "success") {
                             failedJob = job.optString("name") + " (" + job.optString("conclusion", "unknown") + ")"
                         }
@@ -1602,15 +1617,14 @@ runOnUiThread {
                             if (conclusion == "failure") failedStep = name
                         }
                     }
-                    val fingerprint = "$runId|$completedSteps|$currentStep|$failedStep|$allJobsComplete|$failedJob"
+                    val fingerprint = "$runId|$completedSteps|$currentStep|$failedStep|$allJobsComplete|$failedJob|$workflowConclusion"
                     if (fingerprint != lastAutonomousProgress) {
                         lastAutonomousProgress = fingerprint
-                        val message = buildString {
-                            append("Сессия #$runId · завершено этапов: $completedSteps")
-                            if (currentStep.isNotBlank()) append("\nСейчас: ").append(currentStep)
-                            if (recentSteps.isNotEmpty()) append("\n\nПоследние этапы:\n").append(recentSteps.takeLast(4).joinToString("\n"))
-                            if (failedStep.isNotBlank()) append("\n\nОшибка на этапе: ").append(failedStep)
-                            if (failedJob.isNotBlank()) append("\nЗадача с ошибкой: ").append(failedJob)
+                        val progressMessage = buildString {
+                            append("Этапов завершено: $completedSteps")
+                            if (currentStep.isNotBlank()) append(" · Сейчас: ").append(currentStep)
+                            if (failedStep.isNotBlank()) append(" · Ошибка: ").append(failedStep)
+                            if (failedJob.isNotBlank()) append(" · Задача: ").append(failedJob)
                         }
                         runOnUiThread {
                             updateLiveActivity(
@@ -1624,7 +1638,9 @@ runOnUiThread {
                                     if (failedJob.isNotBlank()) append(" · Job: ").append(failedJob)
                                 }
                             )
-                            appendLiveActivityLog("ПРОГРЕСС", message.replace("\n", " · "), failedStep.isNotBlank() || failedJob.isNotBlank())
+                            if (completedSteps > 0 || currentStep.isNotBlank() || failedStep.isNotBlank() || failedJob.isNotBlank()) {
+                                appendLiveActivityLog("ПРОГРЕСС", progressMessage, failedStep.isNotBlank() || failedJob.isNotBlank())
+                            }
                             if (failedStep.isNotBlank() || failedJob.isNotBlank()) {
                                 playEventSound("error")
                                 status.text = "Автономная разработка · ошибка"
@@ -1634,15 +1650,36 @@ runOnUiThread {
                             }
                         }
                     }
-                    if (allJobsComplete) {
-                        val success = failedStep.isBlank() && failedJob.isBlank()
+                    if (terminalState != null) {
+                        val success = terminalState == "DONE"
+                        val cancelled = terminalState == "CANCELLED"
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         runOnUiThread {
-                            finishLiveActivity(success, if (success) "Сессия #$runId завершена. Проверь итоговый Draft PR и CI." else "Сессия #$runId завершилась с ошибкой. Изменения не приняты.")
-                            appendLiveActivityLog("ЗАВЕРШЕНИЕ", if (success) "Все этапы workflow завершились успешно." else "Проверки завершились с ошибкой.", !success)
-                            addMessage("Ход разработки", if (success) "Сессия #$runId завершена. Итоговый результат и Draft PR проверь в GitHub Actions." else "Сессия #$runId завершилась с ошибкой. Изменения не считаются принятыми без успешных тестов и ревью.")
+                            val terminalDetail = when (terminalState) {
+                                "DONE" -> "Сессия #$runId завершена успешно. Проверь итоговый Draft PR и CI."
+                                "CANCELLED" -> "Сессия #$runId отменена GitHub Actions."
+                                else -> "Сессия #$runId завершилась: ${workflowConclusion.ifBlank { "неизвестный результат" }}. Изменения не приняты."
+                            }
+                            finishLiveActivity(success, terminalDetail, terminalState)
+                            appendLiveActivityLog(
+                                "ЗАВЕРШЕНИЕ",
+                                when (terminalState) { "DONE" -> "Workflow завершился успешно."; "CANCELLED" -> "Workflow отменён."; else -> "Workflow завершился с результатом: $workflowConclusion." },
+                                !success && !cancelled
+                            )
+                            addMessage(
+                                "Ход разработки",
+                                when (terminalState) {
+                                    "DONE" -> "Сессия #$runId завершена успешно. Проверь Draft PR и CI."
+                                    "CANCELLED" -> "Сессия #$runId отменена. Незавершённые изменения не считаются принятыми."
+                                    else -> "Сессия #$runId завершилась с ошибкой ($workflowConclusion). Изменения не считаются принятыми."
+                                }
+                            )
                             playEventSound(if (success) "success" else "error")
-                            status.text = if (success) "Автономная сессия завершена успешно" else "Автономная сессия завершилась с ошибкой"
+                            status.text = when (terminalState) {
+                                "DONE" -> "Автономная сессия завершена успешно"
+                                "CANCELLED" -> "Автономная сессия отменена"
+                                else -> "Автономная сессия завершилась с ошибкой"
+                            }
                         }
                         return@execute
                     }
