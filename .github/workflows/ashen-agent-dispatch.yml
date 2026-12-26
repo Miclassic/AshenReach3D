@@ -94,9 +94,11 @@ jobs:
       # checkout that the coordinator is allowed to modify.
       - name: Load versioned ASHEN agent implementation
         env:
+          WORKFLOW_REF: ${{ github.ref }}
           WORKFLOW_SHA: ${{ github.sha }}
         run: |
-          git fetch --no-tags origin "$WORKFLOW_SHA"
+          git fetch --no-tags origin "$WORKFLOW_REF"
+          git cat-file -e "$WORKFLOW_SHA^{commit}"
           for file in autonomous.py repair.py openrouter_client.py test_autonomous.py test_repair_budget.py test_openrouter_client.py; do
             git show "$WORKFLOW_SHA:.github/ashen_agent/$file" > ".github/ashen_agent/$file"
           done
