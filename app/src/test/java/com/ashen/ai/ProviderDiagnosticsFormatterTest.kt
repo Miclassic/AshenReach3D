@@ -8,10 +8,10 @@ class ProviderDiagnosticsFormatterTest {
     fun successfulPrimaryAndUnfinishedSecondProviderAreNotReportedAsBothUnavailable() {
         val report = ProviderDiagnosticsFormatter.format(listOf(
             ProviderAttemptRecord("Groq", "openai/gpt-oss-120b", "primary", "success", 200),
-            ProviderAttemptRecord("OpenRouter", "openrouter/free", "independent_review", "started")
+            ProviderAttemptRecord("OpenRouter", "openrouter/free", "independent_review", "incomplete_completion", 200, "finish_reason=length, content_present=false")
         ))
         assertTrue(report.contains("Groq (openai/gpt-oss-120b): успешный ответ, HTTP 200"))
-        assertTrue(report.contains("OpenRouter (openrouter/free): запрос начат, но результат не зарегистрирован"))
+        assertTrue(report.contains("OpenRouter (openrouter/free): HTTP 200, генерация оборвалась по лимиту (finish_reason=length)"))
         assertTrue(report.contains("Независимая проверка: не подтверждена"))
     }
 
