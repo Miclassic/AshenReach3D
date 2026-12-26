@@ -153,33 +153,87 @@ def implemented_index(max_chars=2500):
     return output[:max_chars]
 
 
-def snapshot():
+def relevant_source_context(goal, max_chars=7000):
+    """Provide real implementation excerpts so feature planning is grounded in code."""
+    _, tracked = run(["git", "ls-files"])
+    paths = [p for p in tracked.splitlines() if p.startswith((
+        "app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/"))]
+    text_goal = str(goal or "").lower()
+    anchors = set()
+    if re.search(r"цвет|окрас|color|colour|tint|albedo", text_goal):
+        anchors.update(("color", "colour", "material", "albedo", "diffuse", "tint",
+                        "vertex", "mesh", "shader", "objectcolor", "setobject"))
+    if re.search(r"компонент|часть модели|part|component", text_goal):
+        anchors.update(("component", "part", "mesh", "material", "submesh", "object"))
+    if re.search(r"модель|объект|mesh|model|object", text_goal):
+        anchors.update(("mesh", "model", "object", "material", "vertex", "primitive"))
+    anchors.update(t for t in re.findall(r"[a-z_][a-z0-9_]{2,}", text_goal)
+                   if t not in {"add", "the", "and", "for", "with", "implement",
+                                "support", "feature", "test", "tests"})
+    ranked = []
+    for path in paths:
+        try:
+            lines = pathlib.Path(path).read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        low_path = path.lower()
+        searchable = low_path + "\n" + "\n".join(lines).lower()
+        hits = [i for i, line in enumerate(lines)
+                if any(anchor in line.lower() for anchor in anchors)]
+        score = sum(12 for anchor in anchors if anchor in low_path)
+        score += min(60, len(hits) * 2)
+        if path.endswith((".cpp", ".h")) and any(
+                x in anchors for x in ("vertex", "shader", "material", "vulkan")):
+            score += 5
+        if hits:
+            ranked.append((score, path, lines, hits))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    excerpts, used = [], 0
+    for score, path, lines, hits in ranked[:5]:
+        spans = []
+        for hit in hits[:10]:
+            a, b = max(0, hit - 5), min(len(lines), hit + 9)
+            if spans and a <= spans[-1][1] + 2:
+                spans[-1] = (spans[-1][0], max(spans[-1][1], b))
+            else:
+                spans.append((a, b))
+        chunks = [f"--- {path} (relevance={score}, lines {a+1}-{b}) ---\n" +
+                  "\n".join(f"{n+1}: {lines[n]}" for n in range(a, b))
+                  for a, b in spans[:3]]
+        excerpt = "\n\n".join(chunks)
+        if used + len(excerpt) > max_chars:
+            remaining = max_chars - used
+            if remaining < 500:
+                break
+            excerpt = excerpt[:remaining]
+        excerpts.append(excerpt)
+        used += len(excerpt)
+        if used >= max_chars:
+            break
+    return "\n\n".join(excerpts) if excerpts else "(no matching implementation excerpts found)"
+
+
+def snapshot(goal=""):
+    """Build a bounded repository snapshot with both symbols and real source context."""
     _, files = run(["git", "ls-files"])
     paths = [p for p in files.splitlines() if p.startswith((
         "app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/"))]
     _, commits = run(["git", "log", "-8", "--oneline", "--decorate"])
-    evidence = implementation_evidence(max_chars=8500)
-    return ("CONFIRMED DEFECT EVIDENCE (real code around TODO/FIXME/stubs):\n" +
-            (evidence if evidence else "(no explicit TODO/FIXME/stub evidence found)") +
-            "\n\nIMPLEMENTED SYMBOLS (already exist; do NOT propose re-adding):\n" +
-            implemented_index(max_chars=2500) +
-            "\n\nTRACKED SOURCES:\n" + "\n".join(paths[:140]) +
-            "\n\nRECENT COMMITS:\n" + commits)
-
-
-
-    _, files = run(["git","ls-files"])
-    paths = [p for p in files.splitlines() if p.startswith((
-        "app/src/main/java/","app/src/main/cpp/","app/src/main/shaders/"))]
-    _, commits = run(["git","log","-8","--oneline","--decorate"])
-    _, symbols = run(["bash","-lc",
-        "grep -RInE '^\\s*(class|object|fun|private fun|external fun)|TODO|FIXME|XXX' "
-        "app/src/main/java app/src/main/cpp app/src/main/shaders "
-        "--include='*.kt' --include='*.cpp' --include='*.h' "
-        "--include='*.vert' --include='*.frag' | head -130 || true"])
-    return ("TRACKED SOURCES:\n"+"\n".join(paths[:180])+
-            "\n\nRECENT COMMITS:\n"+commits+
-            "\n\nDECLARATIONS AND TODO MARKERS:\n"+symbols[:9000])
+    evidence = implementation_evidence(max_chars=5000)
+    symbols = implemented_index(max_chars=3500)
+    source_context = relevant_source_context(goal, max_chars=7000)
+    return (
+        "USER-GOAL IMPLEMENTATION POLICY: implement the user's requested feature even "
+        "when there are no TODO/FIXME markers. Existing functions may be extended; "
+        "do not duplicate their declarations.\n\n"
+        "CONFIRMED DEFECT EVIDENCE (helpful, not a prerequisite):\n" +
+        (evidence if evidence else "(no explicit TODO/FIXME/stub evidence found)") +
+        "\n\nIMPLEMENTED SYMBOLS (extend where appropriate; do not re-add):\n" +
+        symbols +
+        "\n\nTRACKED SOURCES:\n" + "\n".join(paths[:160]) +
+        "\n\nFEATURE-RELEVANT SOURCE EXCERPTS:\n" + source_context +
+        "\n\nRECENT COMMITS:\n" + commits
+    )
 
 def validate_planner_task(candidate):
     if not isinstance(candidate, str):
@@ -241,9 +295,20 @@ def safe_planner_preview(answer, limit=360):
     return re.sub(r"\s+", " ", preview).strip()[:limit]
 
 
+def planner_system_prompt():
+    """Policy for selecting user-goal-driven implementation work safely."""
+    return """You are ASHEN ENGINE's planning agent. Select ONE small, concrete implementation task that advances the user's explicit engineering goal. The user's requested feature is the primary source of scope; TODO/FIXME/stub markers and failing tests are useful evidence but are NOT prerequisites. Absence of TODO/FIXME markers is never a reason to return DONE.
+
+Use only real tracked source files, APIs, data structures and dependencies shown in the repository snapshot. Never invent APIs, network access, image import, paid services or app capabilities. A task MUST name an exact existing source file and the exact existing function/type to extend, or a clearly named new function/type when one is genuinely needed. Existing functions are expected extension points: extend them when that is the smallest correct implementation; never duplicate an existing declaration or reimplement already working behavior.
+
+For a feature request, choose the smallest meaningful vertical slice that directly advances that feature, including the relevant production code and tests where appropriate. Inspect the feature-relevant source excerpts and implemented-symbol index before choosing a file. Do not select unrelated cleanup merely because a TODO exists. Avoid broad rewrites and do not repeat completed or rejected/no-op tasks.
+
+Return DONE only when the user's requested goal is already fully implemented with evidence in the source, or no safe implementation path exists using current APIs. If the goal is not fully implemented, return one TASK: with a precise implementation request, exact source path, and affected existing symbol. Do not include reasoning."""
+
+
 def plan(goal, state, completed, skipped=None):
     skipped = skipped or []
-    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. A task MUST name an exact existing source file and a concrete defect evidenced in CONFIRMED DEFECT EVIDENCE (TODO/FIXME/stub) or an explicitly supplied failing test. Never propose adding or re-implementing a symbol listed under IMPLEMENTED SYMBOLS unless evidence proves that exact implementation defective. Do not infer a defect merely because a symbol exists. Avoid broad rewrites and do not repeat completed or rejected/no-op tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output one decision: TASK: followed by a precise implementation request including exact file path and affected symbol. Do not include reasoning."""
+    system = planner_system_prompt()
     prompt = ("USER GOAL:\n" + goal[:2500] + "\n\nCOMPLETED TASKS:\n" +
               ("\n".join(completed) if completed else "(none)") +
               "\n\nREJECTED OR NO-OP TASKS (do not repeat):\n" +
@@ -439,7 +504,7 @@ def main():
     for index in range(limit):
         event("ARCHITECT", f"Анализирую репозиторий и выбираю задачу {index + 1} из {limit}.")
         try:
-            task = plan(goal,snapshot(),completed,skipped)
+            task = plan(goal,snapshot(goal),completed,skipped)
         except Exception as exc:
             print("PLANNER_STOPPED: "+str(exc))
             event("ERROR", "Планировщик остановился; подробности доступны в Actions.")
@@ -463,27 +528,10 @@ def main():
             skipped.append(task + " [target file missing]")
             print("TASK_SKIPPED_MISSING_TARGET: " + target_file, flush=True)
             continue
-        symbol_match = re.search(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", task)
-        if symbol_match:
-            symbol = symbol_match.group(1)
-            declaration = re.search(
-                r"(?m)^\s*(?:(?:private|internal|protected|public)\s+)*(?:suspend\s+)?fun\s+"+
-                re.escape(symbol)+r"\s*\(", target_source)
-            if declaration:
-                next_declaration = re.search(
-                    r"(?m)^\s*(?:(?:private|internal|protected|public)\s+)*(?:suspend\s+)?fun\s+",
-                    target_source[declaration.end():])
-                body_end = declaration.end() + next_declaration.start() if next_declaration else len(target_source)
-                function_body = target_source[declaration.start():body_end]
-                has_explicit_failure = re.search(
-                    r"(?i)\b(failing test|test failure|regression|crash|incorrect|bug|defect|missing|"
-                    r"throws|fails to|does not|wrong result)\b", task)
-                if not has_explicit_failure and not re.search(
-                        r"TODO|FIXME|XXX|NotImplementedError", function_body):
-                    skipped.append(task + " [symbol exists without defect marker in its implementation]")
-                    print("TASK_SKIPPED_ALREADY_IMPLEMENTED: " + task, flush=True)
-                    event("ARCHITECT", "Задача отклонена: реализация уже существует без доказанного дефекта.")
-                    continue
+        # Existing symbols are valid extension points for feature work. The previous
+        # blanket guard rejected any task touching an implemented function, even
+        # when the requested feature necessarily required changing that function.
+        # Duplicate/no-op work is rejected later by the source diff, tests and review.
         base = run(["git","rev-parse","HEAD"])[1].strip()
         env = os.environ.copy()
         env["ASHEN_TASK"] = task
