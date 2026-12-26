@@ -897,13 +897,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             action.optDouble("rotation_y", 0.0).toFloat(),
                             action.optDouble("rotation_z", 0.0).toFloat(), scale, meshType))
                         activeObjectId = id
-                        applied++
+                        applied++; appliedActionIndexes.add(i)
                     }
                     "create_chair" -> {
-                        if (createStandardChair()) applied++
+                        if (createStandardChair()) applied++; appliedActionIndexes.add(i)
                     }
                     "create_keyboard" -> {
-                        if (createStandardKeyboard()) applied++
+                        if (createStandardKeyboard()) applied++; appliedActionIndexes.add(i)
                     }
                     "create_room_demo" -> {
                         if (createRoomDemo(action)) { applied++; appliedActionIndexes.add(i) }
@@ -929,7 +929,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         sceneObjects.add(obj)
                         if (uploadMesh(obj)) {
                             activeObjectId = id
-                            applied++
+                            applied++; appliedActionIndexes.add(i)
                         } else {
                             sceneObjects.remove(obj)
                             NativeEngineBridge.nativeRemoveObject(id)
@@ -956,7 +956,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (quality.degenerateTriangles > 0 || quality.nonManifoldEdges > 0) continue
                         val previous = target.meshData
                         target.meshData = mesh
-                        if (uploadMesh(target)) applied++ else target.meshData = previous
+                        if (uploadMesh(target)) applied++; appliedActionIndexes.add(i) else target.meshData = previous
                     }
                     "transform_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
@@ -968,17 +968,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (action.has("rotation_z")) target.rotationZ = action.optDouble("rotation_z",target.rotationZ.toDouble()).toFloat()
                         if (action.has("scale")) target.scale = action.optDouble("scale",target.scale.toDouble()).toFloat().coerceIn(0.1f,4f)
                         activeObjectId = target.id
-                        applied++
+                        applied++; appliedActionIndexes.add(i)
                     }
                     "select_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         activeObjectId = target.id
-                        applied++
+                        applied++; appliedActionIndexes.add(i)
                     }
                     "rename_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         val name = action.optString("name").trim().take(40)
-                        if (name.isNotBlank()) { target.name = name; applied++ }
+                        if (name.isNotBlank()) { target.name = name; applied++; appliedActionIndexes.add(i) }
                     }
                     "delete_object" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
@@ -986,14 +986,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             NativeEngineBridge.nativeRemoveObject(target.id)
                             sceneObjects.remove(target)
                             if (activeObjectId == target.id) activeObjectId = sceneObjects.firstOrNull()?.id
-                            applied++
+                            applied++; appliedActionIndexes.add(i)
                         }
                     }
                     "set_camera" -> {
                         if (action.has("yaw")) cameraYaw = action.optDouble("yaw",cameraYaw.toDouble()).toFloat()
                         if (action.has("pitch")) cameraPitch = action.optDouble("pitch",cameraPitch.toDouble()).toFloat().coerceIn(-1.35f,1.35f)
                         if (action.has("zoom")) cameraZoom = action.optDouble("zoom",cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8f)
-                        applied++
+                        applied++; appliedActionIndexes.add(i)
                     }
                 }
             }
@@ -1017,12 +1017,25 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     type == "create_room_demo" || type == "redesign_lamp"
             }
             val createdIds = sceneObjects.filter { it.id !in objectIdsBeforeRequest }.map { it.id }.toSet()
+            val rejectedDetails = (0 until actions.length()).filter { it !in appliedActionIndexes }.joinToString("; ") { index ->
+                val rejected = actions.optJSONObject(index)
+                val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
+                val reason = when (type) {
+                    "create_room_demo" -> "сборка или загрузка детали не прошла проверку либо превышен лимит сцены"
+                    "redesign_lamp" -> "замена лампы не прошла проверку геометрии/загрузки либо превышен лимит"
+                    "procedural_mesh", "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
+                    "add_object" -> "тип примитива не поддерживается, достигнут лимит сцены или создание не удалось"
+                    "transform_object", "select_object", "rename_object", "delete_object" -> "цель не найдена или параметры команды некорректны"
+                    else -> "команда не поддерживается или её параметры отклонены"
+                }
+                "$type: $reason"
+            }
             val resultMessage = if (applied == actions.length() && isAssembly) {
                 "Техническая сборка применена: ${createdIds.size} редактируемых деталей. Визуальная проверка не выполнена."
             } else if (applied == actions.length()) {
                 "Все команды применены: $applied"
             } else {
-                "Применено $applied из ${actions.length()}. Остальные команды отклонены проверками или не поддерживаются."
+                "Применено $applied из ${actions.length()}. Не применено: $rejectedDetails"
             }
             android.widget.Toast.makeText(this, resultMessage, android.widget.Toast.LENGTH_LONG).show()
             getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
