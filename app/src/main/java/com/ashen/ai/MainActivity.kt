@@ -1132,7 +1132,7 @@ class MainActivity : Activity() {
                         val apiKey = credentialAndModel.substring(0, separator)
                         val configuredModelId = credentialAndModel.substring(separator + 1)
                         val modelId = ProviderDiagnosticsFormatter.resolveModel(
-                            purpose, requestBody.optString("model"), configuredModelId
+                            providerName, purpose, requestBody.optString("model"), configuredModelId
                         )
                         providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "started"))
                         runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "Запрос отправляется: $providerName · $modelId") }
