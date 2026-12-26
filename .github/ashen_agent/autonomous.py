@@ -11,7 +11,7 @@ def event(role, message):
     """Publish factual progress markers without exposing model reasoning or user prompts."""
     global PROGRESS_SHA
     clean_role = re.sub(r"[^A-Z0-9_]", "_", str(role).upper())[:24]
-    clean_message = re.sub(r"[\r\n|]+", " ", str(message)).strip()[:220]
+    clean_message = re.sub(r"[\r\n|]+", " ", str(message)).strip()[:650]
     item = {"role": clean_role, "message": clean_message, "at": int(time.time())}
     PROGRESS_EVENTS.append(item)
     payload = {
@@ -57,8 +57,16 @@ def event(role, message):
         print("ASHEN_PROGRESS_CHANNEL_WARNING: " + str(exc)[:240], flush=True)
 
 def run(cmd, check=True, timeout=900, env=None):
+    # Publish actual shell activity; never include environment values.
+    command = " ".join(str(part) for part in cmd)
+    event("COMMAND", "$ " + command[:420])
     p = subprocess.run(cmd, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=timeout, env=env)
+    output = re.sub(r"(?i)(Bearer\\s+)[A-Za-z0-9._-]+", r"\\1[REDACTED]", p.stdout)
+    output = re.sub(r"(?i)(gsk_[A-Za-z0-9]{12})[A-Za-z0-9]+", r"\\1[REDACTED]", output)
+    if output.strip():
+        event("OUTPUT", output.strip()[-580:])
+    event("COMMAND_RESULT", f"exit={p.returncode}")
     if check and p.returncode:
         raise RuntimeError(p.stdout[-9000:])
     return p.returncode, p.stdout
