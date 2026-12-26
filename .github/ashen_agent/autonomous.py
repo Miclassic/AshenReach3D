@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Free-tier, bounded ASHEN autonomous development coordinator."""
-import json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
 
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
@@ -54,19 +54,52 @@ def ask(system, prompt, max_tokens):
         raise RuntimeError("Free model returned an empty response; stopping safely.")
     return answer
 
+def implementation_evidence(max_chars=9000):
+    _, hits = run(["bash","-lc",
+        "grep -RInE 'TODO|FIXME|XXX|NotImplementedError|TODO\\(\\)' "
+        "app/src/main/java app/src/main/cpp app/src/main/shaders "
+        "--include='*.kt' --include='*.cpp' --include='*.h' "
+        "--include='*.vert' --include='*.frag' | head -40 || true"])
+    out, used = [], 0
+    for line in hits.splitlines():
+        match = re.match(r"^(.+?):(\\d+):", line)
+        if not match:
+            continue
+        path, line_number = match.group(1), int(match.group(2))
+        try:
+            lines = pathlib.Path(path).read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        start, end = max(0, line_number - 13), min(len(lines), line_number + 13)
+        chunk = f"--- {path}:{line_number} ---\\n" + "\\n".join(
+            f"{i + 1}: {lines[i]}" for i in range(start, end))
+        if used + len(chunk) > max_chars:
+            break
+        out.append(chunk)
+        used += len(chunk)
+    return "\\n\\n".join(out)
+
+
+def implemented_index(max_chars=3500):
+    _, declarations = run(["bash","-lc",
+        "grep -RInE '^\\\\s*(class|object|fun|private fun|internal fun|external fun)\\\\s+[A-Za-z_]' "
+        "app/src/main/java app/src/main/cpp "
+        "--include='*.kt' --include='*.cpp' --include='*.h' | head -160 || true"])
+    return declarations[:max_chars]
+
+
 def snapshot():
     _, files = run(["git","ls-files"])
     paths = [p for p in files.splitlines() if p.startswith((
         "app/src/main/java/","app/src/main/cpp/","app/src/main/shaders/"))]
     _, commits = run(["git","log","-8","--oneline","--decorate"])
-    _, symbols = run(["bash","-lc",
-        "grep -RInE '^\\s*(class|object|fun|private fun|external fun)|TODO|FIXME|XXX' "
-        "app/src/main/java app/src/main/cpp app/src/main/shaders "
-        "--include='*.kt' --include='*.cpp' --include='*.h' "
-        "--include='*.vert' --include='*.frag' | head -130 || true"])
-    return ("TRACKED SOURCES:\n"+"\n".join(paths[:180])+
-            "\n\nRECENT COMMITS:\n"+commits+
-            "\n\nDECLARATIONS AND TODO MARKERS:\n"+symbols[:9000])
+    evidence = implementation_evidence()
+    return ("TRACKED SOURCES:\\n"+"\\n".join(paths[:120])+
+            "\\n\\nRECENT COMMITS:\\n"+commits+
+            "\\n\\nIMPLEMENTED SYMBOLS (already exist; do NOT propose re-adding):\\n"+
+            implemented_index()+
+            "\\n\\nCONFIRMED DEFECT EVIDENCE (real code around TODO/FIXME/stubs):\\n"+
+            (evidence if evidence else "(no explicit TODO/FIXME/stub evidence found)"))
 
 def plan(goal, state, completed):
     system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. Prefer correctness, stability and explicit TODO/FIXME items. Avoid broad rewrites and do not repeat completed tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output exactly one line: TASK: followed by a precise implementation request. No other text."""
