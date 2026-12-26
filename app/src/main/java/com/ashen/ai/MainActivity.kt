@@ -822,7 +822,7 @@ class MainActivity : Activity() {
                 val jsonText = responseText.substringAfter("{", "").let { if (it.isNotEmpty()) "{$it" else responseText }
                 val parsed = JSONObject(jsonText.substringBeforeLast("}") + "}")
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
-                val reply = parsed.optString("reply", "Готово.")
+                var reply = parsed.optString("reply", "Готово.")
                 val details = parsed.optString("details", "")
                 val important = parsed.optString("important", "")
                 val watch = parsed.optString("watch", "")
@@ -892,6 +892,17 @@ runOnUiThread {
             } catch (e: Exception) {
                 val reason = if (e.message == "VISUAL_REVIEW_LIMIT") "проверка не выполнена: лимит запроса Groq даже после уменьшения кадра"
                     else (e.message ?: e.cause?.message ?: "Нет подробностей от Android").replace(Regex("[\\r\\n]+"), " ").take(700)
+                val forcedRoomAction = (0 until sceneActions.length()).any {
+                    sceneActions.optJSONObject(it)?.optString("type") == "create_room_demo"
+                }
+                val forcedLampAction = (0 until sceneActions.length()).any {
+                    sceneActions.optJSONObject(it)?.optString("type") == "redesign_lamp"
+                }
+                if ((forcedRoomAction || forcedLampAction) &&
+                    (reply.contains("?") || Regex("(?iu)(хотите|какой цвет|какого цвета)").containsMatchIn(reply))) {
+                    reply = if (forcedRoomAction) "Собираю комнату сразу с цветом лампы из твоего запроса."
+                        else "Меняю только лампу; цвет беру из запроса или текущей сцены."
+                }
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
