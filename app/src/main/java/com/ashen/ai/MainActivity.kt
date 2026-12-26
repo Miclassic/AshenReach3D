@@ -330,10 +330,13 @@ class MainActivity : Activity() {
             menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
             menu.add("Управление экраном").setOnMenuItemClickListener { showAccessibilityHelp(); true }
             menu.add("Статус подключения").setOnMenuItemClickListener {
+                val groqSaved = (prefs.getString("groq_api_key", prefs.getString("api_key", "")) ?: "").isNotBlank()
+                val openRouterSaved = (prefs.getString("openrouter_api_key", "") ?: "").isNotBlank()
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("Состояние Ashen")
-                    .setMessage(status.text.toString() + "\n\nOpenRouter: " +
-                        (if ((prefs.getString("openrouter_api_key", "") ?: "").isNotBlank()) "ключ сохранён" else "ключ не добавлен") +
+                    .setMessage(status.text.toString() + "\n\nGroq: " +
+                        (if (groqSaved) "ключ сохранён" else "ключ не добавлен") + "\nOpenRouter: " +
+                        (if (openRouterSaved) "ключ сохранён" else "ключ не добавлен") +
                         "\nУправление экраном: " + (if (AgentAccessibilityService.instance != null) "включено" else "не подключено"))
                     .setPositiveButton("ОК", null).show()
                 true
@@ -828,7 +831,7 @@ class MainActivity : Activity() {
                 fun executeProviderRequest(requestBody: JSONObject): Triple<Int, String, String> {
                     val providers = mutableListOf<Triple<String, String, String>>()
                     if (groqKey.isNotBlank()) {
-                        val groqModel = if (imageForModel != null) "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
+                        val groqModel = if (requestBody.toString().contains("\"image_url\"")) "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
                         providers.add(Triple("Groq", "https://api.groq.com/openai/v1/chat/completions", groqKey + "|" + groqModel))
                     }
                     if (openRouterKey.isNotBlank()) {
