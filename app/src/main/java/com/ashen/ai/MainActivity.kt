@@ -850,8 +850,10 @@ class MainActivity : Activity() {
                     val previous = scenePrefs.getString("scene_original_description", "").orEmpty()
                     val meaningful = prompt.length > 12 && !ack
                     val original = when {
-                        isNewRoom -> prompt
-                        !meaningful -> previous
+                        isNewRoom && meaningful -> prompt
+                        !meaningful -> previous.ifBlank {
+                            scenePrefs.getString("visual_review_prompt", "Созданная сцена") ?: "Созданная сцена"
+                        }
                         previous.isBlank() -> prompt
                         previous.contains(prompt, ignoreCase = true) -> previous
                         else -> (previous + " " + prompt).takeLast(1600)
