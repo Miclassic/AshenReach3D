@@ -1080,7 +1080,7 @@ runOnUiThread {
             val token = prefs.getString("github_token", "") ?: ""
             if (token.isBlank()) {
                 runOnUiThread {
-                    addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужен доступ Actions: Read and write только к Miclassic/AshenReach3D.")
+                    addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужны Actions: Read and write и Contents: Read and write только для Miclassic/AshenReach3D.")
                     status.text = "GitHub не подключён"
                 }
                 return
@@ -1102,17 +1102,47 @@ runOnUiThread {
                     .put("target_branch", "ashen/reference-ingestion-and-model-quality")
                     .put("max_tasks", maxTasks.toString()))
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val detail = try {
+            var code = connection.responseCode
+            var detail = try {
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 stream?.bufferedReader()?.use { it.readText().take(1000) } ?: ""
             } catch (_: Exception) { "" }
+            var usedRepositoryDispatch = false
+            if (code == 422) {
+                // GitHub may keep the workflow_dispatch registration out of sync
+                // with the default-branch YAML. Fall back to the repository event
+                // handled by the same bridge workflow.
+                connection.disconnect()
+                connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/dispatches").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    doOutput = true
+                    setRequestProperty("Authorization", "Bearer " + token)
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                val fallbackPayload = JSONObject()
+                    .put("event_type", "ashen-autonomous")
+                    .put("client_payload", JSONObject()
+                        .put("goal", goal.take(2500))
+                        .put("target_branch", "ashen/reference-ingestion-and-model-quality")
+                        .put("max_tasks", maxTasks.toString()))
+                connection.outputStream.use { it.write(fallbackPayload.toString().toByteArray(Charsets.UTF_8)) }
+                code = connection.responseCode
+                detail = try {
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    stream?.bufferedReader()?.use { it.readText().take(1000) } ?: ""
+                } catch (_: Exception) { "" }
+                usedRepositoryDispatch = code in 200..299
+            }
             runOnUiThread {
                 when (code) {
-                    204 -> {
+                    200, 204 -> {
                         prefs.edit().putLong("autonomous_dispatch_since", dispatchStartedAt)
                             .putLong("autonomous_run_id", -1L).apply()
-                        addMessage("Ashen AI", "Автономная сессия принята GitHub Actions. Координатор выберет до $maxTasks задач; после реализации запустятся сборка, unit-тесты и независимая проверка. Принятые изменения попадут только в Draft PR — автоматического слияния и релиза нет. Здесь появятся этапы GitHub Actions по мере их выполнения.")
+                        addMessage("Ashen AI", if (usedRepositoryDispatch) "Основной запуск workflow_dispatch получил HTTP 422, поэтому автономная сессия принята через резервный repository_dispatch. Координатор выберет до $maxTasks задач; результат появится только в Draft PR, без автоматического слияния и релиза." else "Автономная сессия принята GitHub Actions. Координатор выберет до $maxTasks задач; после реализации запустятся сборка, unit-тесты и независимая проверка. Принятые изменения попадут только в Draft PR — автоматического слияния и релиза нет. Здесь появятся этапы GitHub Actions по мере их выполнения.")
                         playEventSound("start")
                         status.text = "Автономная сессия запущена · отслеживаю ход"
                         startAutonomousTracking(dispatchStartedAt)
@@ -1123,7 +1153,7 @@ runOnUiThread {
                         status.text = "Автономный режим ещё не активирован"
                     }
                     403 -> {
-                        addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 403). Проверь, что fine-grained token имеет Actions: Read and write для этого репозитория. " + detail.take(400))
+                        addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 403). Проверь, что fine-grained token имеет Actions: Read and write и Contents: Read and write для этого репозитория. " + detail.take(400))
                         status.text = "Недостаточно прав GitHub"
                     }
                     422 -> {
@@ -1244,12 +1274,12 @@ runOnUiThread {
                 var runId = prefs.getLong("autonomous_run_id", -1L)
                 val since = prefs.getLong("autonomous_dispatch_since", 0L)
                 if (runId <= 0L) {
-                    val listing = githubGetJson("actions/workflows/ashen-agent-dispatch.yml/runs?branch=main&event=workflow_dispatch&per_page=10", token)
+                    val listing = githubGetJson("actions/workflows/ashen-agent-dispatch.yml/runs?branch=main&per_page=10", token)
                     val runs = listing.optJSONArray("workflow_runs") ?: JSONArray()
                     for (i in 0 until runs.length()) {
                         val candidate = runs.optJSONObject(i) ?: continue
                         val created = githubIsoMillis(candidate.optString("created_at"))
-                        if (created >= since - 30000L && candidate.optString("head_branch") == "main") {
+                        if (created >= since - 30000L && candidate.optString("head_branch") == "main" && candidate.optString("event") in setOf("workflow_dispatch", "repository_dispatch")) {
                             runId = candidate.optLong("id", -1L)
                             if (runId > 0L) {
                                 prefs.edit().putLong("autonomous_run_id", runId).apply()
@@ -1464,7 +1494,7 @@ runOnUiThread {
             inputType = 129
             setText(prefs.getString("github_token", ""))
         }
-        box.addView(TextView(this).apply { text = "Groq-ключ хранится в зашифрованном хранилище Android. GitHub-токен также хранится зашифрованно на устройстве. Создай fine-grained token только для Miclassic/AshenReach3D с разрешением Actions: Read and write. Не используй classic PAT и не отправляй токен в чат." })
+        box.addView(TextView(this).apply { text = "Groq-ключ хранится в зашифрованном хранилище Android. GitHub-токен также хранится зашифрованно на устройстве. Создай fine-grained token только для Miclassic/AshenReach3D с разрешениями Actions: Read and write и Contents: Read and write. Не используй classic PAT и не отправляй токен в чат." })
         val eventSounds = CheckBox(this).apply {
             text = "Звуковые события (старт, этапы, ошибки, завершение)"
             isChecked = prefs.getBoolean("event_sounds", true)
