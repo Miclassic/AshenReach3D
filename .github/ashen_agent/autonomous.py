@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Free-tier, bounded ASHEN autonomous development coordinator."""
-import base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import base64, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
 
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
@@ -107,7 +107,59 @@ def ask(system, prompt, max_tokens):
         raise RuntimeError("Free model returned an empty response; stopping safely.")
     return answer
 
+def implementation_evidence(max_chars=8500):
+    """Capture real TODO/stub locations with surrounding implementation lines."""
+    command = (
+        "grep -RInE 'TODO|FIXME|XXX|NotImplementedError|NotImplementedException' "
+        "app/src/main/java app/src/main/cpp app/src/main/shaders "
+        "--include='*.kt' --include='*.cpp' --include='*.h' "
+        "--include='*.vert' --include='*.frag' || true"
+    )
+    _, matches = run(["bash", "-lc", command])
+    evidence = []
+    for item in matches.splitlines()[:36]:
+        parts = item.split(":", 2)
+        if len(parts) != 3:
+            continue
+        path, line_text, marker = parts
+        try:
+            number = int(line_text)
+            lines = pathlib.Path(path).read_text(errors="replace").splitlines()
+        except (OSError, ValueError):
+            continue
+        start, end = max(1, number - 5), min(len(lines), number + 7)
+        excerpt = "\n".join(f"{index}: {lines[index - 1]}" for index in range(start, end + 1))
+        evidence.append(f"--- {path}:{number} ({marker.strip()}) ---\n{excerpt}")
+    return "\n\n".join(evidence)[:max_chars]
+
+
+def implemented_index(max_chars=2500):
+    """Index existing declarations to prevent the planner from re-adding them."""
+    command = (
+        "grep -RInE '^\\s*(class|object|fun|private fun|external fun)|TODO|FIXME|XXX' "
+        "app/src/main/java app/src/main/cpp app/src/main/shaders "
+        "--include='*.kt' --include='*.cpp' --include='*.h' "
+        "--include='*.vert' --include='*.frag' | head -100 || true"
+    )
+    _, output = run(["bash", "-lc", command])
+    return output[:max_chars]
+
+
 def snapshot():
+    _, files = run(["git", "ls-files"])
+    paths = [p for p in files.splitlines() if p.startswith((
+        "app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/"))]
+    _, commits = run(["git", "log", "-8", "--oneline", "--decorate"])
+    evidence = implementation_evidence(max_chars=8500)
+    return ("CONFIRMED DEFECT EVIDENCE (real code around TODO/FIXME/stubs):\n" +
+            (evidence if evidence else "(no explicit TODO/FIXME/stub evidence found)") +
+            "\n\nIMPLEMENTED SYMBOLS (already exist; do NOT propose re-adding):\n" +
+            implemented_index(max_chars=2500) +
+            "\n\nTRACKED SOURCES:\n" + "\n".join(paths[:140]) +
+            "\n\nRECENT COMMITS:\n" + commits)
+
+
+
     _, files = run(["git","ls-files"])
     paths = [p for p in files.splitlines() if p.startswith((
         "app/src/main/java/","app/src/main/cpp/","app/src/main/shaders/"))]
@@ -183,13 +235,13 @@ def safe_planner_preview(answer, limit=360):
 
 def plan(goal, state, completed, skipped=None):
     skipped = skipped or []
-    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. Before proposing a task, inspect the supplied declarations and implementation evidence: do NOT select a function, behavior, or TODO that is already implemented. Do not select a task merely because a function name appears in the source. Every task must describe a specific missing behavior or defect and require an observable source-code change. Prefer correctness, stability and explicit TODO/FIXME items. Avoid broad rewrites and do not repeat completed or rejected/no-op tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output one decision: TASK: followed by a precise implementation request. You may also return JSON with action='TASK' and task='...' or action='DONE'. Do not include reasoning."""
-    prompt = ("USER GOAL:\\n"+goal[:2500]+"\\n\\nCOMPLETED TASKS:\\n"+
-              ("\\n".join(completed) if completed else "(none)")+
-              "\\n\\nREJECTED OR NO-OP TASKS (do not repeat):\\n"+
-              ("\\n".join(skipped[-8:]) if skipped else "(none)")+
-              "\\n\\nREPOSITORY EVIDENCE:\\n"+state[:12500])
-    answer = ask(system,prompt,512)
+    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. A task MUST name an exact existing source file and a concrete defect evidenced in CONFIRMED DEFECT EVIDENCE (TODO/FIXME/stub) or an explicitly supplied failing test. Never propose adding or re-implementing a symbol listed under IMPLEMENTED SYMBOLS unless evidence proves that exact implementation defective. Do not infer a defect merely because a symbol exists. Avoid broad rewrites and do not repeat completed or rejected/no-op tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output one decision: TASK: followed by a precise implementation request including exact file path and affected symbol. Do not include reasoning."""
+    prompt = ("USER GOAL:\n" + goal[:2500] + "\n\nCOMPLETED TASKS:\n" +
+              ("\n".join(completed) if completed else "(none)") +
+              "\n\nREJECTED OR NO-OP TASKS (do not repeat):\n" +
+              ("\n".join(skipped[-8:]) if skipped else "(none)") +
+              "\n\nREPOSITORY EVIDENCE:\n" + state[:12500])
+    answer = ask(system, prompt, 512)
     try:
         return parse_planner_response(answer)
     except ValueError as exc:
@@ -240,9 +292,45 @@ def main():
             break
         print(f"AUTONOMOUS_TASK_{index+1}: {task}",flush=True)
         event("ARCHITECT", "План готов; выбрана следующая задача по текущей цели.")
+        target_match = re.search(
+            r"(app/src/main/[A-Za-z0-9_./-]+\.(?:kt|cpp|h|vert|frag))", task)
+        target_file = target_match.group(1) if target_match else ""
+        if not target_file:
+            skipped.append(task + " [no exact source file path]")
+            print("TASK_REJECTED_NO_EXACT_TARGET: planner must name an exact source file.", flush=True)
+            event("ARCHITECT", "Задача отклонена: нет точного пути к исходному файлу.")
+            continue
+        target_path = pathlib.Path(target_file)
+        target_source = target_path.read_text(errors="replace") if target_path.is_file() else ""
+        if not target_source:
+            skipped.append(task + " [target file missing]")
+            print("TASK_SKIPPED_MISSING_TARGET: " + target_file, flush=True)
+            continue
+        symbol_match = re.search(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", task)
+        if symbol_match:
+            symbol = symbol_match.group(1)
+            declaration = re.search(
+                r"(?m)^\s*(?:(?:private|internal|protected|public)\s+)*(?:suspend\s+)?fun\s+"+
+                re.escape(symbol)+r"\s*\(", target_source)
+            if declaration:
+                next_declaration = re.search(
+                    r"(?m)^\s*(?:(?:private|internal|protected|public)\s+)*(?:suspend\s+)?fun\s+",
+                    target_source[declaration.end():])
+                body_end = declaration.end() + next_declaration.start() if next_declaration else len(target_source)
+                function_body = target_source[declaration.start():body_end]
+                has_explicit_failure = re.search(
+                    r"(?i)\b(failing test|test failure|regression|crash|incorrect|bug|defect|missing|"
+                    r"throws|fails to|does not|wrong result)\b", task)
+                if not has_explicit_failure and not re.search(
+                        r"TODO|FIXME|XXX|NotImplementedError", function_body):
+                    skipped.append(task + " [symbol exists without defect marker in its implementation]")
+                    print("TASK_SKIPPED_ALREADY_IMPLEMENTED: " + task, flush=True)
+                    event("ARCHITECT", "Задача отклонена: реализация уже существует без доказанного дефекта.")
+                    continue
         base = run(["git","rev-parse","HEAD"])[1].strip()
         env = os.environ.copy()
         env["ASHEN_TASK"] = task
+        env["ASHEN_TARGET_FILES"] = target_file
         env["ASHEN_MAX_ROUNDS"] = "2"
         try:
             event("DEVELOPER", "Начинаю ограниченное изменение исходного кода.")
