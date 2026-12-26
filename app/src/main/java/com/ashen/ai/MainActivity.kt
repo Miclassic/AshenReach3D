@@ -998,7 +998,7 @@ class MainActivity : Activity() {
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
                         .put("temperature", 0.2).put("max_tokens", 600)
                         .put("response_format", JSONObject().put("type", "json_object"))
-                    val retryResult = executeProviderRequest(retryBody)
+                    val retryResult = executeProviderRequest(retryBody, isViewportReview)
                     code = retryResult.first
                     raw = retryResult.second
                     activeProvider = retryResult.third
