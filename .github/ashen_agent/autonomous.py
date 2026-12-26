@@ -157,7 +157,7 @@ def main():
             task = plan(goal,snapshot(),completed)
         except Exception as exc:
             print("PLANNER_STOPPED: "+str(exc))
-            event("ERROR", "Планировщик остановился: " + str(exc))
+            event("ERROR", "Планировщик остановился; подробности доступны в Actions.")
             break
         if not task:
             print("AUTONOMOUS_QUEUE_EMPTY: no further safe task identified.")
