@@ -84,15 +84,21 @@ class PlannerResponseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             autonomous.parse_planner_response("TASK: Fix it.")
 
-    def test_accepts_detailed_feature_task_over_900_chars(self):
-        task = ("Extend MeshData in app/src/main/java/com/ashen/ai/MeshData.kt " +
-                "to store an independent base color for each submesh. " + ("detail " * 150))
-        self.assertGreater(len(task), 900)
-        self.assertEqual(autonomous.parse_planner_response("TASK: " + task), task.rstrip())
+    def test_accepts_detailed_feature_task_over_previous_1800_char_limit(self):
+        task = ("File: app/src/main/java/com/ashen/ai/MeshData.kt. Extend MeshData "
+                "with setComponentColor(componentId, r, g, b, a), persist independent "
+                "RGBA values by stable component id, validate finite normalized color "
+                "channels, preserve the existing mesh/material API, and add focused "
+                "unit tests for defaults, updates, invalid ids and serialization. " +
+                ("implementation detail " * 105))
+        self.assertGreater(len(task), 1800)
+        self.assertLessEqual(len(task), autonomous.MAX_PLANNER_TASK_CHARS)
+        self.assertEqual(autonomous.parse_planner_response("**TASK:** " + task), task.rstrip())
 
-    def test_rejects_extremely_overlong_task(self):
-        with self.assertRaises(ValueError):
-            autonomous.parse_planner_response("TASK: " + ("x" * 1801))
+    def test_rejects_task_above_explicit_hard_limit(self):
+        with self.assertRaisesRegex(ValueError, "safe length bounds"):
+            autonomous.parse_planner_response(
+                "TASK: " + ("x" * (autonomous.MAX_PLANNER_TASK_CHARS + 1)))
 
     def test_noop_response_detects_existing_implementation(self):
         self.assertTrue(autonomous.is_noop_response(
