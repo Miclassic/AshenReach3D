@@ -1308,6 +1308,8 @@ runOnUiThread {
             val token = prefs.getString("github_token", "") ?: ""
             if (token.isBlank()) {
                 runOnUiThread {
+                    finishLiveActivity(false, "GitHub не подключён. Добавь токен с разрешениями Actions и Contents.")
+                    appendLiveActivityLog("НАСТРОЙКИ", "Отсутствует GitHub fine-grained token.", true)
                     addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужны Actions: Read and write и Contents: Read and write только для Miclassic/AshenReach3D.")
                     status.text = "GitHub не подключён"
                 }
@@ -1379,15 +1381,21 @@ runOnUiThread {
                     }
                     404 -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        finishLiveActivity(false, "GitHub не нашёл dispatch bridge в основной ветке.")
+                        appendLiveActivityLog("GITHUB HTTP 404", "Проверь workflow и доступ к репозиторию.", true)
                         addMessage("Ashen AI", "GitHub не нашёл dispatch bridge в основной ветке main. Проверь, что .github/workflows/ashen-agent-dispatch.yml присутствует в Miclassic/AshenReach3D и токен имеет доступ к репозиторию.")
                         status.text = "Автономный режим ещё не активирован"
                     }
                     403 -> {
+                        finishLiveActivity(false, "GitHub отклонил запуск из-за недостаточных прав.")
+                        appendLiveActivityLog("GITHUB HTTP 403", detail.take(420), true)
                         addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 403). Проверь, что fine-grained token имеет Actions: Read and write и Contents: Read and write для этого репозитория. " + detail.take(400))
                         status.text = "Недостаточно прав GitHub"
                     }
                     422 -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        finishLiveActivity(false, "GitHub отклонил запуск workflow (HTTP 422).")
+                        appendLiveActivityLog("GITHUB HTTP 422", detail.take(420), true)
                         playEventSound("error")
                         addMessage("Ashen AI", "GitHub отклонил основной workflow_dispatch и резервный repository_dispatch (HTTP 422). Ответ резервного запроса: " + detail.take(500) + " Проверь регистрацию bridge в main и разрешение Contents: Read and write у fine-grained token.")
                         status.text = "GitHub отклонил запуск workflow"
@@ -1405,6 +1413,8 @@ runOnUiThread {
         } catch (e: Exception) {
             prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
             runOnUiThread {
+                finishLiveActivity(false, "Не удалось связаться с GitHub.")
+                appendLiveActivityLog("ОШИБКА GITHUB", "${e.javaClass.simpleName}: ${e.message ?: "без подробностей"}", true)
                 playEventSound("error")
                 addMessage("Ashen AI", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
                 status.text = "Ошибка подключения к GitHub"
