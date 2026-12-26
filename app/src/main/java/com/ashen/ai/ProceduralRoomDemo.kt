@@ -92,7 +92,7 @@ object ProceduralRoomDemo {
         "gray", "grey", "серый", "серая" -> "gray"
         "silver", "серебряный", "серебристый" -> "silver"
         "gold", "золотой", "золотая" -> "gold"
-        "teal", "бирюзовый", "бирюзовая", "бирюзовый" -> "teal"
+        "teal", "бирюзовый", "бирюзовая" -> "teal"
         else -> null
     }
 
