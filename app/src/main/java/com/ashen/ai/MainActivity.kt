@@ -1085,7 +1085,7 @@ runOnUiThread {
                 }
                 return
             }
-            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/468653260/dispatches").openConnection() as HttpURLConnection).apply {
+            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-agent-dispatch.yml/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 20000
@@ -1129,7 +1129,7 @@ runOnUiThread {
                     422 -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         playEventSound("error")
-                        addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 422) для workflow ID 468653260 при ref=main. Это активный workflow с workflow_dispatch; ответ GitHub: " + detail.take(500) + " Проверь, что приложение обновлено до сборки с этим маршрутом.")
+                        addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 422) через новый dispatch workflow (ashen-agent-dispatch.yml) при ref=main. GitHub ответил: " + detail.take(500) + " Проверь, что workflow bridge уже добавлен в основную ветку main.")
                         status.text = "GitHub отклонил запуск workflow"
                     }
                     else -> {
@@ -1244,7 +1244,7 @@ runOnUiThread {
                 var runId = prefs.getLong("autonomous_run_id", -1L)
                 val since = prefs.getLong("autonomous_dispatch_since", 0L)
                 if (runId <= 0L) {
-                    val listing = githubGetJson("actions/workflows/ashen-autonomous.yml/runs?branch=main&event=workflow_dispatch&per_page=10", token)
+                    val listing = githubGetJson("actions/workflows/ashen-agent-dispatch.yml/runs?branch=main&event=workflow_dispatch&per_page=10", token)
                     val runs = listing.optJSONArray("workflow_runs") ?: JSONArray()
                     for (i in 0 until runs.length()) {
                         val candidate = runs.optJSONObject(i) ?: continue
