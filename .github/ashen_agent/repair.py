@@ -216,7 +216,7 @@ def ask(messages):
         except urllib.error.HTTPError as e:
             raw=e.read().decode("utf-8", errors="replace")
             if e.code == 429 and attempt == 0:
-                is_tpm = bool(re.search(r"tokens? per minute|\\bTPM\\b", raw, re.I))
+                is_tpm = bool(re.search(r"tokens? per minute|\bTPM\b", raw, re.I))
                 try:
                     wait_seconds = int(float(e.headers.get("Retry-After", "65")))
                 except (TypeError, ValueError):
