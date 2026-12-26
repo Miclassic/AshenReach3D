@@ -294,15 +294,43 @@ DIAGNOSTIC_SOURCE_FILES = (
 
 
 def is_diagnostic_goal(goal):
-    """Recognize explicit diagnostics requests without asking the planner for a TODO."""
-    text = str(goal or "").lower()
-    return any(term in text for term in (
-        "диагност", "проверк", "аудит", "найди ошибки", "найти ошибки",
-        "проверь код", "проверить код", "inspect the code", "run diagnostics",
-        "diagnose", "diagnostic", "audit the code", "check the code",
+    """Select diagnostics only for an affirmative diagnostics request.
+
+    Explicitly negated diagnostics and requests to implement/fix code must stay
+    on the autonomous engineering path. This prevents phrases such as
+    "не в режим диагностики" from accidentally disabling the planner.
+    """
+    text = re.sub(r"\s+", " ", str(goal or "").lower()).strip()
+    if not text:
+        return False
+
+    diagnostic_negation = re.search(
+        r"(?:\bне\s+(?:в\s+)?режим\s+(?:диагностик\w*|провер\w*|аудит\w*)"
+        r"|\bне\s+(?:запускай|включай|используй|нужна|нужно)\s+"
+        r"(?:режим\s+)?(?:диагностик\w*|провер\w*|аудит\w*)"
+        r"|\bне\s+диагностик\w*"
+        r"|\bnot\s+(?:in\s+)?(?:the\s+)?diagnostic\s+mode"
+        r"|\bdo\s+not\s+(?:run\s+)?diagnostics?\b"
+        r"|\bdon't\s+(?:run\s+)?diagnostics?\b)",
+        text,
+    )
+    if diagnostic_negation:
+        return False
+
+    engineering_intent = re.search(
+        r"\b(?:исправь|исправить|почини|починить|реализуй|реализовать|"
+        r"добавь|добавить|создай|создать|измени|изменить|перепиши|"
+        r"implement|fix|repair|add|create|change|refactor)\b",
+        text,
+    )
+    if engineering_intent:
+        return False
+
+    return bool(re.search(
+        r"диагност\w*|провер\w*|аудит\w*|найди ошибки|найти ошибки|"
+        r"inspect the code|run diagnostics|diagnose|diagnostic|audit the code|check the code",
+        text,
     ))
-
-
 def run_diagnostics():
     """Read real engine sources, check the JNI boundary, then run tests and APK build."""
     event("SYSTEM", "Режим диагностики: планировщик задач отключён; проверяются реальные исходники.")
