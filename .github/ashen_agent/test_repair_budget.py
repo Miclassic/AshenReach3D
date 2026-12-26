@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Offline tests for Groq request-budget safeguards."""
+import unittest
+
+import repair
+
+
+class RequestBudgetTests(unittest.TestCase):
+    def test_estimator_counts_serialized_messages_conservatively(self):
+        messages = [{"role": "user", "content": "x" * 300}]
+        self.assertEqual(repair.estimate_prompt_tokens(messages), 110)
+
+    def test_request_budget_accepts_safe_prompt(self):
+        messages = [{"role": "user", "content": "small focused task"}]
+        self.assertGreater(repair.validate_request_budget(messages), 0)
+
+    def test_request_budget_rejects_oversized_prompt_before_network_call(self):
+        messages = [{"role": "user", "content": "x" * 18000}]
+        with self.assertRaisesRegex(RuntimeError, "no API request was sent"):
+            repair.validate_request_budget(messages)
+
+
+    def test_explicit_source_path_excludes_unrelated_ranked_files(self):
+        target = "app/src/main/java/com/ashen/ai/ReferenceResearch.kt"
+        unrelated = "app/src/main/shaders/triangle.frag"
+        task = ("Implement the formatReferences(refs: List<Reference>) function "
+                "in " + target + " to format reference entries.")
+        self.assertEqual(repair.resolve_requested_targets([target, unrelated], task), [target])
+
+    def test_explicit_function_context_contains_only_target_function(self):
+        target = "app/src/main/java/com/ashen/ai/ReferenceResearch.kt"
+        source = """package com.ashen.ai
+import java.net.URL
+object ReferenceResearch {
+    data class Reference(val title: String)
+    fun formatReferences(refs: List<Reference>): String {
+        if (refs.isEmpty()) return "empty"
+        return refs.joinToString { it.title }
+    }
+    fun unrelatedNetworkOperation() {
+        URL("https://example.com")
+    }
+}
+"""
+        task = ("Implement the formatReferences(refs: List<Reference>) function "
+                "in " + target + ".")
+        from unittest.mock import patch
+        with patch.object(repair.pathlib.Path, "read_text", return_value=source):
+            files, index = repair.context_files(
+                [target, "app/src/main/shaders/triangle.frag"], task
+            )
+        self.assertEqual(list(files), [target])
+        self.assertIn("fun formatReferences", files[target])
+        self.assertIn("import java.net.URL", files[target])
+        self.assertNotIn("unrelatedNetworkOperation", files[target])
+        self.assertNotIn("triangle.frag", str(index))
+        self.assertLess(len(files[target]), 1800)
+
+    def test_diff_parser_strips_apply_patch_end_of_file_sentinel(self):
+        patch = "\n".join([
+            "diff --git a/example.kt b/example.kt",
+            "--- a/example.kt",
+            "+++ b/example.kt",
+            "@@ -1,1 +1,1 @@",
+            "-old",
+            "+new",
+            "*** End of File ***",
+            "",
+        ])
+        normalized = repair.strip_diff_sentinels(patch)
+        self.assertNotIn("*** End of File ***", normalized)
+        self.assertIn("+new", normalized)
+
+    def test_completion_budget_is_bounded(self):
+        self.assertEqual(repair.MAX_COMPLETION_TOKENS, 1024)
+        self.assertEqual(repair.MAX_PROMPT_TOKENS + repair.MAX_COMPLETION_TOKENS, 6624)
+
+
+if __name__ == "__main__":
+    unittest.main()

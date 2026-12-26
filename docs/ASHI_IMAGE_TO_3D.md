@@ -1,0 +1,140 @@
+# ASHI Image-to-3D — Product and Technical Pipeline
+
+## User experience
+
+Пользователь отправляет изображение в чат ASHI и пишет, например:
+
+«Проанализируй входную дверь. Удали фон и всё лишнее. Создай редактируемую 3D-модель, покажи её в сером материале, чтобы я мог вращать её на 360°, приближать и редактировать детали. Затем добавь в текущую сцену».
+
+ASHI должна показать ход работы и дать пользователю проверить результат до помещения в проект.
+
+## Pipeline
+
+### 1. Import and source preservation
+- Импорт через Android Photo Picker или Storage Access Framework.
+- Проверка типа, размера, ориентации и повреждения файла.
+- Сохранение неизменённого оригинала в source assets проекта.
+- Создание thumbnail и безопасной рабочей копии.
+- Никакой отправки в облако без явного согласия/понятного режима облачной генерации.
+
+### 2. Image understanding
+- Определить главный объект и пользовательское намерение.
+- Найти посторонние объекты и фон.
+- Определить категорию: дверь, клавиатура, мебель, техника и т.п.
+- Выявить видимые части и признаки масштаба.
+- Указать, какие стороны и детали не видны.
+
+### 3. Segmentation and cleanup
+- Создать маску целевого объекта.
+- Удалить фон, посторонние предметы и ореолы по краям.
+- Сохранить вырезанный 2D reference с alpha.
+- Дать пользователю ручную кисть восстановления/удаления, если сегментация ошиблась.
+
+### 4. Reconstruction strategy
+Использовать стратегию по типу объекта, а не один универсальный генератор.
+
+**Parametric reconstruction:** для объектов с предсказуемой конструкцией. Например, дверь собирается из дверного полотна, коробки, наличников, панелей, стеклянных вставок, ручки, замка и петель. Детали — отдельные сущности или mesh parts с редактируемыми параметрами.
+
+**Single-image generative reconstruction:** облачный provider создаёт кандидата mesh/texture для объектов со сложной формой. Результат проходит проверку и очистку перед импортом.
+
+**Multi-view reconstruction:** при нескольких фотографиях с разных углов повышается качество геометрии и оценка масштаба. UI должен просить дополнительные ракурсы, если точность важна.
+
+Одна фотография не содержит информации о скрытой стороне. Задняя часть двери, глубина профиля и размеры могут быть оценены или сгенерированы, но не должны выдаваться за достоверно восстановленные данные.
+
+### 5. Geometry processing
+- нормализация осей, масштаба и pivot;
+- удаление вырожденных граней и дубликатов;
+- пересчёт normals/tangents;
+- проверка mesh bounds и topology;
+- разбиение на редактируемые sub-mesh/material slots;
+- генерация простых LOD при необходимости;
+- collision proxy отдельно от render mesh.
+
+### 6. Materials
+Первичный результат — нейтральный серый clay material, чтобы оценивать форму без отвлечения текстурами. Затем ASHI может создать material slots и предложить материалы/цвета для отдельных частей.
+
+### 7. Interactive review
+В Asset Preview должны быть:
+- orbit 360°, pan, zoom и focus;
+- переключение clay/material preview;
+- wireframe/solid режимы;
+- список частей и выделение;
+- трансформации, переименование и удаление частей;
+- базовые mesh edit operations;
+- материал/цвет для каждого слота;
+- масштаб и pivot;
+- undo/redo.
+
+### 8. Commit to scene
+После подтверждения создаётся редактируемый ASHEN asset и entity в активной сцене. Исходное изображение, маска, параметры генерации и сведения о неопределённости остаются связанными с asset как provenance metadata.
+
+## Первая версия: Door Builder
+
+Ограничить первую полноценную реализацию категорией «входная дверь». Редактируемые части:
+- дверное полотно;
+- дверная коробка;
+- наличники;
+- панели/вставки;
+- ручка;
+- замок;
+- петли;
+- глазок;
+- декоративные элементы.
+
+Параметры:
+- ширина/высота/толщина (с пометкой estimated, если не заданы);
+- число и форма панелей;
+- толщина рамы и наличников;
+- положение ручки и замка;
+- материалы и цвета частей.
+
+Если изображение снято под углом, система должна оценить перспективу и предупредить о погрешности. Для точных размеров пользователь может задать одно известное измерение, например высоту двери, чтобы масштабировать остальные элементы.
+
+## Acceptance criteria
+
+1. Пользователь импортирует фото без выхода из чата ASHI.
+2. Объект отделяется от фона, а ошибку маски можно исправить вручную.
+3. Результат — настоящая геометрия, а не плоский billboard.
+4. Модель открывается в viewport, вращается, масштабируется и позволяет выбрать отдельные части.
+5. Части можно перекрашивать независимо.
+6. Модель можно сохранить как asset и добавить в сцену.
+7. Неизвестные/сгенерированные детали помечены как предположительные.
+8. Проект открывается повторно без потери mesh/material references.
+
+## Security and privacy
+- Импортированные изображения считаются недоверенными.
+- Ограничивать разрешение, размер и тип файла.
+- Облачная отправка — только в явно выбранном режиме; показывать, какие данные отправляются.
+- Не выполнять embedded scripts или произвольный код из модели.
+- Проверять mesh/texture payloads и лимиты памяти.
+
+
+## Later extension: multi-photo room and location reconstruction
+
+The first production vertical slice remains a single-object Door Builder. After that foundation is reliable, extend the pipeline to reconstruct a complete user-provided location (for example, an apartment) from one or multiple photographs.
+
+### Environment understanding
+- Accept a set of photographs captured from different positions; preserve originals and associate each image with its camera/view metadata when available.
+- Guide capture for coverage: overlapping views, room corners, wall-to-floor and wall-to-ceiling boundaries, doors/windows, and important objects from more than one angle.
+- Detect room structure: floor plane, ceiling, walls, corners, openings, doors and windows.
+- Recognize and semantically label visible objects (furniture, appliances, lights, decor, etc.); create separate identities for objects that should remain independently selectable/editable.
+- Estimate object dimensions, position, orientation, support/contact, relative distances and occlusion. Fuse observations across views to avoid creating duplicate objects and to keep a coherent spatial layout.
+- Reconstruct the room and its contents as real editable meshes/entities in the ASHEN scene, using ASHEN materials and rendering. Do not fake the result with a collection of flat photo planes.
+- Use known dimensions and device depth/AR information if available to establish scale; otherwise label scale and dimensions as estimates.
+
+### Accuracy, review and privacy
+- Preserve a link from each reconstructed entity to the source views that support it.
+- Record confidence and uncertainty for object identity, dimensions, placement and unseen surfaces. A single view cannot reveal hidden geometry; even multiple photographs may leave occluded regions unknown.
+- Provide a review stage where the user can correct classification, geometry, scale and transforms before the environment is committed to the project.
+- Cloud processing must be explicit and transparent; show which photos will be sent and do not upload them without the user's clear choice.
+
+### Acceptance criteria
+1. A multi-photo set covering a room produces one coherent room-scale scene, not disconnected per-image reconstructions.
+2. Walls, floor, ceiling, openings and major visible objects are identified and represented separately.
+3. Object identities, relative arrangement and orientations are preserved as closely as the photo coverage allows; duplicates and major spatial contradictions are detected.
+4. Reconstructed objects are actual editable geometry/entities with selectable transforms, not billboards.
+5. Estimated dimensions and uncertain/hidden surfaces are explicitly marked; additional views can be requested when needed.
+6. The user can correct the scene, save it, close the app and reopen it without losing geometry or source references.
+7. Test results are compared with measured reference rooms and report spatial/layout error instead of claiming perfect accuracy.
+
+This environment-scale feature is a later milestone after the single-object pipeline, scene mesh/material support and reliable image ingestion. It is not implemented by the current app yet.
