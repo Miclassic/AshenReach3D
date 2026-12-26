@@ -1198,7 +1198,7 @@ class MainActivity : Activity() {
                             if (responseCode == 429) {
                                 providerCooldownUntil[providerName] = System.currentTimeMillis() + (retryAfter ?: 30000L)
                             } else if (responseCode in listOf(502, 503, 504)) {
-                                providerCooldownUntil[providerName] = System.currentTimeMillis() + 2000L
+                                providerCooldownUntil[providerName] = System.currentTimeMillis() + maxOf(2000L, retryAfter ?: 0L)
                             } else if (responseCode in listOf(401, 403, 404)) {
                                 providerCooldownUntil[providerName] = System.currentTimeMillis() + 600000L
                             }
@@ -1227,9 +1227,12 @@ class MainActivity : Activity() {
                     }
                     if (eligible.size == 1 && allowTransientRetry &&
                         failures.any { it.contains("HTTP 502") || it.contains("HTTP 503") || it.contains("HTTP 504") }) {
-                        runOnUiThread { appendLiveActivityLog("ПОВТОР", "Единственный провайдер вернул временную ошибку. Повторяю один раз после паузы.", true) }
-                        Thread.sleep(2200L)
-                        return executeProviderRequest(requestBody, allowReducedPayloadRetry, excludedProvider, false)
+                        val retryDelay = ((providerCooldownUntil[eligible.first().first] ?: 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
+                        if (retryDelay <= 30000L) {
+                            runOnUiThread { appendLiveActivityLog("ПОВТОР", "Единственный провайдер вернул временную ошибку. Повторяю один раз после паузы.", true) }
+                            Thread.sleep(maxOf(2100L, retryDelay + 100L))
+                            return executeProviderRequest(requestBody, allowReducedPayloadRetry, excludedProvider, false)
+                        }
                     }
                     throw Exception("Не удалось получить ответ ни от одного настроенного провайдера. " + failures.joinToString(" | "))
                 }
