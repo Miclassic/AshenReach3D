@@ -928,13 +928,14 @@ class MainActivity : Activity() {
             else out.append(normalized.take((take - 32).coerceAtLeast(0)))
                 .append("\n[контекст сокращён для лимита запроса]")
         }
-        // Scene QA is compact and prioritized so every saved object is represented
-        // before optional memory/web/reference context can consume the request context budget.
+        // Preserve scene detail for ordinary scene work, but reserve real space for
+        // web research and image references when the request explicitly needs them.
+        val hasExternalResearch = web.isNotBlank() || references.isNotBlank()
         appendSection(prompt, 1000)
-        appendSection(scene, 5500)
+        appendSection(scene, if (hasExternalResearch) 2500 else 5500)
         appendSection(memory, 150)
-        appendSection(web, 2500)
-        appendSection(references, 1500)
+        appendSection(web, if (hasExternalResearch) 2000 else 0)
+        appendSection(references, if (hasExternalResearch) 1200 else 0)
         appendSection(suffix, 100)
         return out.toString()
     }
@@ -1246,7 +1247,7 @@ class MainActivity : Activity() {
                 }
                 val webContext = if (wantsWebResearch) WebResearch.research(prompt) else ""
                 runOnUiThread {
-                    appendLiveActivityLog("КОНТЕКСТ", if (webContext.isNotBlank()) "Контекст получен (${webContext.length} символов)." else if (wantsWebResearch) "Источники не вернули дополнительный контекст." else "Сбор контекста завершён.")
+                    appendLiveActivityLog("КОНТЕКСТ", if (webContext.isNotBlank()) "Источники вернули ${webContext.length} символов; объём передачи модели будет показан после сборки запроса." else if (wantsWebResearch) "Источники не вернули дополнительный контекст." else "Сбор контекста завершён.")
                 }
                 val directImageUrls = if (imageForRequest == null) WebResearch.extractImageUrls(prompt) else emptyList()
                 val directImageBitmap = if (directImageUrls.isNotEmpty()) WebResearch.downloadImage(directImageUrls.first()) else null
@@ -1268,6 +1269,9 @@ class MainActivity : Activity() {
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ASHEN ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ASHEN ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
                     else boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
+                if (!isViewportReview && (webContext.isNotBlank() || referenceContext.isNotBlank())) {
+                    runOnUiThread { appendLiveActivityLog("КОНТЕКСТ", "В модель подготовлено ${userContent.length} символов общего текста запроса и контекста.") }
+                }
                 val model = "openrouter/free" // The selected provider overrides this model.
                 if (imageForModel != null) {
                     val maxSide = if (isViewportReview) 768 else 1440
