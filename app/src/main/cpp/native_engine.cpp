@@ -309,9 +309,9 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                 if(g_pointLightEnabled && g_pointLightIntensity>0.0f) {
                     const float lx=g_pointLightX-worldX,ly=g_pointLightY-worldY,lz=g_pointLightZ-worldZ;
                     const float distance=std::sqrt(lx*lx+ly*ly+lz*lz);
-                    if(distance>1e-4f && distance<3.2f) {
+                    if(distance>1e-4f && distance<4.5f) {
                         const float lambert=std::max(0.0f,(nx*lx+ny*ly+nz*lz)/distance);
-                        const float attenuation=1.0f-distance/3.2f;
+                        const float attenuation=1.0f-distance/4.5f;
                         lampContribution=g_pointLightIntensity*lambert*attenuation*attenuation;
                     }
                 }
