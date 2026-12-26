@@ -40,6 +40,7 @@ class MainActivity : Activity() {
         return if (legacy.startsWith("sk-or-")) legacy else ""
     }
     private val worker = Executors.newSingleThreadExecutor()
+    private val requestInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private lateinit var log: LinearLayout
     private lateinit var input: EditText
     private lateinit var status: TextView
@@ -808,7 +809,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(3), 0, dp(3)); setTextIsSelectable(true)
         }
         container.addView(line)
-        while (container.childCount > 7) container.removeViewAt(0)
+        while (container.childCount > 24) container.removeViewAt(0)
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -869,8 +870,8 @@ class MainActivity : Activity() {
         appendSection(prompt, 1000)
         appendSection(scene, 5500)
         appendSection(memory, 150)
-        appendSection(web, 150)
-        appendSection(references, 100)
+        appendSection(web, 2500)
+        appendSection(references, 1500)
         appendSection(suffix, 100)
         return out.toString()
     }
@@ -916,6 +917,10 @@ class MainActivity : Activity() {
     private fun sendRequest() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty()) return
+        if (requestInFlight.get()) {
+            appendLiveActivityLog("СИСТЕМА", "Предыдущий запрос ещё выполняется. Дождись его завершения.")
+            return
+        }
         val imageForRequest = visualCapture
 
         // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
@@ -927,6 +932,7 @@ class MainActivity : Activity() {
             return
         }
         if (imageForRequest == null && shouldDispatchAutonomously) {
+            if (!requestInFlight.compareAndSet(false, true)) return
             input.setText("")
             addMessage("Ты", prompt)
             startLiveActivity("Аша выполняет задачу", "Подключаю автономного агента и отслеживаю этапы в реальном времени.")
@@ -943,9 +949,12 @@ class MainActivity : Activity() {
                             addMessage("Ashen AI", "Не удалось запустить автономную задачу: ${error.javaClass.simpleName}. Проверь настройки GitHub и повтори попытку.")
                             status.text = "Ошибка запуска автономного режима"
                         }
+                    } finally {
+                        requestInFlight.set(false)
                     }
                 }
             } catch (error: Exception) {
+                requestInFlight.set(false)
                 addMessage("Ashen AI", "Не удалось запустить фоновую задачу: ${error.javaClass.simpleName}")
                 status.text = "Ошибка запуска автономного режима"
             }
@@ -995,6 +1004,7 @@ class MainActivity : Activity() {
             addMessage("Ashen AI", "Добавь хотя бы один API-ключ — Groq или OpenRouter — в «Настройки».")
             return
         }
+        if (!requestInFlight.compareAndSet(false, true)) return
         input.setText("")
         if (imageForRequest != null) visualCapture = null
         addMessage("Ты", prompt)
@@ -1420,6 +1430,8 @@ runOnUiThread {
                     status.text = "Ошибка запроса к ИИ"
                     addMessage("Ashen AI", "Не удалось получить ответ (${e.javaClass.simpleName}). Причина: $reason")
                 }
+            } finally {
+                requestInFlight.set(false)
             }
         }
     }
