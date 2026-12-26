@@ -1192,7 +1192,8 @@ class MainActivity : Activity() {
                                     !contentIsValidJson || finishReason == "length") {
                                     val diagnostic = "Непригодный ответ: finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson"
                                     failures.add("$providerName returned unusable completion ($diagnostic)")
-                                    providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "transport_or_parse_error", responseCode, diagnostic))
+                                    val outcome = if (finishReason == "length" || !contentIsPresent) "incomplete_completion" else "invalid_completion"
+                                    providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, outcome, responseCode, diagnostic))
                                     runOnUiThread { appendLiveActivityLog("ОТВЕТ ПРОВАЙДЕРА", "$providerName · HTTP $responseCode · $diagnostic", true) }
                                     continue
                                 }
@@ -1428,9 +1429,20 @@ class MainActivity : Activity() {
                             .put("messages", reviewMessages).put("temperature", 0.1)
                             .put("max_tokens", 350)
                             .put("response_format", JSONObject().put("type", "json_object"))
-                        val reviewResult = executeProviderRequest(
-                            reviewBody, excludedProvider = activeProvider, purpose = "independent_review"
-                        )
+                        var reviewResult: Triple<Int, String, String>
+                        try {
+                            reviewResult = executeProviderRequest(
+                                reviewBody, excludedProvider = activeProvider, purpose = "independent_review"
+                            )
+                        } catch (firstReviewError: Exception) {
+                            if (!firstReviewError.message.orEmpty().contains("finish_reason=length")) throw firstReviewError
+                            runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Ответ обрезан лимитом генерации. Повторяю один раз с увеличенным лимитом 1200 токенов.", true) }
+                            val expandedReviewBody = JSONObject(reviewBody.toString()).put("max_tokens", 1200)
+                            reviewResult = executeProviderRequest(
+                                expandedReviewBody, excludedProvider = activeProvider,
+                                allowTransientRetry = false, purpose = "independent_review"
+                            )
+                        }
                         if (reviewResult.first in 200..299) {
                             val reviewRoot = JSONObject(reviewResult.second)
                             val reviewMessage = reviewRoot.optJSONArray("choices")
