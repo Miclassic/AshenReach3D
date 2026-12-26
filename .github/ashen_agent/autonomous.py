@@ -181,11 +181,14 @@ def safe_planner_preview(answer, limit=360):
     return re.sub(r"\s+", " ", preview).strip()[:limit]
 
 
-def plan(goal, state, completed):
-    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. Prefer correctness, stability and explicit TODO/FIXME items. Avoid broad rewrites and do not repeat completed tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output one decision: TASK: followed by a precise implementation request. You may also return JSON with action='TASK' and task='...' or action='DONE'. Do not include reasoning."""
-    prompt = ("USER GOAL:\n"+goal[:2500]+"\n\nCOMPLETED TASKS:\n"+
-              ("\n".join(completed) if completed else "(none)")+
-              "\n\nREPOSITORY EVIDENCE:\n"+state[:12500])
+def plan(goal, state, completed, skipped=None):
+    skipped = skipped or []
+    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. Before proposing a task, inspect the supplied declarations and implementation evidence: do NOT select a function, behavior, or TODO that is already implemented. Do not select a task merely because a function name appears in the source. Every task must describe a specific missing behavior or defect and require an observable source-code change. Prefer correctness, stability and explicit TODO/FIXME items. Avoid broad rewrites and do not repeat completed or rejected/no-op tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output one decision: TASK: followed by a precise implementation request. You may also return JSON with action='TASK' and task='...' or action='DONE'. Do not include reasoning."""
+    prompt = ("USER GOAL:\\n"+goal[:2500]+"\\n\\nCOMPLETED TASKS:\\n"+
+              ("\\n".join(completed) if completed else "(none)")+
+              "\\n\\nREJECTED OR NO-OP TASKS (do not repeat):\\n"+
+              ("\\n".join(skipped[-8:]) if skipped else "(none)")+
+              "\\n\\nREPOSITORY EVIDENCE:\\n"+state[:12500])
     answer = ask(system,prompt,512)
     try:
         return parse_planner_response(answer)
@@ -193,6 +196,20 @@ def plan(goal, state, completed):
         print("PLANNER_FORMAT_ERROR: " + str(exc), flush=True)
         print("PLANNER_RESPONSE_PREVIEW: " + safe_planner_preview(answer), flush=True)
         raise RuntimeError(str(exc)) from exc
+
+
+def is_noop_response(output):
+    """Identify explicit model no-op responses so the planner can choose another task."""
+    text = str(output or "").lower()
+    markers = (
+        "groq returned no unified diff:",
+        "no changes needed",
+        "already implements the required behavior",
+        "already implemented",
+        "nothing to change",
+        "no source diff",
+    )
+    return any(marker in text for marker in markers)
 
 def review(task, patch, build_log, test_log):
     system = """You are an independent ASHEN ENGINE code reviewer. Review only the supplied diff and actual build/test output. Check for invented APIs, compile/runtime hazards, unsafe native resource handling, unrelated edits and regressions. Output exactly APPROVE only when the patch is plausibly safe and both build and tests passed. Otherwise output FIX: plus concise actionable findings. Do not request new dependencies, paid services, secrets, or edits outside app source."""
@@ -208,12 +225,12 @@ def main():
     if not goal:
         raise RuntimeError("ASHEN_GOAL is empty.")
     limit = max(1,min(4,int(os.environ.get("ASHEN_MAX_TASKS","2"))))
-    completed, accepted = [], 0
+    completed, skipped, accepted = [], [], 0
     event("SYSTEM", f"Автономная сессия запущена; лимит задач: {limit}.")
     for index in range(limit):
         event("ARCHITECT", f"Анализирую репозиторий и выбираю задачу {index + 1} из {limit}.")
         try:
-            task = plan(goal,snapshot(),completed)
+            task = plan(goal,snapshot(),completed,skipped)
         except Exception as exc:
             print("PLANNER_STOPPED: "+str(exc))
             event("ERROR", "Планировщик остановился; подробности доступны в Actions.")
@@ -233,8 +250,13 @@ def main():
                               check=False,timeout=1500,env=env)
             if code:
                 print("ENGINEER_STOPPED:\n"+build[-5000:])
-                event("ERROR", "Разработчик не смог завершить изменение; откатываю задачу.")
                 run(["git","reset","--hard",base])
+                if is_noop_response(build):
+                    skipped.append(task)
+                    print("NO_OP_TASK_REJECTED: planner will select a different evidence-based task.")
+                    event("ARCHITECT", "Поведение уже реализовано или diff отсутствует; выбираю другую задачу.")
+                    continue
+                event("ERROR", "Разработчик не смог завершить изменение; откатываю задачу.")
                 break
             event("TESTER", "Запускаю Android unit-тесты.")
             code, tests = run(["gradle","--no-daemon","testDebugUnitTest"],
