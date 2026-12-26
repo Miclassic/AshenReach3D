@@ -36,6 +36,7 @@ class PlannerResponseTests(unittest.TestCase):
         self.assertIn("NOT prerequisites", policy)
         self.assertIn("user's explicit engineering goal", policy)
         self.assertIn("Existing functions are expected extension points", policy)
+        self.assertIn("under 700 characters", policy)
 
     def test_planner_accepts_feature_task_without_defect_evidence(self):
         from unittest.mock import patch
@@ -83,9 +84,15 @@ class PlannerResponseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             autonomous.parse_planner_response("TASK: Fix it.")
 
-    def test_rejects_overlong_task(self):
+    def test_accepts_detailed_feature_task_over_900_chars(self):
+        task = ("Extend MeshData in app/src/main/java/com/ashen/ai/MeshData.kt " +
+                "to store an independent base color for each submesh. " + ("detail " * 150))
+        self.assertGreater(len(task), 900)
+        self.assertEqual(autonomous.parse_planner_response("TASK: " + task), task)
+
+    def test_rejects_extremely_overlong_task(self):
         with self.assertRaises(ValueError):
-            autonomous.parse_planner_response("TASK: " + ("x" * 901))
+            autonomous.parse_planner_response("TASK: " + ("x" * 1801))
 
     def test_noop_response_detects_existing_implementation(self):
         self.assertTrue(autonomous.is_noop_response(
