@@ -897,16 +897,22 @@ class MainActivity : Activity() {
                                 val choice = choices?.optJSONObject(0)
                                 val message = choice?.optJSONObject("message")
                                 val content = message?.opt("content")
-                                val contentIsPresent = when (content) {
-                                    is String -> content.isNotBlank()
-                                    is JSONArray -> (0 until content.length()).any { index ->
-                                        content.optJSONObject(index)?.optString("text")?.isNotBlank() == true
-                                    }
-                                    else -> false
-                                }
+                                val contentText = when (content) {
+                                    is String -> content
+                                    is JSONArray -> (0 until content.length()).mapNotNull { index ->
+                                        content.optJSONObject(index)?.optString("text")?.takeIf { it.isNotBlank() }
+                                    }.joinToString("\\n")
+                                    else -> ""
+                                }.trim()
+                                val contentIsPresent = contentText.isNotBlank()
                                 val finishReason = choice?.optString("finish_reason").orEmpty()
-                                if (completion == null || choice == null || !contentIsPresent || finishReason == "length") {
-                                    failures.add("$providerName returned unusable completion (finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent)")
+                                val jsonContent = contentText.substringAfter("{", "").let {
+                                    if (it.isNotEmpty()) "{$it" else contentText
+                                }.substringBeforeLast("}") + "}"
+                                val contentIsValidJson = try { JSONObject(jsonContent); true } catch (_: Exception) { false }
+                                if (completion == null || choice == null || !contentIsPresent ||
+                                    !contentIsValidJson || finishReason == "length") {
+                                    failures.add("$providerName returned unusable completion (finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson)")
                                     continue
                                 }
                                 return Triple(responseCode, responseBody, providerName)
