@@ -40,6 +40,9 @@ jobs:
           ref: ${{ inputs.target_branch }}
           fetch-depth: 0
 
+      - name: Initialize live progress channel
+        run: git push --force origin HEAD:refs/heads/ashen-progress
+
       - name: Validate agent scripts
         run: python3 -m py_compile .github/ashen_agent/autonomous.py .github/ashen_agent/repair.py
 
@@ -74,6 +77,7 @@ jobs:
       - name: Run autonomous plan, implementation, tests and independent review
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
           ASHEN_GOAL: ${{ inputs.goal }}
           ASHEN_MAX_TASKS: ${{ inputs.max_tasks }}
         run: |
