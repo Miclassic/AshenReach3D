@@ -44,6 +44,17 @@ class PlannerResponseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             autonomous.parse_planner_response("TASK: " + ("x" * 901))
 
+    def test_noop_response_detects_existing_implementation(self):
+        self.assertTrue(autonomous.is_noop_response(
+            "Groq returned no unified diff: No changes needed; function already implements the required behavior."))
+
+    def test_noop_response_does_not_match_real_patch_failure(self):
+        self.assertFalse(autonomous.is_noop_response(
+            "Groq API HTTP 429: rate limit exceeded"))
+
+    def test_noop_response_detects_empty_source_diff(self):
+        self.assertTrue(autonomous.is_noop_response("NO_SOURCE_DIFF: stopping without recording success."))
+
     def test_preview_redacts_credentials(self):
         preview = autonomous.safe_planner_preview(
             "token=ghp_abcdefghijklmnopqrstuvwxyz123456 password=hunter2")
