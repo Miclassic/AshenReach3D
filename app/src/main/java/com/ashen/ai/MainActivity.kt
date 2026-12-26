@@ -1066,7 +1066,7 @@ class MainActivity : Activity() {
                             .put(JSONObject().put("role", "system").put("content", reviewSystem))
                             .put(JSONObject().put("role", "user").put("content",
                                 "ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n" + prompt.take(1800) +
-                                "\\n\\nПРЕДЛОЖЕННЫЙ ОТВЕТ:\\n" + parsed.toString().take(5000)))
+                                "\n\nПРЕДЛОЖЕННЫЙ ОТВЕТ:\n" + parsed.toString().take(5000)))
                         val reviewBody = JSONObject().put("model", "openrouter/free")
                             .put("messages", reviewMessages).put("temperature", 0.1)
                             .put("max_tokens", 350)
