@@ -38,8 +38,8 @@ def context_files(paths, task):
             lines = pathlib.Path(target).read_text(errors="replace").splitlines()
         except OSError as exc:
             raise RuntimeError("Could not read planner target " + target + ": " + str(exc))
-        excerpt = (f"--- COMPLETE NUMBERED TARGET FILE: {target} (1-{len(lines)}) ---\\n" +
-                   "\\n".join(f"{number + 1}: {line}" for number, line in enumerate(lines)))
+        excerpt = (f"--- COMPLETE NUMBERED TARGET FILE: {target} (1-{len(lines)}) ---\n" +
+                   "\n".join(f"{number + 1}: {line}" for number, line in enumerate(lines)))
         if len(excerpt) > MAX_TOTAL:
             raise RuntimeError(
                 f"Complete target file {target} is {len(excerpt)} chars, above safe "
