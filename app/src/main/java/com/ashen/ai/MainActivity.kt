@@ -1085,7 +1085,7 @@ runOnUiThread {
                 }
                 return
             }
-            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-autonomous.yml/dispatches").openConnection() as HttpURLConnection).apply {
+            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/468653260/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 20000
@@ -1125,6 +1125,12 @@ runOnUiThread {
                     403 -> {
                         addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 403). Проверь, что fine-grained token имеет Actions: Read and write для этого репозитория. " + detail.take(400))
                         status.text = "Недостаточно прав GitHub"
+                    }
+                    422 -> {
+                        prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
+                        playEventSound("error")
+                        addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 422) для workflow ID 468653260 при ref=main. Это активный workflow с workflow_dispatch; ответ GitHub: " + detail.take(500) + " Проверь, что приложение обновлено до сборки с этим маршрутом.")
+                        status.text = "GitHub отклонил запуск workflow"
                     }
                     else -> {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
