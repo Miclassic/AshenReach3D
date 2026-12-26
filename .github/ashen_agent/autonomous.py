@@ -8,7 +8,7 @@ MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 def event(role, message):
     """Emit concise, factual progress markers for the in-app activity feed."""
     clean_role = re.sub(r"[^A-Z0-9_]", "_", str(role).upper())[:24]
-    clean_message = re.sub(r"[\\r\\n|]+", " ", str(message)).strip()[:220]
+    clean_message = re.sub(r"[\r\n|]+", " ", str(message)).strip()[:220]
     print(f"ASHEN_EVENT|{clean_role}|{clean_message}", flush=True)
 
 def run(cmd, check=True, timeout=900, env=None):
@@ -112,6 +112,7 @@ def main():
             task = plan(goal,snapshot(),completed)
         except Exception as exc:
             print("PLANNER_STOPPED: "+str(exc))
+            event("ERROR", "Планировщик остановился: " + str(exc))
             break
         if not task:
             print("AUTONOMOUS_QUEUE_EMPTY: no further safe task identified.")
@@ -128,6 +129,7 @@ def main():
                               check=False,timeout=1500,env=env)
             if code:
                 print("ENGINEER_STOPPED:\n"+build[-5000:])
+                event("ERROR", "Разработчик не смог завершить изменение; откатываю задачу.")
                 run(["git","reset","--hard",base])
                 break
             event("TESTER", "Запускаю Android unit-тесты.")
@@ -146,12 +148,14 @@ def main():
                     check=False,timeout=1200,env=fix_env)
                 if fix_code:
                     print("TEST_REPAIR_FAILED:\n"+fix_log[-4000:])
+                    event("ERROR", "Исправление тестовой ошибки не удалось; изменения отменены.")
                     run(["git","reset","--hard",base])
                     break
                 code, tests = run(["gradle","--no-daemon","testDebugUnitTest"],
                                   check=False,timeout=1200)
                 if code:
                     print("UNIT_TESTS_STILL_FAIL:\n"+tests[-5000:])
+                    event("ERROR", "Unit-тесты всё ещё не проходят; изменения отменены.")
                     run(["git","reset","--hard",base])
                     break
                 build += "\nBounded unit-test repair:\n" + fix_log[-2500:]
@@ -192,6 +196,7 @@ def main():
                 verdict = review(task,patch,build,tests)
                 if not verdict.startswith("APPROVE"):
                     print("REVIEW_REJECTED_AFTER_REPAIR: "+verdict[:1800])
+                    event("ERROR", "Ревьюер отклонил изменения после корректирующей попытки.")
                     run(["git","reset","--hard",base])
                     break
             event("REVIEWER", "Независимая проверка одобрила изменения.")
