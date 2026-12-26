@@ -92,7 +92,7 @@ object ReferenceResearch {
         task = ("Implement per-component color support for a chair model, inspect meshes "
                 "and materials, add unit and integration tests.")
         from unittest.mock import patch
-        with patch.object(repair.pathlib.Path, "read_text",
+        with patch.object(repair.pathlib.Path, "read_text", autospec=True,
                           side_effect=lambda self, **kwargs: sources[str(self)]):
             files, index = repair.context_files([test, furniture, studio, mesh], task)
         selected = list(files)
