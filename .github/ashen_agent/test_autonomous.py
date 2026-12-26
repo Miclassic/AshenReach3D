@@ -15,6 +15,26 @@ class PlannerResponseTests(unittest.TestCase):
     def test_diagnostic_goal_does_not_capture_regular_build_task(self):
         self.assertFalse(autonomous.is_diagnostic_goal("Add a keyboard model unit test"))
 
+    def test_negated_diagnostic_mode_stays_in_engineering_mode(self):
+        self.assertFalse(autonomous.is_diagnostic_goal(
+            "Переключись в режим автономной разработки, не в режим диагностики"))
+
+    def test_negated_diagnostic_instruction_stays_in_engineering_mode(self):
+        self.assertFalse(autonomous.is_diagnostic_goal(
+            "Не запускай диагностику, найди и исправь причину падения sendRequest"))
+
+    def test_english_negated_diagnostics_stays_in_engineering_mode(self):
+        self.assertFalse(autonomous.is_diagnostic_goal(
+            "Switch to autonomous development, not in diagnostic mode"))
+
+    def test_explicit_fix_request_is_not_diagnostics(self):
+        self.assertFalse(autonomous.is_diagnostic_goal(
+            "Проверь код и исправь подтверждённую ошибку"))
+
+    def test_affirmative_diagnostics_still_selects_diagnostic_mode(self):
+        self.assertTrue(autonomous.is_diagnostic_goal(
+            "Проведи полную диагностику ASHEN ENGINE"))
+
     def test_exact_done(self):
         self.assertIsNone(autonomous.parse_planner_response("DONE"))
 
