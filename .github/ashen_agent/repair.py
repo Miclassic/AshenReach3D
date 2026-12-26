@@ -6,11 +6,11 @@ ROOT = pathlib.Path(".")
 API = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("ASHEN_AGENT_MODEL", "openai/gpt-oss-120b")
 MAX_FILES = 8
-MAX_TOTAL = 12000
+MAX_TOTAL = 7500
 MAX_PROMPT_TOKENS = 5600
 MAX_COMPLETION_TOKENS = 1024
 TOKEN_CHARS_PER_TOKEN = 3  # Conservative preflight estimate; no tokenizer dependency.
-ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/main/cpp/", "app/src/main/shaders/")
+ALLOWED_PREFIXES = ("app/src/main/java/", "app/src/test/java/", "app/src/main/cpp/", "app/src/main/shaders/")
 ALLOWED_ROOT = {"app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
 DENIED = (".github/", "gradle/wrapper/", "local.properties", "keystore", ".jks", ".pem", ".env")
 
@@ -116,8 +116,18 @@ def context_files(paths, task):
                 "\n".join(f"{number}: {line}" for number, line in enumerate(lines, 1))
             )
             if total + len(excerpt) > MAX_TOTAL:
+                # Large engine files are common. Keep the requested file exact, but
+                # narrow its context to imports/types and the named function rather
+                # than refusing every feature task that touches a large activity or
+                # native renderer translation unit.
+                focused = focused_symbol_excerpt(path, lines, task)
+                excerpt = (
+                    f"--- FOCUSED TARGET CONTEXT: {path}, source lines={len(lines)} ---\n" +
+                    focused
+                )
+            if total + len(excerpt) > MAX_TOTAL:
                 raise RuntimeError(
-                    f"Complete target file {path} needs {len(excerpt)} chars; "
+                    f"Focused target context for {path} needs {len(excerpt)} chars; "
                     f"safe context budget is {MAX_TOTAL}. No API request was sent."
                 )
             files[path] = excerpt
@@ -151,11 +161,28 @@ def context_files(paths, task):
                           "repair", "improve", "make", "with", "from", "that",
                           "this", "into", "when", "then", "file", "code"}}
     cpp_task = bool(re.search(r"\b(c\+\+|cpp|native|vulkan|renderer|memory|pointer|resource|allocation|leak|destructor)\b", task, re.I))
+    component_color_task = bool(re.search(
+        r"\b(component|submesh|material|colou?r|tint|покомпонент|компонент|материал|цвет)\b",
+        task, re.I
+    ))
     anchors = {
         "scene_actions", "ashen_scene_actions", "applyagentactions",
         "findagenttarget", "add_object", "transform_object",
         "select_object", "rename_object", "delete_object", "set_camera"
     }
+    domain_anchors = ({
+        "scenecomponent", "meshsubmesh", "pbrmaterial", "trianglematerialslots",
+        "basecolor", "uploadmesh", "nativesetobjectmesh", "drawbatch",
+        "custommesh", "modernchair", "applyproceduralmaterial"
+    } if component_color_task else set())
+    component_color_file_hints = {
+        "meshdata.kt": 180,
+        "enginestudioactivity.kt": 150,
+        "nativeenginebridge.kt": 90,
+        "native_engine.cpp": 85,
+        "proceduralfurniture.kt": 65,
+    } if component_color_task else {}
+    all_anchors = anchors | domain_anchors
     ranked = []
     for p in paths:
         try:
@@ -166,16 +193,23 @@ def context_files(paths, task):
         searchable = lowpath + "\n" + "\n".join(lines).lower()
         score = sum(18 for term in terms if term in lowpath)
         score += min(36, sum(2 for term in terms if term in searchable))
-        score += sum(8 for anchor in anchors if anchor in lowpath)
+        score += sum(8 for anchor in all_anchors if anchor in lowpath)
+        score += component_color_file_hints.get(pathlib.PurePosixPath(p).name.lower(), 0)
         if p.endswith((".cpp", ".h")):
             score += 14 if cpp_task else 1
         elif p.endswith(".kt"):
             score += 1 if cpp_task else 3
-        # Strongly prefer files containing exact command-handler anchors.
-        if any(anchor in searchable for anchor in anchors):
+        # Production implementation files must precede tests even when the
+        # request itself mentions tests or diagnostics-related vocabulary.
+        if p.startswith("app/src/test/"):
+            score -= 120
+        elif p.startswith("app/src/main/"):
+            score += 30
+        # Strongly prefer files containing exact command-handler/domain anchors.
+        if any(anchor in searchable for anchor in all_anchors):
             score += 12
         ranked.append((score, p, lines))
-    ranked.sort(key=lambda item: (-item[0], item[1]))
+    ranked.sort(key=lambda item: (item[1].startswith("app/src/test/"), -item[0], item[1]))
     files, total, index = {}, 0, []
     if cpp_task:
         # Native lifetime audits need all Vulkan create/destroy/allocate/free/bind
@@ -241,7 +275,7 @@ def context_files(paths, task):
             continue
         # Exact handler anchors first; generic task words are only a fallback.
         hits = [i for i, line in enumerate(lines)
-                if any(anchor in line.lower() for anchor in anchors)]
+                if any(anchor in line.lower() for anchor in all_anchors)]
         if not hits:
             hits = [i for i, line in enumerate(lines)
                     if any(term in line.lower() for term in terms
@@ -458,7 +492,7 @@ def main():
         [{"path": p, "chars": len(v)} for p, v in files.items()]))
     system="""You are ASHEN ENGINE's autonomous Android/Kotlin/C++ repair engineer.
 Return only a valid Git unified diff. Do not return JSON, Markdown fences, prose, or apply_patch wrappers. For every file, emit "diff --git a/PATH b/PATH", then "--- a/PATH" and "+++ b/PATH". EVERY hunk header MUST have numeric ranges in exact Git format, such as "@@ -612,7 +612,9 @@"; a bare "@@" or "@@ ..." is invalid. Calculate old line numbers from the supplied numbered excerpts and calculate old/new line counts exactly from the hunk body. Hunk body lines must begin with one space (context), "+" (addition), or "-" (deletion). Do not escape Kotlin quotes with backslashes unless the source itself contains a backslash. Include enough unchanged context for git apply to locate the change. Never truncate the diff. If insufficient context to produce exact ranges, return an empty response.
-Use only provided source text. When a COMPLETE TARGET FILE is supplied, it is the authoritative full numbered source: use it for all line numbers and do not assume omitted code. If the complete target exceeds the safe context budget, the request must be rejected before the API call. For Vulkan lifecycle tasks, the context is a compact lifecycle index: it includes renderer handle declarations and every matching create/destroy/allocate/free/bind call with nearby numbered lines. Inspect all indexed sites together, and state uncertainty if a call site is absent. Other blocks are partial excerpts with original line numbers. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
+Use only provided source text. When a COMPLETE TARGET FILE is supplied, it is the authoritative full numbered source: use it for all line numbers and do not assume omitted code. When a FOCUSED TARGET CONTEXT is supplied, it contains selected source excerpts with original line numbers: do not assume omitted code, keep every hunk inside supplied lines, and return an empty response if the excerpt does not provide enough context for a safe exact patch. Large files are intentionally narrowed to the requested function/type instead of being rejected solely for file size. For Vulkan lifecycle tasks, the context is a compact lifecycle index: it includes renderer handle declarations and every matching create/destroy/allocate/free/bind call with nearby numbered lines. Inspect all indexed sites together, and state uncertainty if a call site is absent. Other blocks are partial excerpts with original line numbers. Return a minimal standard unified diff; never return whole-file replacements. Make the smallest correct change. Never invent APIs. Preserve unrelated code.
 You may edit only app/src/main/java/, app/src/main/cpp/, app/src/main/shaders/, and root app/build.gradle.kts, build.gradle.kts, settings.gradle.kts, gradle.properties. The native C++ engine in this repository is app/src/main/cpp/native_engine.cpp; use only paths actually listed in the supplied source index. Do not assume that external-looking paths such as src/renderer/Material.cpp exist. For C++/Vulkan tasks, prioritize the native .cpp/.h excerpts and preserve Vulkan handle lifetime rules: destroy bound resources before freeing their bound memory.
 Never edit workflows, secrets, signing, permissions, dependencies unless essential and explained. No downloads, obfuscated code, telemetry, credential access, destructive commands, or network exfiltration.
 Do not include secrets. Max 8 changed files. If insufficient context, return an empty patch and explain.
