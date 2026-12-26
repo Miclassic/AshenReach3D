@@ -1052,7 +1052,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .putBoolean("pending_visual_review", true)
                     .remove("last_viewport_review_image").remove("last_viewport_review_error")
                     .apply()
-                surfaceView.postDelayed({ captureViewportForReview() }, 1000L)
+                surfaceView.postDelayed({
+                    try { captureViewportForReview() }
+                    catch (t: Throwable) {
+                        getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                            .putString("last_viewport_review_error", "Ошибка захвата кадра: ${t.javaClass.name}: ${t.message ?: "без подробностей"}")
+                            .apply()
+                    }
+                }, 1000L)
             } else if ((0 until actions.length()).any {
                     val type = actions.optJSONObject(it)?.optString("type")
                     type == "create_room_demo" || type == "redesign_lamp"
@@ -1063,9 +1070,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .putString("last_viewport_review_error", "Команда не была применена, поэтому визуальная проверка не запускалась.")
                     .apply()
             }
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             editStartState = null
-            android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (t.message ?: t.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
+            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                .putString("last_apply_report", "Ошибка применения команд: ${t.javaClass.name}: ${t.message ?: "без подробностей"}")
+                .apply()
         }
     }
 
