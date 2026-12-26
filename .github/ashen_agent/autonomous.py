@@ -121,21 +121,78 @@ def snapshot():
             "\n\nRECENT COMMITS:\n"+commits+
             "\n\nDECLARATIONS AND TODO MARKERS:\n"+symbols[:9000])
 
+def validate_planner_task(candidate):
+    if not isinstance(candidate, str):
+        raise ValueError("Planner task must be text.")
+    task = re.sub(r"\s+", " ", candidate).strip().strip(chr(34) + chr(39) + chr(96))
+    if not 20 <= len(task) <= 900:
+        raise ValueError("Planner task is outside safe length bounds.")
+    return task
+
+
+def parse_planner_response(answer):
+    """Parse a bounded task decision while tolerating common model formatting."""
+    if not isinstance(answer, str) or not answer.strip():
+        raise ValueError("Planner returned no usable text.")
+    raw = answer.strip()
+    if raw.startswith("{"):
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError):
+            payload = None
+        if isinstance(payload, dict):
+            action = str(payload.get("action", payload.get(
+                "decision", payload.get("status", "")))).strip().upper()
+            if action in ("DONE", "NO_TASK", "NO_SAFE_TASK"):
+                return None
+            if action in ("TASK", "IMPLEMENT"):
+                candidate = payload.get("task", payload.get("description", ""))
+                return validate_planner_task(candidate)
+    fence = chr(96) * 3
+    cleaned = re.sub(r"^" + re.escape(fence) + r"(?:json|text)?\s*|\s*" +
+                     re.escape(fence) + r"$", "", raw, flags=re.IGNORECASE).strip()
+    if re.fullmatch(r"(?:DONE|NO_TASK|NO_SAFE_TASK)[.!]?", cleaned, re.IGNORECASE):
+        return None
+    lines = cleaned.splitlines()
+    for index, line in enumerate(lines):
+        normalized = line.strip().strip("*_ " + chr(96))
+        if re.fullmatch(r"TASK", normalized, re.IGNORECASE):
+            return validate_planner_task("\n".join(lines[index + 1:]).strip())
+        match = re.match(
+            r"^\s*(?:[-*]\s*)?(?:#{1,6}\s*)?\*{0,2}TASK\*{0,2}\s*(?::|[-—]\s+)(.*)$",
+            line, re.IGNORECASE)
+        if match:
+            candidate = match.group(1).strip()
+            if not candidate:
+                candidate = "\n".join(lines[index + 1:]).strip()
+            return validate_planner_task(candidate)
+    raise ValueError("Planner response contained neither a TASK decision nor DONE.")
+
+
+def safe_planner_preview(answer, limit=360):
+    """Return a short diagnostic excerpt with common credentials redacted."""
+    preview = re.sub(r"[\x00-\x1f\x7f]+", " ", str(answer))
+    preview = re.sub(
+        r"(?i)\b(?:gsk_[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\s+[^\s,;]+)",
+        "[REDACTED]", preview)
+    preview = re.sub(
+        r"(?i)\b(api[_-]?key|token|password|secret)\b(\s*[:=]\s*)[^\s,;]+",
+        r"\1\2[REDACTED]", preview)
+    return re.sub(r"\s+", " ", preview).strip()[:limit]
+
+
 def plan(goal, state, completed):
-    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. Prefer correctness, stability and explicit TODO/FIXME items. Avoid broad rewrites and do not repeat completed tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output exactly one line: TASK: followed by a precise implementation request. No other text."""
+    system = """You are ASHEN ENGINE's planning agent, not a coding agent. Select ONE small, concrete engineering task supported by the supplied repository evidence and the user's goal. Use only existing source files, APIs and dependencies. Never invent capabilities, tests, network access, paid services or missing APIs. Prefer correctness, stability and explicit TODO/FIXME items. Avoid broad rewrites and do not repeat completed tasks. If no safe evidence-based task remains, output exactly DONE. Otherwise output one decision: TASK: followed by a precise implementation request. You may also return JSON with action='TASK' and task='...' or action='DONE'. Do not include reasoning."""
     prompt = ("USER GOAL:\n"+goal[:2500]+"\n\nCOMPLETED TASKS:\n"+
               ("\n".join(completed) if completed else "(none)")+
               "\n\nREPOSITORY EVIDENCE:\n"+state[:12500])
     answer = ask(system,prompt,512)
-    if answer.strip().upper() == "DONE":
-        return None
-    match = re.search(r"(?im)^TASK:\\s*(.+)$",answer)
-    if not match:
-        raise RuntimeError("Planner response was not TASK: or DONE.")
-    task = match.group(1).strip()
-    if not 20 <= len(task) <= 900:
-        raise RuntimeError("Planner task is outside safe length bounds.")
-    return task
+    try:
+        return parse_planner_response(answer)
+    except ValueError as exc:
+        print("PLANNER_FORMAT_ERROR: " + str(exc), flush=True)
+        print("PLANNER_RESPONSE_PREVIEW: " + safe_planner_preview(answer), flush=True)
+        raise RuntimeError(str(exc)) from exc
 
 def review(task, patch, build_log, test_log):
     system = """You are an independent ASHEN ENGINE code reviewer. Review only the supplied diff and actual build/test output. Check for invented APIs, compile/runtime hazards, unsafe native resource handling, unrelated edits and regressions. Output exactly APPROVE only when the patch is plausibly safe and both build and tests passed. Otherwise output FIX: plus concise actionable findings. Do not request new dependencies, paid services, secrets, or edits outside app source."""
