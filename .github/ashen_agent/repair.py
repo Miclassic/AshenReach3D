@@ -33,7 +33,7 @@ def tracked_sources():
 def resolve_requested_targets(paths, task):
     """Resolve source paths explicitly named by the planner; never add unrelated files."""
     mentioned = re.findall(
-        r"[A-Za-z0-9_./-]+\\.(?:cpp|h|hpp|kt|vert|frag)", task
+        r"[A-Za-z0-9_./-]+\.(?:cpp|h|hpp|kt|vert|frag)", task
     )
     resolved = []
     for raw in mentioned:
@@ -53,21 +53,21 @@ def resolve_requested_targets(paths, task):
 def focused_symbol_excerpt(path, lines, task):
     """Return imports/type declarations plus one requested Kotlin/Java function."""
     symbols = re.findall(
-        r"(?i)(?:function|method|fun)\\s+([A-Za-z_][A-Za-z0-9_]*)", task
+        r"(?i)(?:function|method|fun)\s+([A-Za-z_][A-Za-z0-9_]*)", task
     )
     if not symbols:
-        symbols = re.findall(r"\\b([A-Za-z_][A-Za-z0-9_]*)\\s*\\(", task)
+        symbols = re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", task)
     symbol = next((name for name in symbols
-                   if any(re.search(r"\\bfun\\s+" + re.escape(name) + r"\\s*\\(", line)
+                   if any(re.search(r"\bfun\s+" + re.escape(name) + r"\s*\(", line)
                           for line in lines)), None)
     selected = set()
     for i, line in enumerate(lines):
         if (line.startswith("package ") or line.startswith("import ")
-                or re.match(r"\\s*(?:(?:data|sealed)\\s+)?(?:class|object|interface|enum\\s+class)\\s+", line)):
+                or re.match(r"\s*(?:(?:data|sealed)\s+)?(?:class|object|interface|enum\s+class)\s+", line)):
             selected.add(i)
     if symbol:
         start = next(i for i, line in enumerate(lines)
-                     if re.search(r"\\bfun\\s+" + re.escape(symbol) + r"\\s*\\(", line))
+                     if re.search(r"\bfun\s+" + re.escape(symbol) + r"\s*\(", line))
         brace_count = 0
         opened = False
         end = min(len(lines) - 1, start + 120)
@@ -90,7 +90,7 @@ def focused_symbol_excerpt(path, lines, task):
             )
         for hit in hits[:2]:
             selected.update(range(max(0, hit - 10), min(len(lines), hit + 21)))
-    return "\\n".join(f"{i+1}: {lines[i]}" for i in sorted(selected))
+    return "\n".join(f"{i+1}: {lines[i]}" for i in sorted(selected))
 
 
 def context_files(paths, task):
