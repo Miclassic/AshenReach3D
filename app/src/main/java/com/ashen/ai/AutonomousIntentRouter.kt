@@ -11,13 +11,13 @@ object AutonomousIntentRouter {
         """(?iuU)\b(?:ashen|engine|код|репозитор[\p{L}\p{N}_]*|исходник[\p{L}\p{N}_]*|проект[\p{L}\p{N}_]*)\b"""
     )
     private val actionVerb = Regex(
-        """(?iuU)\b(?:проведи|запусти|начни|выполни|сделай|выполнить|запустить|run|start|perform)\\b"""
+        """(?iuU)\b(?:проведи|запусти|начни|выполни|сделай|выполнить|запустить|run|start|perform)\b"""
     )
     private val diagnostic = Regex(
         """(?iuU)\b(?:полную\s+)?(?:автономную\s+)?(?:диагностик[\p{L}\p{N}_]*|провер[\p{L}\p{N}_]*|аудит[\p{L}\p{N}_]*|audit|diagnos(?:is|tics)|check(?:up)?)\b"""
     )
     private val autonomousAction = Regex(
-        """(?iuU)\b(?:запусти|начни|оставь|поручи|продолжай|выполняй|run|start|keep)\\b"""
+        """(?iuU)\b(?:запусти|начни|оставь|поручи|продолжай|выполняй|run|start|keep)\b"""
     )
     private val autonomousWork = Regex(
         """(?iuU)\b(?:автономн[\p{L}\p{N}_]*|самостоятельн[\p{L}\p{N}_]*|работать\s+несколько\s+часов|autonomous\s+(?:development|work)|work\s+for\s+hours)\b"""
