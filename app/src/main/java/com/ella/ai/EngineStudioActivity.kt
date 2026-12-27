@@ -1145,8 +1145,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             (surfaceView.width.toFloat() / surfaceView.height.toFloat()).coerceIn(0.35f, 3f) else 1f
         val limitingAspect = minOf(1f, aspect)
         val requiredDepth = radius + (1.55f * radius) / (0.72f * limitingAspect)
-        // Keep a generous framing margin so the QA capture includes peripheral room objects.
-        cameraZoom = (4.2f / (requiredDepth * 1.30f)).coerceIn(0.15f, 8f)
+        // Frame the created assembly tightly from a top-three-quarter angle so the QA capture
+        // can read individual parts (keycaps etc.), not a distant oblique sliver.
+        cameraYaw = 0.65f
+        cameraPitch = 0.72f
+        cameraZoom = (4.2f / (requiredDepth * 1.08f)).coerceIn(0.15f, 8f)
         setCameraLookAt(targetX, targetY, targetZ, 4.2f / cameraZoom)
         NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
         NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
