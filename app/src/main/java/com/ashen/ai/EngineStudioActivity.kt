@@ -1172,7 +1172,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     }
                     "procedural_mesh" -> {
                         val mesh = preparedMeshes[i] ?: continue
-                        if (sceneObjects.size >= 256) continue
+                        val assemblyId = action.optString("assembly_id").trim().take(64)
+                        if (sceneObjects.size >= 256) {
+                            if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
+                            continue
+                        }
                         val id = nextObjectId++
                         val x = action.optDouble("x", 0.0).toFloat().coerceIn(-5f, 5f)
                         val y = action.optDouble("y", 0.0).toFloat().coerceIn(-5f, 5f)
@@ -1182,7 +1186,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         val rotationY = action.optDouble("rotation_y", 0.0).toFloat()
                         val rotationZ = action.optDouble("rotation_z", 0.0).toFloat()
                         val material = action.optString("material").trim().lowercase()
-                        val assemblyId = action.optString("assembly_id").trim().take(64)
                         val created = try { NativeEngineBridge.nativeAddObject(id, x, y, z, scale, 0) } catch (_: Throwable) { false }
                         if (!created) {
                             if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
@@ -1325,8 +1328,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val rejected = actions.optJSONObject(index)
                 val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
                 val reason = when (type) {
-                    "create_room_demo" -> "сборка или загрузка детали не прошла проверку либо превышен лимит сцены"
-                    "redesign_lamp" -> "замена лампы не прошла проверку геометрии/загрузки либо превышен лимит"
                     "procedural_mesh", "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
                     "add_object" -> "тип примитива не поддерживается, достигнут лимит сцены или создание не удалось"
                     "transform_object", "select_object", "rename_object", "delete_object" -> "цель не найдена или параметры команды некорректны"
@@ -1353,11 +1354,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .remove("last_viewport_review_image").remove("last_viewport_review_error")
                     .apply()
                 surfaceView.postDelayed({ captureViewportForReview() }, 1000L)
-            } else if (createdIds.isNotEmpty()) {
+            } else if (actions.length() > 0) {
                 getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
                     .putBoolean("pending_visual_review", false)
                     .remove("visual_review_reference").remove("visual_review_prompt")
-                    .putString("last_viewport_review_error", "Команда не была применена, поэтому визуальная проверка не запускалась.")
+                    .putString("last_viewport_review_error", "Новая геометрия не была создана: операции не прошли проверку или загрузку. Существующая сцена сохранена.")
                     .apply()
             }
         } catch (e: Exception) {
