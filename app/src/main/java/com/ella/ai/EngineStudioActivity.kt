@@ -1196,6 +1196,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             val preparedMeshes = mutableMapOf<Int, MeshData>()
             val failedAssemblyIds = mutableSetOf<String>()
+            val prepareFailures = mutableMapOf<Int, String>()
             val assemblyActionIndexes = mutableMapOf<String, MutableList<Int>>()
             val validMaterials = agentMaterialNames
             for (index in 0 until actions.length()) {
@@ -1203,11 +1204,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 if (item.optString("type") != "procedural_mesh") continue
                 val assemblyId = item.optString("assembly_id").trim().take(64)
                 if (assemblyId.isNotBlank()) assemblyActionIndexes.getOrPut(assemblyId) { mutableListOf() }.add(index)
-                val material = item.optString("material").trim().lowercase()
+                val material = normalizeMaterialName(item.optString("material").trim().lowercase())
+                if (material.isNotBlank()) item.put("material", material)
                 try {
                     require(material.isBlank() || material in validMaterials) { "Unsupported material: $material" }
                     preparedMeshes[index] = ProceduralMeshFactory.fromAction(item)
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    prepareFailures[index] = t.message ?: t.javaClass.simpleName
                     if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
                 }
             }
@@ -1437,7 +1440,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val rejected = actions.optJSONObject(index)
                 val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
                 val reason = when (type) {
-                    "procedural_mesh", "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
+                    "procedural_mesh", "set_mesh" -> prepareFailures[index]
+                        ?: "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
                     "add_object" -> "тип примитива не поддерживается, достигнут лимит сцены или создание не удалось"
                     "transform_object", "select_object", "rename_object", "delete_object" -> "цель не найдена или параметры команды некорректны"
                     else -> "команда не поддерживается или её параметры отклонены"
@@ -1517,6 +1521,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         "white", "black", "yellow", "purple", "orange", "pink", "brown", "gray",
         "silver", "gold", "teal", "cream", "glow"
     )
+
+    /** Maps common model-invented material names onto the supported palette so a whole
+     *  assembly is not atomically rejected over a synonym (e.g. beige -> cream). */
+    private fun normalizeMaterialName(raw: String): String = when (raw) {
+        "beige", "tan", "sand", "бежевый" -> "cream"
+        "dark", "darkgray", "darkgrey", "charcoal" -> "gray"
+        "light", "lightgray", "lightgrey", "offwhite" -> "white"
+        "metallic", "steel", "iron", "chrome" -> "metal"
+        "wooden", "oak", "walnut", "pine" -> "wood"
+        "golden" -> "gold"
+        "glass", "transparent" -> "silver"
+        else -> raw
+    }
 
     /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
     private fun applyProceduralMaterial(obj: StudioObject, material: String) {
