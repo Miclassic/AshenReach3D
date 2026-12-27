@@ -1437,7 +1437,7 @@ class MainActivity : Activity() {
                     throw Exception("Модель вернула ответ, который не удалось разобрать как JSON: ${responseText.take(300)}", e)
                 }
                 var independentReviewDetails = ""
-                val isProviderDiagnostics = Regex("(?iu)(самодиагностик|провайдер|доступност.{0,30}(groq|openrouter)|(groq|openrouter).{0,30}доступност)").containsMatchIn(prompt)
+                val isProviderDiagnostics = ProviderDiagnosticsFormatter.isProviderDiagnosticsPrompt(prompt)
                 val needsIndependentReview = ProviderDiagnosticsFormatter.shouldRunIndependentReview(
                     isViewportReview, imageForModel != null, groqKey.isNotBlank() && openRouterKey.isNotBlank(),
                     isProviderDiagnostics, prompt.length, sceneContext.isNotBlank(), webContext.isNotBlank(), wantsReferences
