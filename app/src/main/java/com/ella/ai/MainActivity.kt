@@ -504,8 +504,11 @@ class MainActivity : Activity() {
         }
         val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
         val applyReport = scenePrefs.getString("last_apply_report", null)
+        val applyState = scenePrefs.getString("last_apply_state", "APPLY_RESULT_UNKNOWN") ?: "APPLY_RESULT_UNKNOWN"
         if (applyReport != null) {
-            scenePrefs.edit().remove("last_apply_report").remove("last_apply_at").apply()
+            scenePrefs.edit().remove("last_apply_report").remove("last_apply_at").remove("last_apply_state").apply()
+            finishLiveActivity(applyState == "APPLIED", applyReport, applyState)
+            appendLiveActivityLog("ПРИМЕНЕНИЕ ДВИЖКОМ", applyReport, applyState != "APPLIED")
             addMessage("Ella", applyReport)
         }
         val pendingReview = scenePrefs.getBoolean("pending_visual_review", false)
@@ -545,14 +548,19 @@ class MainActivity : Activity() {
                 )
                 sendRequest()
             } catch (error: Throwable) {
-                addMessage("Ella", "Не удалось выполнить автоматическую визуальную проверку: ${error.message ?: "ошибка чтения кадра"}.")
+                val reason = error.message ?: "ошибка чтения кадра"
+                finishLiveActivity(false, "Визуальная проверка не выполнена: $reason", "REVIEW_UNAVAILABLE")
+                appendLiveActivityLog("ВИЗУАЛЬНАЯ ПРОВЕРКА", reason, true)
+                addMessage("Ella", "Не удалось выполнить автоматическую визуальную проверку: $reason.")
             }
         } else if (pendingReview) {
             val reviewError = scenePrefs.getString("last_viewport_review_error", null)
             if (reviewError != null) {
                 scenePrefs.edit().remove("pending_visual_review").remove("last_viewport_review_error")
                     .remove("visual_review_reference").remove("visual_review_prompt").apply()
-                addMessage("Ella", "Сборка применена, но визуальная проверка не выполнена: $reviewError")
+                finishLiveActivity(false, "Визуальная проверка не выполнена: $reviewError", "REVIEW_UNAVAILABLE")
+                appendLiveActivityLog("ВИЗУАЛЬНАЯ ПРОВЕРКА", reviewError, true)
+                addMessage("Ella", "Изменения в сцене применялись отдельно. Визуальная проверка не выполнена: $reviewError")
             }
         }
     }
@@ -915,31 +923,73 @@ class MainActivity : Activity() {
 
     private fun finishLiveActivity(success: Boolean, detail: String, terminalState: String = if (success) "DONE" else "FAILED") {
         liveActivityAnimator?.cancel(); liveActivityAnimator = null
+        val pending = terminalState == "SENT"
+        val warning = terminalState in setOf("PARTIALLY_APPLIED", "NEEDS_FIX", "REVIEW_UNAVAILABLE", "APPLY_RESULT_UNKNOWN")
+        val reviewed = terminalState == "VISUAL_REVIEWED"
+        val positive = terminalState in setOf("DONE", "RESPONSE_READY", "APPLIED")
+        val accent = when {
+            pending || reviewed -> 0xff8bc4d8.toInt()
+            positive -> 0xff83e6bd.toInt()
+            terminalState == "CANCELLED" -> 0xffffcf86.toInt()
+            warning -> 0xffffc36e.toInt()
+            else -> 0xffff9292.toInt()
+        }
         liveActivityIcon?.apply {
-            text = when (terminalState) { "CANCELLED" -> "Ⅱ"; "DONE" -> "✓"; "SENT" -> "→"; else -> "!" }
+            text = when (terminalState) {
+                "CANCELLED" -> "Ⅱ"
+                "DONE", "RESPONSE_READY", "APPLIED", "VISUAL_REVIEWED" -> "✓"
+                "SENT" -> "→"
+                "PARTIALLY_APPLIED", "NEEDS_FIX", "REVIEW_UNAVAILABLE", "APPLY_RESULT_UNKNOWN" -> "!"
+                else -> "!"
+            }
             rotation = 0f
-            setTextColor(if (terminalState == "SENT") 0xff8bc4d8.toInt() else if (success) 0xff83e6bd.toInt() else if (terminalState == "CANCELLED") 0xffffcf86.toInt() else 0xffff9292.toInt())
+            setTextColor(accent)
         }
         liveActivityBadge?.apply {
             text = terminalState
-            setTextColor(when (terminalState) { "DONE" -> 0xff83e6bd.toInt(); "SENT" -> 0xff8bc4d8.toInt(); "CANCELLED" -> 0xffffcf86.toInt(); else -> 0xffff9292.toInt() })
-            background = rounded(when (terminalState) { "DONE" -> 0xff1d4540.toInt(); "SENT" -> 0xff233746.toInt(); "CANCELLED" -> 0xff493b24.toInt(); else -> 0xff492b34.toInt() }, 8)
+            setTextColor(accent)
+            background = rounded(
+                when {
+                    pending -> 0xff233746.toInt()
+                    positive -> 0xff1d4540.toInt()
+                    reviewed -> 0xff233746.toInt()
+                    terminalState == "CANCELLED" -> 0xff493b24.toInt()
+                    warning -> 0xff493b24.toInt()
+                    else -> 0xff492b34.toInt()
+                }, 8
+            )
         }
         liveActivityCard?.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-            if (terminalState == "SENT") intArrayOf(0xff233746.toInt(), 0xff1d3040.toInt()) else if (success) intArrayOf(0xff17372f.toInt(), 0xff1d3040.toInt())
-            else if (terminalState == "CANCELLED") intArrayOf(0xff403522.toInt(), 0xff302b3b.toInt())
-            else intArrayOf(0xff40232b.toInt(), 0xff30243b.toInt())
+            when {
+                pending -> intArrayOf(0xff233746.toInt(), 0xff1d3040.toInt())
+                positive -> intArrayOf(0xff17372f.toInt(), 0xff1d3040.toInt())
+                reviewed -> intArrayOf(0xff233746.toInt(), 0xff1d3040.toInt())
+                terminalState == "CANCELLED" || warning -> intArrayOf(0xff403522.toInt(), 0xff302b3b.toInt())
+                else -> intArrayOf(0xff40232b.toInt(), 0xff30243b.toInt())
+            }
         ).apply {
             cornerRadius = dp(18).toFloat()
-            setStroke(dp(1), if (terminalState == "SENT") 0xff568ca4.toInt() else if (success) 0xff4b9e83.toInt() else if (terminalState == "CANCELLED") 0xffffcf86.toInt() else 0xffad5968.toInt())
+            setStroke(dp(1), accent)
         }
         updateLiveActivity(
-            when (terminalState) { "DONE" -> "Задача завершена"; "SENT" -> "Ожидается применение в движке"; "CANCELLED" -> "Задача отменена"; else -> "Задача завершилась с ошибкой" },
+            when (terminalState) {
+                "DONE" -> "Задача завершена"
+                "RESPONSE_READY" -> "Ответ готов"
+                "SENT" -> "Ожидается применение в движке"
+                "APPLIED" -> "Изменения применены"
+                "PARTIALLY_APPLIED" -> "Применена только часть изменений"
+                "NEEDS_FIX" -> "Нужна корректировка геометрии"
+                "VISUAL_REVIEWED" -> "Кадр визуально проверен"
+                "REVIEW_UNAVAILABLE" -> "Визуальная проверка недоступна"
+                "APPLY_RESULT_UNKNOWN" -> "Результат применения не подтверждён"
+                "APPLY_FAILED" -> "Изменения не применены"
+                "CANCELLED" -> "Задача отменена"
+                else -> "Задача завершилась с ошибкой"
+            },
             detail
         )
     }
-
     /**
      * Bounds optional context before sending it to OpenRouter. Prompt and saved-scene evidence
      * are prioritized; oversized optional context is truncated with an explicit marker.
@@ -1097,6 +1147,8 @@ class MainActivity : Activity() {
         )
         appendLiveActivityLog("СТАРТ", if (imageForRequest != null) "Получено изображение для анализа." else "Сообщение принято.")
         val visualAnalysis = imageForRequest != null
+        val isViewportReviewRequest = imageForRequest != null &&
+            prompt.contains("визуальную проверку сцены", ignoreCase = true)
         status.text = if (visualAnalysis) "Изучаю изображение…" else "Анализирую запрос…"
         if (visualAnalysis) beginScan()
         worker.execute {
@@ -1443,7 +1495,7 @@ class MainActivity : Activity() {
                     if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
                 val requestSystem = if (isViewportReview) {
-                    "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
+                    "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни строго JSON с полями reply, details, important, watch, matches, mismatches, uncertain, actions, scene_actions. Поля matches, mismatches и uncertain — массивы коротких строк; mismatches содержит только явно видимые несоответствия. actions и scene_actions должны быть пустыми."
                 } else system
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
                 if (!isViewportReview) {
@@ -1555,6 +1607,32 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     throw Exception("Модель вернула ответ, который не удалось разобрать как JSON: ${responseText.take(300)}", e)
                 }
+                val visualReviewPayload = if (isViewportReview) {
+                    val nestedReview = parsed.optJSONObject("visual_review")
+                        ?: extractFirstJsonObject(parsed.optString("details", ""))?.let { raw ->
+                            runCatching { JSONObject(raw) }.getOrNull()
+                        }
+                    nestedReview ?: parsed
+                } else parsed
+                fun visualItems(key: String): List<String> {
+                    val values = visualReviewPayload.optJSONArray(key) ?: return emptyList()
+                    return (0 until values.length()).mapNotNull { index ->
+                        values.optString(index).takeIf { it.isNotBlank() }
+                    }
+                }
+                val visualReportComplete = listOf("matches", "mismatches", "uncertain").all { key ->
+                    visualReviewPayload.has(key) && visualReviewPayload.optJSONArray(key) != null
+                }
+                val visualMatches = visualItems("matches")
+                val visualMismatches = visualItems("mismatches")
+                val visualUncertain = visualItems("uncertain")
+                val visualMismatchCount = visualMismatches.size
+                val visualMismatchSummary = visualMismatches.joinToString("; ")
+                val visualReportSummary = buildString {
+                    if (visualMatches.isNotEmpty()) append("Совпадает: ").append(visualMatches.joinToString("; ")).append("\n")
+                    if (visualMismatches.isNotEmpty()) append("Не совпадает: ").append(visualMismatches.joinToString("; ")).append("\n")
+                    if (visualUncertain.isNotEmpty()) append("Нельзя достоверно оценить: ").append(visualUncertain.joinToString("; "))
+                }.trim()
                 var independentReviewDetails = ""
                 val isProviderDiagnostics = ProviderDiagnosticsFormatter.isProviderDiagnosticsPrompt(prompt)
                 val needsIndependentReview = ProviderDiagnosticsFormatter.shouldRunIndependentReview(
@@ -1714,13 +1792,26 @@ class MainActivity : Activity() {
                     details = ProviderDiagnosticsFormatter.format(providerAttempts)
                     runOnUiThread { appendLiveActivityLog("ИТОГ ДИАГНОСТИКИ", "Отчёт сформирован по журналу реальных попыток, без выводов модели.") }
                 }
-                val important = if (isProviderDiagnostics) {
+                var important = if (isProviderDiagnostics) {
                     ProviderDiagnosticsFormatter.important(providerAttempts)
                 } else cleanAssistantField(parsed.optString("important", ""))
-                val watch = if (isProviderDiagnostics) {
+                var watch = if (isProviderDiagnostics) {
                     ProviderDiagnosticsFormatter.watch(providerAttempts)
                 } else cleanAssistantField(parsed.optString("watch", ""))
-                var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
+                if (isViewportReview && visualReportSummary.isNotBlank() &&
+                    !details.contains(visualReportSummary, ignoreCase = true)) {
+                    details = listOf(details, visualReportSummary)
+                        .filter { it.isNotBlank() }.joinToString("\n")
+                }
+                if (isViewportReview && !visualReportComplete) {
+                    important = "Полный отчёт визуальной проверки не получен; соответствие сцены не подтверждено."
+                    watch = "Повтори проверку: модель не вернула все три списка — совпадает, не совпадает и нельзя достоверно оценить."
+                    details = listOf(details, "Результат анализа неполный. Статус VISUAL_REVIEWED не присваивается.")
+                        .filter { it.isNotBlank() }.joinToString("\n")
+                } else if (isViewportReview && visualMismatchCount > 0) {
+                    important = "По реальному кадру отмечено несоответствий: $visualMismatchCount. Сцена не исправлялась."
+                    watch = "Предложенная корректировка: $visualMismatchSummary"
+                }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
                 if (sceneActions.length() > 0) {
@@ -1743,10 +1834,44 @@ class MainActivity : Activity() {
                     if (reviewImageBase64 != null) editor.putString("visual_review_reference", reviewImageBase64)
                     else editor.remove("visual_review_reference")
                     editor.apply()
+                    // Do not repeat a model-generated success claim before the engine reports application.
+                    reply = "План создания сформирован и передан в Ella Engine. Применение результата ещё не подтверждено."
+                    important = "План передан движку; это ещё не означает, что объект создан корректно."
+                    watch = "Дождись фактического отчёта применения и визуальной проверки реального кадра."
+                    details = listOf(details, "Независимая проверка модели, если она была запрошена, не заменяет подтверждение движка и визуальный контроль.")
+                        .filter { it.isNotBlank() }.joinToString("\n")
                 }
+                var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 runOnUiThread {
-                    finishLiveActivity(true, if (sceneActions.length() > 0) "План передан движку. Ожидаю фактический отчёт применения." else "Ответ готов и показан ниже.", if (sceneActions.length() > 0) "SENT" else "DONE")
-                    appendLiveActivityLog("ПЛАН ГОТОВ", "Ответ модели разобран; применение в движке ещё не подтверждено.")
+                    val terminalState = when {
+                        sceneActions.length() > 0 -> "SENT"
+                        isViewportReview -> SceneExecutionAssessment.afterVisualReview(imageForModel != null, true, visualMismatchCount, visualReportComplete)
+                        else -> "RESPONSE_READY"
+                    }
+                    val terminalDetail = when (terminalState) {
+                        "SENT" -> "План передан движку. Применение ещё не подтверждено."
+                        "VISUAL_REVIEWED" -> "Реальный кадр viewport проанализирован. Это визуальный отчёт, а не подтверждение структурной корректности и не автоматическое исправление."
+                        "NEEDS_FIX" -> "В кадре отмечены несоответствия: $visualMismatchSummary. Элла только подготовила отчёт; сцена не менялась."
+                        "REVIEW_UNAVAILABLE" -> "Полный структурированный отчёт по кадру не получен. Соответствие сцены не подтверждено."
+                        else -> "Ответ модели получен и показан. Это не означает, что какая-либо задача в движке была выполнена."
+                    }
+                    finishLiveActivity(true, terminalDetail, terminalState)
+                    appendLiveActivityLog(
+                        when (terminalState) {
+                            "SENT" -> "ПЛАН ГОТОВ"
+                            "VISUAL_REVIEWED" -> "КАДР ПРОАНАЛИЗИРОВАН"
+                            "NEEDS_FIX" -> "НАЙДЕНЫ НЕСООТВЕТСТВИЯ"
+                            "REVIEW_UNAVAILABLE" -> "ОТЧЁТ НЕПОЛНЫЙ"
+                            else -> "ОТВЕТ ГОТОВ"
+                        },
+                        when (terminalState) {
+                            "SENT" -> "Ответ модели разобран; применение в движке ещё не подтверждено."
+                            "VISUAL_REVIEWED" -> "Получен отчёт по реальному кадру; это не подтверждение успешного соответствия."
+                            "NEEDS_FIX" -> "В отчёте визуального анализа указаны несоответствия: $visualMismatchSummary"
+                            "REVIEW_UNAVAILABLE" -> "Модель не вернула все обязательные разделы визуального отчёта."
+                            else -> "Ответ модели разобран; операции в движке не запускались."
+                        }
+                    )
                     pending = actions
                     saveConversationTurn(prompt, historyReply)
                     addEllaMessage(reply, details, important, watch, imageForRequest)
@@ -1762,7 +1887,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     AgentAccessibilityService.instance?.onCaptureConsumed()
                     endScan()
-                    finishLiveActivity(false, "Ответ не получен. Подробность ошибки приведена ниже.")
+                    finishLiveActivity(false, "Ответ не получен. Подробность ошибки приведена ниже.", if (isViewportReviewRequest) "REVIEW_UNAVAILABLE" else "FAILED")
                     appendLiveActivityLog("ОШИБКА", "${e.javaClass.simpleName}: $reason", true)
                     status.text = "Ошибка запроса к ИИ"
                     addMessage("Ella", "Не удалось получить ответ (${e.javaClass.simpleName}). Причина: $reason")

@@ -1099,6 +1099,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun applyAgentActions(raw: String) {
+        var requestStartSnapshot: String? = null
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
@@ -1153,6 +1154,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
             }
             beginEdit()
+            requestStartSnapshot = editStartState
             var applied = 0
             val appliedActionIndexes = mutableSetOf<Int>()
             for (i in 0 until actions.length()) {
@@ -1339,7 +1341,35 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId?.let { selectSceneObject(it) } ?: clearObjectSelection()
             endEdit()
             try { AgentMemory(this).recordSuccessfulSceneActions(actions, applied) } catch (_: Exception) { /* Learning must not interrupt scene editing. */ }
-            val createdIds = sceneObjects.filter { it.id !in objectIdsBeforeRequest }.map { it.id }.toSet()
+            val createdObjects = sceneObjects.filter { it.id !in objectIdsBeforeRequest }
+            val createdIds = createdObjects.map { it.id }.toSet()
+            val appliedProceduralCount = appliedActionIndexes.count { index ->
+                actions.optJSONObject(index)?.optString("type") == "procedural_mesh"
+            }
+            val createdProceduralObjects = createdObjects.filter { it.meshData != null }
+            val structurallyValidProceduralObjects = createdProceduralObjects.count { obj ->
+                val mesh = obj.meshData ?: return@count false
+                val meshValid = runCatching { mesh.validate().isEmpty() }.getOrDefault(false)
+                val qualityValid = runCatching {
+                    val quality = MeshQualityAnalyzer.inspect(mesh)
+                    quality.degenerateTriangles == 0 && quality.nonManifoldEdges == 0
+                }.getOrDefault(false)
+                meshValid && qualityValid && obj.assemblyId?.isNotBlank() == true &&
+                    obj.x.isFinite() && obj.y.isFinite() && obj.z.isFinite() &&
+                    obj.rotationX.isFinite() && obj.rotationY.isFinite() && obj.rotationZ.isFinite() &&
+                    obj.scale.isFinite() && obj.scale > 0f
+            }
+            val structuralCheckPassed = appliedProceduralCount == createdProceduralObjects.size &&
+                structurallyValidProceduralObjects == createdProceduralObjects.size
+            val executionState = SceneExecutionAssessment.afterApply(
+                actions.length(), applied, createdIds.size,
+                appliedProceduralCount == 0 || structuralCheckPassed
+            )
+            val structuralSummary = if (appliedProceduralCount == 0) {
+                "Проверка процедурных мешей не применялась: новых procedural_mesh деталей нет."
+            } else {
+                "Структурная проверка мешей: $structurallyValidProceduralObjects/$appliedProceduralCount прошли MeshData.validate и MeshQualityAnalyzer (вырожденные треугольники и non-manifold рёбра). Пересечения деталей, контакт с поверхностью и смысловое соответствие запросу автоматически не проверялись."
+            }
             val rejectedDetails = (0 until actions.length()).filter { it !in appliedActionIndexes }.joinToString("; ") { index ->
                 val rejected = actions.optJSONObject(index)
                 val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
@@ -1351,16 +1381,21 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
                 "$type: $reason"
             }
-            val resultMessage = if (applied == actions.length() && createdIds.isNotEmpty()) {
-                "Создание применено: ${createdIds.size} новых редактируемых деталей. Визуальная проверка выполняется отдельно."
-            } else if (applied == actions.length()) {
-                "Все операции применены: $applied"
-            } else {
-                "Применено $applied из ${actions.length()}. Не применено: $rejectedDetails"
+            val resultMessage = buildString {
+                when (executionState) {
+                    "APPLIED" -> append("Операции применены: $applied из ${actions.length()}.")
+                    "PARTIALLY_APPLIED" -> append("Применена только часть операций: $applied из ${actions.length()}. Не применено: $rejectedDetails")
+                    "NEEDS_FIX" -> append("Операции применены, но внутренняя структурная проверка мешей не пройдена. Нужна корректировка.")
+                    else -> append("Операции не применены: $applied из ${actions.length()}. Не применено: $rejectedDetails")
+                }
+                append("\n")
+                append(structuralSummary)
+                if (createdIds.isNotEmpty()) append("\nВизуальная проверка реального кадра выполняется отдельно; применение не означает VERIFIED.")
             }
             android.widget.Toast.makeText(this, resultMessage, android.widget.Toast.LENGTH_LONG).show()
             getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                 .putString("last_apply_report", resultMessage)
+                .putString("last_apply_state", executionState)
                 .putLong("last_apply_at", System.currentTimeMillis())
                 .apply()
             val needsVisualReview = applied > 0 && createdIds.isNotEmpty()
@@ -1378,8 +1413,22 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .apply()
             }
         } catch (e: Exception) {
+            val rollbackSnapshot = requestStartSnapshot ?: editStartState
             editStartState = null
-            android.widget.Toast.makeText(this, "Не удалось применить команды Эллы: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
+            val rollbackSucceeded = rollbackSnapshot == null || applyEditState(rollbackSnapshot)
+            val reason = e.message ?: "ошибка"
+            val failureState = if (rollbackSucceeded) "APPLY_FAILED" else "APPLY_RESULT_UNKNOWN"
+            val failureReport = if (rollbackSucceeded) {
+                "Применение команд прервано: $reason. Исходная сцена восстановлена."
+            } else {
+                "Применение команд прервано: $reason. Не удалось подтвердить восстановление исходной сцены; состояние сцены неизвестно."
+            }
+            getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
+                .putString("last_apply_report", failureReport)
+                .putString("last_apply_state", failureState)
+                .putLong("last_apply_at", System.currentTimeMillis())
+                .apply()
+            android.widget.Toast.makeText(this, failureReport, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -2029,7 +2078,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun applyEditState(raw: String) {
+    private fun applyEditState(raw: String): Boolean {
         try {
             val root = JSONObject(raw)
             cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
@@ -2086,8 +2135,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 try { NativeEngineBridge.nativeSetActiveObject(-1); NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
             }
             saveScene()
+            return true
         } catch (_: Throwable) {
-            // Keep the current scene intact if a history entry is malformed.
+            // The caller can distinguish a failed restore from a successful rollback.
+            return false
         }
     }
 
