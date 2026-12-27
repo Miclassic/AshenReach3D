@@ -398,7 +398,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         viewportFrame.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
-        gizmoOverlay = TransformGizmoView(
+        val gizmoView = TransformGizmoView(
             this,
             transform = {
                 sceneObjects.firstOrNull { it.id == activeObjectId }?.let {
@@ -418,7 +418,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             },
             onFinish = { endEdit() }
         ).apply { visibility = if (activeObjectId != null) View.VISIBLE else View.GONE }
-        viewportFrame.addView(gizmoOverlay, FrameLayout.LayoutParams(-1,-1))
+        gizmoOverlay = gizmoView
+        viewportFrame.addView(gizmoView, FrameLayout.LayoutParams(-1,-1))
         cameraJoystick = CameraJoystick(this).apply {
             visibility = View.GONE
             contentDescription = "Джойстик камеры: влево, вправо, вперёд и назад; плюс и минус — зум"
