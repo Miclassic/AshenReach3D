@@ -1436,15 +1436,26 @@ class MainActivity : Activity() {
                         val bytes = Base64.decode(encoded, Base64.DEFAULT)
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                     } ?: throw Exception("IMAGE_RETRY_SOURCE_UNAVAILABLE")
-                    val factor = 512f / maxOf(originalImage.width, originalImage.height).toFloat()
-                    val retryBitmap = Bitmap.createScaledBitmap(originalImage,
+                    // A 512x512 source produces factor=1; Android may return the same
+                    // Bitmap instance from createScaledBitmap. Never recycle the source
+                    // before compression or the fallback path will throw
+                    // "Can't compress a recycled bitmap" and hide the original HTTP 413.
+                    val targetSide = 384f
+                    val factor = minOf(1f, targetSide / maxOf(originalImage.width, originalImage.height).toFloat())
+                    val retryBitmap = if (factor < 1f) Bitmap.createScaledBitmap(originalImage,
                         (originalImage.width * factor).toInt().coerceAtLeast(1),
                         (originalImage.height * factor).toInt().coerceAtLeast(1), true)
-                    originalImage.recycle()
+                    else originalImage
                     val retryBytes = ByteArrayOutputStream()
-                    retryBitmap.compress(Bitmap.CompressFormat.JPEG, 38, retryBytes)
+                    try {
+                        check(retryBitmap.compress(Bitmap.CompressFormat.JPEG, 35, retryBytes)) {
+                            "Не удалось сжать уменьшенное изображение для повторного запроса"
+                        }
+                    } finally {
+                        if (retryBitmap !== originalImage && !retryBitmap.isRecycled) retryBitmap.recycle()
+                        if (!originalImage.isRecycled) originalImage.recycle()
+                    }
                     val retryEncoded = Base64.encodeToString(retryBytes.toByteArray(), Base64.NO_WRAP)
-                    retryBitmap.recycle()
                     val retryMessage = JSONObject().put("role", "user").put("content", JSONArray()
                         .put(JSONObject().put("type", "text").put("text", userContent.take(1800) +
                             "\\n\\nПовторная облегчённая проверка изображения. Если лимит снова превышен, не делай выводов."))
