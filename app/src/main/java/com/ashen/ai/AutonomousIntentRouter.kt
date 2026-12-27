@@ -3,8 +3,8 @@ package com.ashen.ai
 /**
  * Deterministic intent routing for explicit autonomous engineering requests.
  *
- * The chat model must not be able to silently downgrade an execution request
- * into a text-only response. Normal questions and one-off fixes stay in chat.
+ * A negative instruction about launching Actions/agents always wins over
+ * diagnostic keywords. Ordinary AI/provider diagnostics stay in chat.
  */
 object AutonomousIntentRouter {
     private val engineeringTarget = Regex(
@@ -22,10 +22,15 @@ object AutonomousIntentRouter {
     private val autonomousWork = Regex(
         """(?iu)\b(?:автономн[\p{L}\p{N}_]*|самостоятельн[\p{L}\p{N}_]*|работать\s+несколько\s+часов|autonomous\s+(?:development|work)|work\s+for\s+hours)\b"""
     )
+    private val explicitExecutionProhibition = Regex(
+        """(?ius)\b(?:не\s+(?:запускай|запускать|запускайте|используй|использовать|вызывай|вызывать)|без\s+(?:запуска|использования|вызова)|do\s+not\s+(?:run|launch|dispatch|start|invoke)|don't\s+(?:run|launch|dispatch|start|invoke)|never\s+(?:run|launch|dispatch|start|invoke))\b.{0,500}\b(?:github\s+actions?|workflow|автономн[\p{L}\p{N}_]*\s+агент|автономн[\p{L}\p{N}_]*\s+режим)\b|\b(?:github\s+actions?|workflow|автономн[\p{L}\p{N}_]*\s+агент|автономн[\p{L}\p{N}_]*\s+режим)\b.{0,500}\b(?:не\s+запускай|не\s+запускать|без\s+запуска|do\s+not\s+run|don't\s+run)\b"""
+    )
 
     fun shouldDispatch(prompt: String): Boolean {
         val text = prompt.trim()
         if (text.isEmpty()) return false
+        if (explicitExecutionProhibition.containsMatchIn(text)) return false
+
         val explicitDiagnostic = actionVerb.containsMatchIn(text) &&
             diagnostic.containsMatchIn(text) && engineeringTarget.containsMatchIn(text)
         val explicitAutonomousWork = autonomousAction.containsMatchIn(text) &&
