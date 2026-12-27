@@ -1099,6 +1099,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun applyAgentActions(raw: String) {
+        // Keep the pre-edit snapshot even after endEdit() clears the active undo transaction.
         var requestStartSnapshot: String? = null
         try {
             val actions = JSONArray(raw)
