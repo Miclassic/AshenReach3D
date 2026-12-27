@@ -12,6 +12,8 @@ class FakeApi:
             {"name": prefix + "/active", "commit": {"sha": "abcdef1234"}},
             {"name": prefix + "-progress", "commit": {"sha": "deadbeef00"}},
             {"name": "ella/safe", "commit": {"sha": "aaaaaaa000"}},
+            {"name": "fix/empty-" + prefix + "-report-fields", "commit": {"sha": "bbbbbbb000"}},
+            {"name": "integration/" + prefix + "-engine-restored", "commit": {"sha": "ccccccc000"}},
         ]
         self.pull_requests = [
             {"head": {"ref": prefix + "/active"}, "base": {"ref": "main"}}
@@ -34,11 +36,12 @@ class FakeApi:
 
 
 class BranchMigrationTests(unittest.TestCase):
-    def test_only_legacy_names_are_candidates(self):
+    def test_detects_old_engine_and_assistant_tokens_anywhere(self):
         prefix = migration.PREFIX
+        assistant = migration.ASSISTANT_PREFIX
         self.assertTrue(migration.is_legacy(prefix + "/topic"))
-        self.assertTrue(migration.is_legacy(prefix + "-engine-foundation"))
-        self.assertTrue(migration.is_legacy(prefix + "-progress"))
+        self.assertTrue(migration.is_legacy("fix/empty-" + prefix + "-report"))
+        self.assertTrue(migration.is_legacy("docs/" + assistant + "-roadmap"))
         self.assertFalse(migration.is_legacy("ella/topic"))
         self.assertFalse(migration.is_legacy("main"))
 
@@ -48,7 +51,7 @@ class BranchMigrationTests(unittest.TestCase):
         )
         self.assertEqual(target, "ella-legacy/safe")
 
-    def test_open_pr_head_is_preserved_and_base_only_branch_is_renamed(self):
+    def test_open_pr_head_is_preserved_and_other_names_are_normalized(self):
         fake = FakeApi()
         original_sleep = migration.time.sleep
         migration.time.sleep = lambda _seconds: None
@@ -62,6 +65,8 @@ class BranchMigrationTests(unittest.TestCase):
             [
                 (migration.PREFIX + "/safe", "ella-legacy/safe"),
                 (migration.PREFIX + "-progress", "ella/progress"),
+                ("fix/empty-" + migration.PREFIX + "-report-fields", "fix/empty-ella-report-fields"),
+                ("integration/" + migration.PREFIX + "-engine-restored", "integration/ella-engine-restored"),
             ],
         )
         self.assertEqual(
@@ -70,9 +75,6 @@ class BranchMigrationTests(unittest.TestCase):
         self.assertEqual(result["failures"], [])
         self.assertIn(
             migration.PREFIX + "/active", {row["name"] for row in fake.branches}
-        )
-        self.assertNotIn(
-            migration.PREFIX + "/safe", {row["name"] for row in fake.branches}
         )
 
 

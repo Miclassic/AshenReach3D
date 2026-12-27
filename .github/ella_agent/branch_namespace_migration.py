@@ -14,6 +14,9 @@ TOKEN = os.environ.get("GITHUB_TOKEN", "")
 REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "")
 MIGRATION_BRANCH = "ella/branch-migration"
 PREFIX = "".join(chr(code) for code in (97, 115, 104, 101, 110))
+ASSISTANT_PREFIX = "".join(chr(code) for code in (97, 115, 104, 97))
+ALT_ASSISTANT_PREFIX = "".join(chr(code) for code in (97, 115, 104, 105))
+LEGACY_TOKENS = (PREFIX, ASSISTANT_PREFIX, ALT_ASSISTANT_PREFIX)
 
 
 def api(method, path, body=None):
@@ -54,25 +57,30 @@ def all_pages(api_call, path):
 
 
 def is_legacy(name):
-    return name.startswith(PREFIX + "/") or name in {
-        PREFIX + "-engine-foundation",
-        PREFIX + "-progress",
-    }
+    lowered = name.lower()
+    return any(token in lowered for token in LEGACY_TOKENS)
+
+
+def normalized_name(old_name):
+    if old_name == PREFIX + "-engine-foundation":
+        return "ella/engine-foundation"
+    if old_name == PREFIX + "-progress":
+        return "ella/progress"
+    normalized = old_name
+    for token in LEGACY_TOKENS:
+        normalized = normalized.replace(token, "ella")
+    return normalized
 
 
 def target_name(old_name, commit_sha, existing):
-    if old_name.startswith(PREFIX + "/"):
-        suffix = old_name[len(PREFIX) + 1:]
-    elif old_name == PREFIX + "-engine-foundation":
-        suffix = "engine-foundation"
-    else:
-        suffix = "progress"
+    candidate = normalized_name(old_name)
+    if candidate not in existing:
+        return candidate
 
-    candidate = "ella/" + suffix
+    suffix = candidate[len("ella/"):] if candidate.startswith("ella/") else candidate.replace("/", "-")
+    candidate = "ella-legacy/" + suffix
     if candidate in existing:
-        candidate = "ella-legacy/" + suffix
-    if candidate in existing:
-        candidate = f"ella-legacy/{suffix}-{commit_sha[:8]}"
+        candidate += "-" + commit_sha[:8]
 
     index = 2
     unique = candidate
@@ -100,18 +108,41 @@ def migrate(api_call, repository):
             print(f"KEEP: {old_name} is the head of an open pull request.")
             continue
 
-        new_name = target_name(old_name, branch["commit"]["sha"], existing)
+        commit_sha = branch["commit"]["sha"]
+        new_name = target_name(old_name, commit_sha, existing)
         path = f"/repos/{repository}/branches/{quote(old_name, safe='')}/rename"
-        try:
-            api_call("POST", path, {"new_name": new_name})
-            existing.remove(old_name)
-            existing.add(new_name)
-            renamed.append((old_name, new_name))
-            print(f"RENAMED: {old_name} -> {new_name}")
-            time.sleep(1.0)
-        except Exception as error:
-            failures.append((old_name, str(error)))
-            print(f"FAILED: {old_name}: {error}")
+        completed = False
+
+        for attempt in range(5):
+            try:
+                api_call("POST", path, {"new_name": new_name})
+                existing.remove(old_name)
+                existing.add(new_name)
+                renamed.append((old_name, new_name))
+                print(f"RENAMED: {old_name} -> {new_name}")
+                completed = True
+                time.sleep(1.0)
+                break
+            except Exception as error:
+                message = str(error).lower()
+                if "already exists" not in message and "already exist" not in message:
+                    failures.append((old_name, str(error)))
+                    print(f"FAILED: {old_name}: {error}")
+                    break
+
+                existing.add(new_name)
+                latest = list(all_pages(api_call, f"/repos/{repository}/branches"))
+                existing.update(item["name"] for item in latest)
+                fallback = target_name(old_name, commit_sha, existing)
+                if fallback == new_name:
+                    suffix = normalized_name(old_name).replace("/", "-")
+                    fallback = f"ella-legacy/{suffix}-{commit_sha[:8]}-{attempt + 1}"
+                    while fallback in existing:
+                        fallback += "-next"
+                new_name = fallback
+
+        if not completed and not any(item[0] == old_name for item in failures):
+            failures.append((old_name, "Branch name collision persisted after five attempts."))
 
     remaining = [name for name in existing if is_legacy(name)]
     return {
@@ -140,13 +171,15 @@ def main():
             print(f"ERROR {name}: {error}")
         return 1
 
-    # This branch exists only to deliver the migration workflow.
-    ref = quote("heads/" + MIGRATION_BRANCH, safe="")
-    try:
-        api("DELETE", f"/repos/{REPOSITORY}/git/refs/{ref}")
-        print("Temporary migration branch removed.")
-    except Exception as error:
-        print(f"Temporary branch cleanup was not confirmed: {error}")
+    if os.environ.get("GITHUB_REF_NAME") == "main":
+        ref = quote("heads/" + MIGRATION_BRANCH, safe="")
+        try:
+            api("DELETE", f"/repos/{REPOSITORY}/git/refs/{ref}")
+            print("Temporary migration branch removed.")
+        except Exception as error:
+            print(f"Temporary branch cleanup was not confirmed: {error}")
+    else:
+        print("Migration branch retained until its pull request is merged.")
     return 0
 
 

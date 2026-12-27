@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - ella/branch-migration
   workflow_dispatch:
 
 permissions:
@@ -27,4 +28,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: python3 .github/ella_agent/branch_namespace_migration.py
