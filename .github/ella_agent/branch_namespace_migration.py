@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-time branch namespace migration that preserves open pull-request heads."""
+"""Safely migrate inactive branch names without closing open pull requests."""
 
 import json
 import os
@@ -10,9 +10,9 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 API = "https://api.github.com"
-TOKEN = os.environ["GITHUB_TOKEN"]
-REPOSITORY = os.environ["GITHUB_REPOSITORY"]
-MIGRATION_BRANCH = os.environ.get("GITHUB_REF_NAME", "ella/branch-migration")
+TOKEN = os.environ.get("GITHUB_TOKEN", "")
+REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "")
+MIGRATION_BRANCH = "ella/branch-migration"
 PREFIX = "".join(chr(code) for code in (97, 115, 104, 101, 110))
 
 
@@ -43,7 +43,8 @@ def api(method, path, body=None):
 def all_pages(path):
     page = 1
     while True:
-        rows = api("GET", f"{path}?per_page=100&page={page}")
+        separator = "&" if "?" in path else "?"
+        rows = api("GET", f"{path}{separator}per_page=100&page={page}")
         if not rows:
             return
         yield from rows
@@ -81,9 +82,9 @@ def target_name(old_name, commit_sha, existing):
     return unique
 
 
-def main():
-    branches = list(all_pages(f"/repos/{REPOSITORY}/branches"))
-    pull_requests = list(all_pages(f"/repos/{REPOSITORY}/pulls?state=open"))
+def migrate(api_call, repository):
+    branches = list(all_pages(f"/repos/{repository}/branches"))
+    pull_requests = list(all_pages(f"/repos/{repository}/pulls?state=open"))
     open_heads = {item["head"]["ref"] for item in pull_requests}
     existing = {item["name"] for item in branches}
     renamed = []
@@ -100,9 +101,9 @@ def main():
             continue
 
         new_name = target_name(old_name, branch["commit"]["sha"], existing)
-        path = f"/repos/{REPOSITORY}/branches/{quote(old_name, safe='')}/rename"
+        path = f"/repos/{repository}/branches/{quote(old_name, safe='')}/rename"
         try:
-            api("POST", path, {"new_name": new_name})
+            api_call("POST", path, {"new_name": new_name})
             existing.remove(old_name)
             existing.add(new_name)
             renamed.append((old_name, new_name))
@@ -113,15 +114,33 @@ def main():
             print(f"FAILED: {old_name}: {error}")
 
     remaining = [name for name in existing if is_legacy(name)]
-    print(f"Renamed: {len(renamed)}; preserved open PR heads: {len(skipped)}; failures: {len(failures)}.")
-    if remaining:
-        print("Legacy refs still present: " + ", ".join(sorted(remaining)))
-    if failures:
-        for name, error in failures:
+    return {
+        "renamed": renamed,
+        "skipped_open_pr_heads": skipped,
+        "failures": failures,
+        "remaining": sorted(remaining),
+    }
+
+
+def main():
+    if not TOKEN or not REPOSITORY:
+        print("Missing GitHub Actions token or repository context.")
+        return 2
+
+    result = migrate(api, REPOSITORY)
+    print(
+        f"Renamed: {len(result['renamed'])}; "
+        f"preserved open PR heads: {len(result['skipped_open_pr_heads'])}; "
+        f"failures: {len(result['failures'])}."
+    )
+    if result["remaining"]:
+        print("Remaining refs are active PR heads or failed renames: " + ", ".join(result["remaining"]))
+    if result["failures"]:
+        for name, error in result["failures"]:
             print(f"ERROR {name}: {error}")
         return 1
 
-    # Remove this temporary migration branch only after all eligible renames succeeded.
+    # This branch exists only to deliver the migration workflow.
     ref = quote("heads/" + MIGRATION_BRANCH, safe="")
     try:
         api("DELETE", f"/repos/{REPOSITORY}/git/refs/{ref}")
