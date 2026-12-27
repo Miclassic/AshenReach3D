@@ -1580,7 +1580,7 @@ class MainActivity : Activity() {
                         }
                         providerAttempts.add(ProviderAttemptRecord(
                             reviewResult.third,
-                            successfulReviewAttempt?.model ?: if (reviewResult.third == "Groq") "openai/gpt-oss-120b" else reviewBody.optString("model"),
+                            successfulReviewAttempt?.model ?: if (reviewResult.third == "Groq") "openai/gpt-oss-120b" else ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL,
                             "independent_review", "review_validated", reviewResult.first,
                             successfulReviewAttempt?.detail.orEmpty()
                         ))
