@@ -262,8 +262,8 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
 std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* drawBatches = nullptr) {
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
     struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;std::array<float,3> normal{0.0f,1.0f,0.0f};float localLamp=0.0f;};
-    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
-    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
+    float yaw,pitch,cameraX,cameraY,cameraZ;
+    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
     // Keep scene objects in place while building this frame. Copying SceneObject here
     // deep-copied every custom triangle mesh on every frame, causing avoidable CPU spikes.
     std::lock_guard<std::mutex> sceneLock(g_sceneMutex);
