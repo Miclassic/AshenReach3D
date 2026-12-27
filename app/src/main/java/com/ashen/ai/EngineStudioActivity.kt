@@ -25,7 +25,7 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /**
- * ASHEN ENGINE Studio — visual language aligned with the main Ashen chat.
+ * ELLA ENGINE Studio — visual language aligned with the main Ella chat.
  * Vulkan status is read from the native renderer; the viewport remains a real Android surface.
  */
 class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
@@ -216,7 +216,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
-                    "ASHEN ENGINE diagnostics", StudioDiagnostics.read(this)
+                    "ELLA ENGINE diagnostics", StudioDiagnostics.read(this)
                 ))
                 android.widget.Toast.makeText(this, "Журнал скопирован", android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -292,7 +292,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
         }
-        brand.addView(label("Ashen", 19f, 0xfff2f2f2.toInt()).apply {
+        brand.addView(label("Ella", 19f, 0xfff2f2f2.toInt()).apply {
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         })
         brand.addView(label("ENGINE STUDIO", 10f, 0xff999999.toInt()).apply { letterSpacing = 0.08f })
@@ -883,18 +883,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         ).apply { topMargin = dp(6) })
         updateHistoryControls()
 
-        root.addView(label("ASHEN может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
+        root.addView(label("ELLA может ошибаться. Проверяй важные действия.", 10f, 0xff858585.toInt()).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(2))
         })
         setContentView(root)
-        intent?.getStringExtra("ashen_scene_actions")?.let { applyAgentActions(it) }
+        intent?.getStringExtra("ella_scene_actions")?.let { applyAgentActions(it) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra("ashen_scene_actions")?.let { applyAgentActions(it) }
+        intent.getStringExtra("ella_scene_actions")?.let { applyAgentActions(it) }
     }
 
     private fun parseMeshData(item: JSONObject): MeshData? {
@@ -1633,7 +1633,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
             }
             try { NativeEngineBridge.nativeDestroySurface() } catch (_: Throwable) {}
-        }, "AshenVulkanRender").apply { start() }
+        }, "EllaVulkanRender").apply { start() }
     }
 
     private fun primitiveName(meshType: Int): String = when(meshType) {
