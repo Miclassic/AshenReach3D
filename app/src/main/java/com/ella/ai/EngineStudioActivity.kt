@@ -1161,6 +1161,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
+            ParametricLayout.expand(actions)
             // add_object has no agent-supplied transform and places primitives on a fixed editor grid.
             // Reject primitive spam atomically so a complex request cannot become scattered cubes.
             val primitiveAdds = (0 until actions.length()).count {
@@ -1518,24 +1519,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         else -> floatArrayOf(0.16f, 0.72f, 0.38f)
     }
 
-    private val agentMaterialNames = setOf(
-        "wood", "wall", "fabric", "metal", "brass", "ivory", "green", "red", "blue",
-        "white", "black", "yellow", "purple", "orange", "pink", "brown", "gray",
-        "silver", "gold", "teal", "cream", "glow"
-    )
+    private val agentMaterialNames = MaterialPalette.names
 
-    /** Maps common model-invented material names onto the supported palette so a whole
-     *  assembly is not atomically rejected over a synonym (e.g. beige -> cream). */
-    private fun normalizeMaterialName(raw: String): String = when (raw) {
-        "beige", "tan", "sand", "бежевый" -> "cream"
-        "dark", "darkgray", "darkgrey", "charcoal" -> "gray"
-        "light", "lightgray", "lightgrey", "offwhite" -> "white"
-        "metallic", "steel", "iron", "chrome" -> "metal"
-        "wooden", "oak", "walnut", "pine" -> "wood"
-        "golden" -> "gold"
-        "glass", "transparent" -> "silver"
-        else -> raw
-    }
+    private fun normalizeMaterialName(raw: String): String = MaterialPalette.normalize(raw)
 
     /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
     private fun applyProceduralMaterial(obj: StudioObject, material: String) {
