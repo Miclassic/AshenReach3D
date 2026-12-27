@@ -1590,11 +1590,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     canvas.drawLine(0f, i.toFloat(), 32f, i.toFloat(), paint)
                 }
             }
-            "metal", "brass" -> {
-                for (i in -32..32 step 4) {
-                    paint.color = palette[1]; paint.strokeWidth = 1.2f
-                    canvas.drawLine(i.toFloat(), 0f, (i + 32).toFloat(), 32f, paint)
-                }
+            "metal", "brass", "gold", "silver" -> {
+                // Smooth metallic bands instead of wood-like stripes, so gold reads as gold.
+                paint.color = palette[1]
+                canvas.drawRect(0f, 0f, 32f, 32f, paint)
+                paint.color = palette[2]
+                canvas.drawRect(0f, 6f, 32f, 10f, paint)
+                paint.color = palette[0]
+                canvas.drawRect(0f, 24f, 32f, 28f, paint)
             }
             "green", "cream", "glow" -> {
                 paint.color = palette[1]
