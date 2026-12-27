@@ -23,6 +23,34 @@ class ProviderDiagnosticsFormatterTest {
     }
 
     @Test
+    fun reviewFallbackIsTriggeredForPreviouslyCooledModelWithoutSendingItAgain() {
+        assertTrue(ProviderDiagnosticsFormatter.shouldTryReviewFallback(listOf(
+            ProviderAttemptRecord("OpenRouter", "google/gemma-4-26b-a4b-it:free", "independent_review", "cooldown_skipped", null, "cooldown active")
+        )))
+    }
+
+    @Test
+    fun fallbackSuccessUsesSecondModelAndFailureRetainsBothModelReasons() {
+        val passed = ProviderDiagnosticsFormatter.format(listOf(
+            ProviderAttemptRecord("OpenRouter", "google/gemma-4-26b-a4b-it:free", "independent_review", "http_error", 429, "upstream rate limited"),
+            ProviderAttemptRecord("OpenRouter", "google/gemma-4-31b-it:free", "independent_review", "success", 200, "finish_reason=stop, content_present=true, valid_json=true"),
+            ProviderAttemptRecord("OpenRouter", "google/gemma-4-31b-it:free", "independent_review", "review_validated", 200)
+        ))
+        assertTrue(passed.contains("google/gemma-4-31b-it:free"))
+        assertTrue(passed.contains("Независимая проверка: выполнена вторым провайдером"))
+
+        val failed = ProviderDiagnosticsFormatter.format(listOf(
+            ProviderAttemptRecord("OpenRouter", "google/gemma-4-26b-a4b-it:free", "independent_review", "http_error", 429, "A rate limited"),
+            ProviderAttemptRecord("OpenRouter", "google/gemma-4-31b-it:free", "independent_review", "http_error", 429, "B rate limited"),
+            ProviderAttemptRecord("OpenRouter", "google/gemma-4-31b-it:free", "independent_review", "review_failed", 429,
+                "26b HTTP 429: A rate limited | 31b HTTP 429: B rate limited")
+        ))
+        assertTrue(failed.contains("26b HTTP 429: A rate limited"))
+        assertTrue(failed.contains("31b HTTP 429: B rate limited"))
+        assertFalse(failed.contains("review_failed"))
+    }
+
+    @Test
     fun reviewFallbackIsTriggeredOnlyByRetryableModelFailures() {
         assertTrue(ProviderDiagnosticsFormatter.shouldTryReviewFallback(listOf(
             ProviderAttemptRecord("OpenRouter", "gemma-a", "independent_review", "http_error", 429, "rate limited")
