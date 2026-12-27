@@ -15,6 +15,7 @@ layout(set = 0, binding = 0) uniform WaterUBO {
     vec2 gridOrigin;  // camera-centred grid offset in XZ
     float seaState;   // 0 = calm glass, 1 = storm
     float tsunami;    // travelling ridge height in metres, 0 = off
+    float tsunamiCenter; // ridge position along the travel axis, driven by the tide cycle
 } u;
 
 // (dir.x, dir.z, amplitude, wavelength); speeds are commensurate for a clean 4 s loop.
@@ -36,18 +37,24 @@ float sumH(vec2 p, float t, float fade, float amp, float spd) {
          + waveH(p, W4, t, 12.566 * spd, amp * fade);
 }
 
-float tsunamiH(vec2 p, float t) {
+float tsunamiH(vec2 p) {
     if (u.tsunami <= 0.0) return 0.0;
     vec2 dir = vec2(0.92, 0.39);
     float s = dot(p, dir);
-    float center = -120.0 + mod(t * 14.0, 240.0);
-    float ridge = exp(-pow((s - center) / 26.0, 2.0));
-    float trough = exp(-pow((s - center + 45.0) / 30.0, 2.0));
-    return u.tsunami * (ridge - 0.25 * trough);
+    // Periodic train of ridges: as one leaves the domain the next enters, so the
+    // travelling wave never pops; the trough sits ahead of the crest (water recedes first).
+    float h = 0.0;
+    for (int k = -1; k <= 1; ++k) {
+        float c = u.tsunamiCenter + float(k) * 240.0;
+        float ridge = exp(-pow((s - c) / 26.0, 2.0));
+        float trough = exp(-pow((s - c - 45.0) / 30.0, 2.0));
+        h += ridge - 0.25 * trough;
+    }
+    return u.tsunami * h;
 }
 
 float totalH(vec2 p, float t, float fade, float amp, float spd) {
-    return sumH(p, t, fade, amp, spd) + tsunamiH(p, t);
+    return sumH(p, t, fade, amp, spd) + tsunamiH(p);
 }
 
 void main() {

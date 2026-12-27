@@ -220,6 +220,8 @@ bool g_waterEnabled = false;
 float g_waterLevel = -0.35f;
 float g_waterSea = 1.0f / 3.0f;
 float g_waterTsunami = 0.0f;
+float g_waterCenter = -160.0f;
+bool g_cameraOrtho = false;
 std::chrono::steady_clock::time_point g_waterEpoch = std::chrono::steady_clock::now();
 struct WaterUniforms {
     float viewProj[16];
@@ -230,7 +232,8 @@ struct WaterUniforms {
     float gridOrigin[2];
     float seaState;
     float tsunami;
-    float pad0, pad1; // std140 rounds the block size up to a vec4 boundary
+    float tsunamiCenter;
+    float pad1; // std140 rounds the block size up to a vec4 boundary
 };
 static_assert(sizeof(WaterUniforms) == 128, "WaterUniforms must match the std140 WaterUBO layout");
 
@@ -338,8 +341,8 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
 std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* drawBatches = nullptr) {
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
     struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;std::array<float,3> normal{0.0f,1.0f,0.0f};float localLamp=0.0f;};
-    float yaw,pitch,cameraX,cameraY,cameraZ;
-    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
+    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;bool ortho;
+    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;ortho=g_cameraOrtho;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
     // Keep scene objects in place while building this frame. Copying SceneObject here
     // deep-copied every custom triangle mesh on every frame, causing avoidable CPU spikes.
     std::lock_guard<std::mutex> sceneLock(g_sceneMutex);
@@ -402,9 +405,14 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             const float sunColor[3]={1.0f,0.78f,0.20f};
             const float customColor[3]={0.78f,0.78f,0.78f};
             const float contactColor[3]={0.16f,0.78f,0.27f};
+            const float orthoHalfH=5.0f/zoom;
             for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
-                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=-point.y*1.55f/point.depth;
-                    v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
+                for(const auto& point:pts){Vertex v{};
+                    if(ortho){v.position[0]=point.x/(orthoHalfH*viewportAspect);v.position[1]=-point.y/orthoHalfH;
+                        v.position[2]=(point.depth-nearPlane)/(farPlane-nearPlane);}
+                    else{v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=-point.y*1.55f/point.depth;
+                        v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);}
+                    v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
                     const float diffuse=std::max(0.0f,point.normal[0]*0.35f+point.normal[1]*0.82f+point.normal[2]*0.45f);
                     const float customLighting=0.32f+0.68f*diffuse;
                     const float localLamp=point.localLamp;
@@ -414,6 +422,14 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                         const float diffuseWithLamp=customLighting+localLamp*g_pointLightColor[static_cast<size_t>(ch)];
                         v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:diffuseWithLamp)
                             + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
+                    }
+                    // Painterly pass matching the water shader: horizon fog, banding, gamma.
+                    const float fog=1.0f-std::exp(-point.depth*0.022f);
+                    constexpr float fogHorizon[3]={0.62f,0.74f,0.74f};
+                    for(int ch=0;ch<3;++ch){
+                        float c=v.color[ch]*(1.0f-fog)+fogHorizon[ch]*fog;
+                        c=std::floor(c*22.0f)/22.0f+0.5f/22.0f;
+                        v.color[ch]=std::pow(std::clamp(c,0.0f,1.0f),1.0f/1.9f);
                     }
                     out.push_back(v);
                 }
@@ -1210,9 +1226,10 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     float viewportAspect;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
     bool waterEnabled = false;
-    float waterLevel = -0.35f, waterSea = 1.0f / 3.0f, waterTsunami = 0.0f;
+    float waterLevel = -0.35f, waterSea = 1.0f / 3.0f, waterTsunami = 0.0f, waterCenter = -160.0f;
     { std::lock_guard<std::mutex> lock(g_sceneMutex);
-      waterEnabled = g_waterEnabled; waterLevel = g_waterLevel; waterSea = g_waterSea; waterTsunami = g_waterTsunami; }
+      waterEnabled = g_waterEnabled; waterLevel = g_waterLevel; waterSea = g_waterSea;
+      waterTsunami = g_waterTsunami; waterCenter = g_waterCenter; }
     std::vector<DrawBatch> drawBatches;
     const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
     if (updatedVertices.size() > 256u * 2048u) {
@@ -1268,9 +1285,10 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         vkCmdDraw(cmd, batch.vertexCount, 1, batch.firstVertex, 0);
     }
     if (waterEnabled && renderer.waterPipeline && renderer.waterIndexCount > 0) {
-        float yaw, pitch, cameraX, cameraY, cameraZ, aspect;
+        float yaw, pitch, zoom, cameraX, cameraY, cameraZ, aspect; bool ortho;
         { std::lock_guard<std::mutex> lock(g_cameraMutex);
-          yaw = g_yaw; pitch = g_pitch; cameraX = g_cameraX; cameraY = g_cameraY; cameraZ = g_cameraZ; aspect = g_viewportAspect; }
+          yaw = g_yaw; pitch = g_pitch; zoom = g_zoom; ortho = g_cameraOrtho;
+          cameraX = g_cameraX; cameraY = g_cameraY; cameraZ = g_cameraZ; aspect = g_viewportAspect; }
         const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
         constexpr float focal = 1.55f, nearPlane = 0.12f, farPlane = 500.0f;
         // Same view rotation and perspective divide as the CPU scene pipeline, expressed as a matrix.
@@ -1282,12 +1300,20 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         };
         const float depthScale = -farPlane / (farPlane - nearPlane);
         const float depthBias = -farPlane * nearPlane / (farPlane - nearPlane);
+        const float orthoHalfH = 5.0f / zoom;
         float clip[16];
         for (int col = 0; col < 4; ++col) {
-            clip[0*4+col] = (focal / aspect) * view[0*4+col];
-            clip[1*4+col] = -focal * view[1*4+col];
-            clip[2*4+col] = depthScale * view[2*4+col] + depthBias * view[3*4+col];
-            clip[3*4+col] = -view[2*4+col];
+            if (ortho) {
+                clip[0*4+col] = view[0*4+col] / (orthoHalfH * aspect);
+                clip[1*4+col] = -view[1*4+col] / orthoHalfH;
+                clip[2*4+col] = (-view[2*4+col] - nearPlane * view[3*4+col]) / (farPlane - nearPlane);
+                clip[3*4+col] = view[3*4+col];
+            } else {
+                clip[0*4+col] = (focal / aspect) * view[0*4+col];
+                clip[1*4+col] = -focal * view[1*4+col];
+                clip[2*4+col] = depthScale * view[2*4+col] + depthBias * view[3*4+col];
+                clip[3*4+col] = -view[2*4+col];
+            }
         }
         WaterUniforms uniforms{};
         for (int col = 0; col < 4; ++col)
@@ -1297,12 +1323,14 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         // Sun placed ahead of the default Studio camera so the glint path reads like the reference view.
         const float sunLength = std::sqrt(0.35f*0.35f + 0.30f*0.30f + 0.88f*0.88f);
         uniforms.sunDir[0] = -0.35f / sunLength; uniforms.sunDir[1] = 0.30f / sunLength; uniforms.sunDir[2] = -0.88f / sunLength;
+        // Continuous time: wrapping it broke phase continuity whenever seaState scaled wave speeds.
         const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_waterEpoch).count();
-        uniforms.time = std::fmod(elapsed, 4.0f);
+        uniforms.time = elapsed;
         uniforms.level = waterLevel;
         uniforms.gridOrigin[0] = cameraX; uniforms.gridOrigin[1] = cameraZ;
         uniforms.seaState = waterSea;
         uniforms.tsunami = waterTsunami;
+        uniforms.tsunamiCenter = waterCenter;
         void* mappedUniforms = nullptr;
         if (ok(vkMapMemory(renderer.device, renderer.waterUniformMemory, 0, sizeof(WaterUniforms), 0, &mappedUniforms))) {
             std::memcpy(mappedUniforms, &uniforms, sizeof(WaterUniforms));
@@ -1608,7 +1636,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean enabled, jfloat level,
-        jfloat seaState, jfloat tsunami) {
+        jfloat seaState, jfloat tsunami, jfloat tsunamiCenter) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     g_waterEnabled = enabled == JNI_TRUE;
     const float value = static_cast<float>(level);
@@ -1617,6 +1645,14 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean en
     g_waterSea = std::isfinite(sea) ? std::clamp(sea, 0.0f, 1.0f) : 1.0f / 3.0f;
     const float surge = static_cast<float>(tsunami);
     g_waterTsunami = std::isfinite(surge) ? std::clamp(surge, 0.0f, 12.0f) : 0.0f;
+    const float center = static_cast<float>(tsunamiCenter);
+    g_waterCenter = std::isfinite(center) ? std::clamp(center, -400.0f, 400.0f) : -160.0f;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ella_ai_NativeEngineBridge_nativeSetCameraMode(JNIEnv*, jobject, jboolean orthographic) {
+    std::lock_guard<std::mutex> lock(g_cameraMutex);
+    g_cameraOrtho = orthographic == JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
