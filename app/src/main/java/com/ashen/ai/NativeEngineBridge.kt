@@ -3,10 +3,10 @@ package com.ashen.ai
 import android.view.Surface
 
 /**
- * JNI boundary for the ASHEN ENGINE Vulkan runtime and Android presentation surface.
+ * JNI boundary for the ELLA ENGINE Vulkan runtime and Android presentation surface.
  */
 object NativeEngineBridge {
-    init { System.loadLibrary("ashen_engine") }
+    init { System.loadLibrary("ella_engine") }
 
     external fun nativeRuntimeInfo(): String
     external fun nativeCreateSurface(surface: Surface): Boolean
