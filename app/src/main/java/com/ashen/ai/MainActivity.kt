@@ -1528,7 +1528,7 @@ class MainActivity : Activity() {
                                         "independent_review", "invalid_completion", candidateResult.first,
                                         "Review JSON schema/parse error: " + (parseError.message ?: parseError.javaClass.simpleName)
                                     ))
-                                    runOnUiThread { appendLiveActivityLog("ОТВЕТ РЕВЬЮ", candidateResult.third + " · " + reviewModel + " · JSON ревью непригоден: " + parseError.message, true) }
+                                    runOnUiThread { appendLiveActivityLog("ОТВЕТ РЕВЬЮ", candidateResult.third + " · " + (successfulAttempt?.model ?: reviewModel) + " · JSON ревью непригоден: " + parseError.message, true) }
                                     throw parseError
                                 }
                                 validatedReview = candidateResult to candidateFindings
@@ -1538,7 +1538,8 @@ class MainActivity : Activity() {
                                 val candidateAttempts = providerAttempts.drop(candidateStart)
                                 if (!expandedRetryUsed && candidateAttempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }) {
                                     expandedRetryUsed = true
-                                    runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Ответ модели " + reviewModel + " обрезан. Один раз повторяю ревью с лимитом 1200 токенов.", true) }
+                                    val incompleteModel = candidateAttempts.lastOrNull { it.outcome == "incomplete_completion" }?.model ?: reviewModel
+                                    runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Ответ модели " + incompleteModel + " обрезан. Один раз повторяю ревью с лимитом 1200 токенов.", true) }
                                     val expandedBody = JSONObject(candidateBody.toString()).put("max_tokens", 1200)
                                     try {
                                         val expandedResult = executeProviderRequest(
