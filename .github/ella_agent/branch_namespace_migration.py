@@ -40,11 +40,11 @@ def api(method, path, body=None):
         raise RuntimeError(f"GitHub API connection error: {error}") from error
 
 
-def all_pages(path):
+def all_pages(api_call, path):
     page = 1
     while True:
         separator = "&" if "?" in path else "?"
-        rows = api("GET", f"{path}{separator}per_page=100&page={page}")
+        rows = api_call("GET", f"{path}{separator}per_page=100&page={page}")
         if not rows:
             return
         yield from rows
@@ -83,8 +83,8 @@ def target_name(old_name, commit_sha, existing):
 
 
 def migrate(api_call, repository):
-    branches = list(all_pages(f"/repos/{repository}/branches"))
-    pull_requests = list(all_pages(f"/repos/{repository}/pulls?state=open"))
+    branches = list(all_pages(api_call, f"/repos/{repository}/branches"))
+    pull_requests = list(all_pages(api_call, f"/repos/{repository}/pulls?state=open"))
     open_heads = {item["head"]["ref"] for item in pull_requests}
     existing = {item["name"] for item in branches}
     renamed = []
