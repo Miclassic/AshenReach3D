@@ -8,10 +8,11 @@ from openrouter_client import chat_completion, response_text
 MAX_PLANNER_TASK_CHARS = 4096
 PROGRESS_SHA = None
 PROGRESS_EVENTS = []
+PROGRESS_LAST_WRITE = 0.0
 
 def event(role, message):
     """Publish factual progress markers without exposing model reasoning or user prompts."""
-    global PROGRESS_SHA
+    global PROGRESS_SHA, PROGRESS_LAST_WRITE
     clean_role = re.sub(r"[^A-Z0-9_]", "_", str(role).upper())[:24]
     clean_message = re.sub(r"[\r\n|]+", " ", str(message)).strip()[:650]
     item = {"role": clean_role, "message": clean_message, "at": int(time.time())}
@@ -22,10 +23,15 @@ def event(role, message):
         "events": PROGRESS_EVENTS[-100:]
     }
     print(f"ASHEN_EVENT|{clean_role}|{clean_message}", flush=True)
+    # Keep console output immediate, but coalesce GitHub Contents API writes.
+    now = time.monotonic()
+    if now - PROGRESS_LAST_WRITE < 2.0 and clean_role not in {"ERROR", "DONE"}:
+        return
     token = os.getenv("GITHUB_TOKEN", "")
     repository = os.getenv("GITHUB_REPOSITORY", "Miclassic/AshenReach3D")
     if not token:
         return
+    PROGRESS_LAST_WRITE = now
     url = f"https://api.github.com/repos/{repository}/contents/.github/ashen_agent/progress.json"
     headers = {
         "Authorization": "Bearer " + token,
@@ -54,9 +60,27 @@ def event(role, message):
         with urllib.request.urlopen(request, timeout=20) as response:
             result = json.loads(response.read())
         PROGRESS_SHA = (result.get("content") or {}).get("sha")
+        PROGRESS_LAST_WRITE = now
     except Exception as exc:
         PROGRESS_SHA = None
         print("ASHEN_PROGRESS_CHANNEL_WARNING: " + str(exc)[:240], flush=True)
+
+def task_limit(value=None):
+    """Parse the externally requested task count and clamp it to the supported range."""
+    try:
+        return max(1, min(4, int(os.getenv("ASHEN_MAX_TASKS", "1") if value is None else value)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def redact_secrets(value):
+    """Remove provider and GitHub credentials before any output reaches progress logs."""
+    output = re.sub(r"(?i)(Bearer\s+)[^\s\"']+", r"\1[REDACTED]", str(value))
+    return re.sub(
+        r"(?i)(?:gsk_|sk-or-|github_pat_|gh[pousr]_)[A-Za-z0-9_-]{8,}",
+        "[REDACTED_TOKEN]", output
+    )
+
 
 def run(cmd, check=True, timeout=900, env=None):
     # Publish actual shell activity; never include environment values.
@@ -64,14 +88,13 @@ def run(cmd, check=True, timeout=900, env=None):
     event("COMMAND", "$ " + command[:420])
     p = subprocess.run(cmd, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=timeout, env=env)
-    output = re.sub(r"(?i)(Bearer\\s+)[A-Za-z0-9._-]+", r"\\1[REDACTED]", p.stdout)
-    output = re.sub(r"(?i)(gsk_[A-Za-z0-9]{12})[A-Za-z0-9]+", r"\\1[REDACTED]", output)
+    output = redact_secrets(p.stdout)
     if output.strip():
         event("OUTPUT", output.strip()[-580:])
     event("COMMAND_RESULT", f"exit={p.returncode}")
     if check and p.returncode:
-        raise RuntimeError(p.stdout[-9000:])
-    return p.returncode, p.stdout
+        raise RuntimeError(output[-9000:])
+    return p.returncode, output
 
 def ask(system, prompt, max_tokens, purpose="developer"):
     data = chat_completion(
@@ -342,8 +365,11 @@ def is_noop_response(output):
     return any(marker in text for marker in markers)
 
 def review(task, patch, build_log, test_log):
-    system = """You are an independent ASHEN ENGINE code reviewer. Review only the supplied diff and actual build/test output. Check for invented APIs, compile/runtime hazards, unsafe native resource handling, unrelated edits and regressions. Output exactly APPROVE only when the patch is plausibly safe and both build and tests passed. Otherwise output FIX: plus concise actionable findings. Do not request new dependencies, paid services, secrets, or edits outside app source."""
-    prompt = ("TASK:\n"+task+"\n\nPATCH:\n"+patch[:13500]+
+    # Never approve a diff the reviewer did not receive in full.
+    if len(patch) > 13500:
+        return "FIX: Diff exceeds the independent review context budget; split the change into smaller tasks."
+    system = """You are an independent ASHEN ENGINE code reviewer. Review the complete supplied diff and actual build/test output. Check for invented APIs, compile/runtime hazards, unsafe native resource handling, unrelated edits and regressions. Output exactly APPROVE only when the patch is plausibly safe and both build and tests passed. Otherwise output FIX: plus concise actionable findings. Do not request new dependencies, paid services, secrets, or edits outside app source."""
+    prompt = ("TASK:\n"+task+"\n\nCOMPLETE PATCH:\n"+patch+
               "\n\nBUILD LOG:\n"+build_log[-3500:]+
               "\n\nUNIT TEST LOG:\n"+test_log[-4500:])
     return ask(system,prompt,384,purpose="reviewer").strip()
@@ -503,7 +529,7 @@ def main():
         return
     if not (os.environ.get("GROQ_API_KEY") or os.environ.get("OPENROUTER_API_KEY")):
         raise RuntimeError("Both GROQ_API_KEY and OPENROUTER_API_KEY are missing; configure at least one Actions secret.")
-    limit = 1
+    limit = task_limit()
     completed, skipped, accepted = [], [], 0
     event("SYSTEM", f"Автономная сессия запущена; детерминированный планировщик; лимит задач: {limit}; LLM budget: developer + reviewer.")
     for index in range(limit):
@@ -597,7 +623,7 @@ def main():
                 break
             event("REVIEWER", "Независимый ревьюер проверяет diff, сборку и результаты тестов.")
             verdict = review(task,patch,build,tests)
-            if not verdict.startswith("APPROVE"):
+            if verdict != "APPROVE":
                 print("REVIEW_REJECTED: " + verdict[:1800], flush=True)
                 event("ERROR", "Независимое ревью отклонило изменения; откатываю задачу без дополнительных LLM-запросов.")
                 run(["git","reset","--hard",base])
