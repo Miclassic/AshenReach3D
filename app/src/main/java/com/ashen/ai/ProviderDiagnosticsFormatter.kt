@@ -31,6 +31,14 @@ object ProviderDiagnosticsFormatter {
     ): Boolean = !isViewportReview && !hasImage && hasBothProviders &&
         (isProviderDiagnostics || promptLength >= 350 || hasSceneContext || hasWebContext || wantsReferences)
 
+    /** Recognizes provider diagnostics even when the prompt says "diagnose Groq and OpenRouter" without the word provider. */
+    fun isProviderDiagnosticsPrompt(prompt: String): Boolean {
+        val hasBothProviders = Regex("(?iu)groq").containsMatchIn(prompt) && Regex("(?iu)openrouter").containsMatchIn(prompt)
+        val hasDiagnosticIntent = Regex("(?iu)(диагностик|провер|тест|ревью|diagnos|check|test|review)").containsMatchIn(prompt)
+        return hasBothProviders && hasDiagnosticIntent ||
+            Regex("(?iu)(самодиагностик|провайдер|доступност.{0,40}(groq|openrouter)|(groq|openrouter).{0,40}доступност)").containsMatchIn(prompt)
+    }
+
     /** Diagnostic cards must be derived from observed attempts, never model-authored claims. */
     fun important(attempts: List<ProviderAttemptRecord>): String =
         if (attempts.isEmpty()) {
