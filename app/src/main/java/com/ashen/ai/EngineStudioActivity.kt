@@ -1363,7 +1363,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
         } catch (e: Exception) {
             editStartState = null
-            android.widget.Toast.makeText(this, "Не удалось применить команды Аши: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, "Не удалось применить команды Эллы: " + (e.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
