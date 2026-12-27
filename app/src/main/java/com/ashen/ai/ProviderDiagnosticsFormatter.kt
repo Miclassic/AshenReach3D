@@ -13,6 +13,27 @@ data class ProviderAttemptRecord(
 object ProviderDiagnosticsFormatter {
     // Pin the reviewer to a deterministic free instruct model; openrouter/free randomly routes across models.
     const val INDEPENDENT_REVIEW_MODEL = "google/gemma-4-26b-a4b-it:free"
+    const val INDEPENDENT_REVIEW_FALLBACK_MODEL = "google/gemma-4-31b-it:free"
+
+    /** Cooldowns are isolated per provider/model; token accounting remains provider-scoped. */
+    fun cooldownKey(providerName: String, modelId: String): String = "$providerName|$modelId"
+
+    fun isModelCoolingDown(providerName: String, modelId: String, cooldowns: Map<String, Long>, nowMillis: Long): Boolean =
+        (cooldowns[cooldownKey(providerName, modelId)] ?: 0L) > nowMillis
+
+    /** Only OpenRouter review gets the ordered Gemma fallback; Groq keeps its configured model. */
+    fun independentReviewModels(providerName: String, requestedModel: String?): List<String> =
+        if (providerName == "OpenRouter") {
+            listOf(requestedModel?.takeIf { it.isNotBlank() } ?: INDEPENDENT_REVIEW_MODEL,
+                INDEPENDENT_REVIEW_FALLBACK_MODEL).distinct()
+        } else listOf(requestedModel.orEmpty())
+
+    fun shouldTryReviewFallback(attempts: List<ProviderAttemptRecord>): Boolean = attempts.any {
+        it.purpose == "independent_review" && (
+            it.outcome in setOf("incomplete_completion", "invalid_completion", "transport_or_parse_error") ||
+            (it.outcome == "http_error" && it.httpCode in setOf(404, 429, 502, 503, 504))
+        )
+    }
 
     /** Uses the request-selected model for independent review instead of overwriting it with the provider default. */
     fun resolveModel(providerName: String, purpose: String, requestedModel: String?, configuredModel: String): String =
