@@ -504,7 +504,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             isNestedScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
-        hierarchyScroll.addView(objectPicker, android.widget.ScrollView.LayoutParams(-1, -2))
+        hierarchyScroll.addView(objectPicker, FrameLayout.LayoutParams(-1, -2))
         toolsPanel.addView(hierarchyScroll, LinearLayout.LayoutParams(-1, dp(176)))
         refreshObjectPicker()
         val gizmoModeRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
