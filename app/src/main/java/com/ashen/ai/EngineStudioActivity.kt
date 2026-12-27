@@ -293,10 +293,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val save = label("✓", 19f, 0xff80cbc4.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff303030.toInt(), 14)
-            contentDescription = "Сохранить сцену"
+            contentDescription = if (recoveryMode) "Сохранение отключено в безопасном режиме" else "Сохранить сцену"
+            alpha = if (recoveryMode) 0.4f else 1f
             setOnClickListener {
-                saveScene()
-                android.widget.Toast.makeText(this@EngineStudioActivity, "Сцена сохранена", android.widget.Toast.LENGTH_SHORT).show()
+                if (recoveryMode) {
+                    android.widget.Toast.makeText(this@EngineStudioActivity, "Безопасный режим не перезаписывает исходную сцену", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    saveScene()
+                    android.widget.Toast.makeText(this@EngineStudioActivity, "Сцена сохранена", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         }
         header.addView(save, LinearLayout.LayoutParams(dp(42), dp(44)).apply { marginEnd = dp(6) })
@@ -309,7 +314,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         header.addView(more, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
 
-        status = label("Подключение Vulkan…", 11f, 0xffaaaaaa.toInt()).apply {
+        status = label(if (recoveryMode) "БЕЗОПАСНЫЙ РЕЖИМ · пользовательские сетки отключены · сцена защищена" else "Подключение Vulkan…", 11f, if (recoveryMode) 0xffffcc80.toInt() else 0xffaaaaaa.toInt()).apply {
             setPadding(dp(3), 0, dp(3), dp(10))
             maxLines = 2
         }
