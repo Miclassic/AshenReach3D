@@ -92,12 +92,12 @@ object ProviderDiagnosticsFormatter {
     }
 
     /**
-     * Bounded backoff for HTTP 429. Honors Retry-After when larger than the exponential base,
-     * but caps the wait so a rate-limited free model cannot stall the turn for minutes.
+     * Bounded backoff for HTTP 429. Honors Retry-After when the server sends it, otherwise uses
+     * an exponential base; the wait is capped so a rate-limited free model cannot stall the turn.
      */
     fun rateLimitBackoffMillis(attempt: Int, retryAfterMillis: Long?): Long {
         val base = 2000L * attempt.coerceAtLeast(1)
-        val desired = maxOf(base, retryAfterMillis?.coerceAtLeast(0L) ?: 0L)
+        val desired = retryAfterMillis?.coerceAtLeast(0L) ?: base
         return desired.coerceIn(1000L, 15000L)
     }
 
