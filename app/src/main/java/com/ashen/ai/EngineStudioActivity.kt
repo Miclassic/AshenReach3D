@@ -374,7 +374,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                     touchDragged=true
                                     if(cameraControlMode || !touchStartedOnObject){
                                         val sensitivity = 0.0025f / resources.displayMetrics.density.coerceAtLeast(1f)
-                                        cameraYaw += dx * sensitivity
+                                        cameraYaw -= dx * sensitivity
                                         cameraPitch = (cameraPitch + dy * sensitivity).coerceIn(-1.35f, 1.35f)
                                         try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
                                         gizmoOverlay?.invalidate()
