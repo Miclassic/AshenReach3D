@@ -754,7 +754,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                         current.text = display(progress)
-                        changed(progress)
+                        // Programmatic progress synchronization must not re-enter transform updates.
+                        if (fromUser) changed(progress)
                     }
                     override fun onStartTrackingTouch(seekBar: SeekBar?) { beginEdit() }
                     override fun onStopTrackingTouch(seekBar: SeekBar?) { endEdit() }
