@@ -75,7 +75,7 @@ void setStatus(const std::string& value) {
     std::lock_guard<std::mutex> lock(g_statusMutex);
     if (g_status != value) {
         g_status = value;
-        __android_log_print(ANDROID_LOG_INFO, "AshenVulkan", "%s", value.c_str());
+        __android_log_print(ANDROID_LOG_INFO, "EllaVulkan", "%s", value.c_str());
     }
 }
 
@@ -412,7 +412,7 @@ bool createTriangleResources(Renderer& r) {
     VkShaderModule vertexShader = VK_NULL_HANDLE;
     VkResult vertexModuleResult = vkCreateShaderModule(r.device, &vertexInfo, nullptr, &vertexShader);
     if (!ok(vertexModuleResult)) {
-        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Vertex shader module creation failed: %d", vertexModuleResult);
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Vertex shader module creation failed: %d", vertexModuleResult);
         return false;
     }
     VkShaderModuleCreateInfo fragmentInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -421,7 +421,7 @@ bool createTriangleResources(Renderer& r) {
     VkShaderModule fragmentShader = VK_NULL_HANDLE;
     VkResult fragmentModuleResult = vkCreateShaderModule(r.device, &fragmentInfo, nullptr, &fragmentShader);
     if (!ok(fragmentModuleResult)) {
-        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Fragment shader module creation failed: %d", fragmentModuleResult);
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Fragment shader module creation failed: %d", fragmentModuleResult);
         vkDestroyShaderModule(r.device, vertexShader, nullptr);
         return false;
     }
@@ -495,7 +495,7 @@ bool createTriangleResources(Renderer& r) {
         : VK_ERROR_INITIALIZATION_FAILED;
     const bool pipelineOk = layoutOk && ok(pipelineResult);
     if (!pipelineOk) {
-        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Graphics pipeline creation failed: %d", pipelineResult);
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Graphics pipeline creation failed: %d", pipelineResult);
     }
     vkDestroyShaderModule(r.device, vertexShader, nullptr);
     vkDestroyShaderModule(r.device, fragmentShader, nullptr);
@@ -640,7 +640,7 @@ bool createSwapchain(Renderer& r) {
     if (!ok(vkCreateSampler(r.device, &samplerInfo, nullptr, &r.textureSampler))) return false;
     setStatus("Swapchain и render pass созданы; создание vertex buffer и graphics pipeline...");
     if (!createTriangleResources(r)) {
-        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Triangle resources or graphics pipeline creation failed");
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Triangle resources or graphics pipeline creation failed");
         return false;
     }
 
@@ -673,7 +673,7 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
     setStatus("Создание Vulkan instance...");
     const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "ASHEN ENGINE Studio"; app.apiVersion = VK_API_VERSION_1_0;
+    app.pApplicationName = "ELLA ENGINE Studio"; app.apiVersion = VK_API_VERSION_1_0;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app; ici.enabledExtensionCount = 2; ici.ppEnabledExtensionNames = extensions;
     VkResult instanceResult = vkCreateInstance(&ici, nullptr, &r.instance);
@@ -1314,8 +1314,8 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     VkApplicationInfo app{};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    app.pApplicationName = "ASHEN ENGINE";
-    app.pEngineName = "ASHEN ENGINE";
+    app.pApplicationName = "ELLA ENGINE";
+    app.pEngineName = "ELLA ENGINE";
     app.apiVersion = VK_API_VERSION_1_0;
     VkInstanceCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -1323,13 +1323,13 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     VkInstance instance = VK_NULL_HANDLE;
     const VkResult created = vkCreateInstance(&ci, nullptr, &instance);
     if (created != VK_SUCCESS) {
-        const std::string json = "{\"engine\":\"ASHEN ENGINE\",\"vulkan\":false,\"deviceCount\":0}";
+        const std::string json = "{\"engine\":\"ELLA ENGINE\",\"vulkan\":false,\"deviceCount\":0}";
         return env->NewStringUTF(json.c_str());
     }
     uint32_t count = 0;
     const VkResult enumerated = vkEnumeratePhysicalDevices(instance, &count, nullptr);
     std::ostringstream out;
-    out << "{\"engine\":\"ASHEN ENGINE\",\"vulkan\":"
+    out << "{\"engine\":\"ELLA ENGINE\",\"vulkan\":"
         << (enumerated == VK_SUCCESS ? "true" : "false")
         << ",\"deviceCount\":" << (enumerated == VK_SUCCESS ? count : 0) << ",\"devices\":[";
     if (enumerated == VK_SUCCESS && count > 0) {
