@@ -575,6 +575,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         viewportFrame.addView(liftControls,FrameLayout.LayoutParams(dp(48),dp(100),Gravity.BOTTOM or Gravity.END).apply{
             marginEnd=dp(12);bottomMargin=dp(14)
         })
+        buildSelectionPanel(viewportFrame)
         cameraModeButton.setOnClickListener {
             cameraControlMode=!cameraControlMode
             cameraJoystick?.visibility=if(cameraControlMode) View.VISIBLE else View.GONE
@@ -1710,29 +1711,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         obj.materialName = material
     }
 
-    private fun applySelectedMaterial(material: String) {
-        val selected = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
-        val previousTexture = selected.textureRgba
-        val previousWidth = selected.textureWidth
-        val previousHeight = selected.textureHeight
-        val previousMaterial = selected.materialName
-        beginEdit()
-        try {
-            applyProceduralMaterial(selected, material)
-            if (!uploadTexture(selected)) throw IllegalStateException("Native renderer отклонил материал")
-            refreshMaterialInspector()
-            endEdit()
-            android.widget.Toast.makeText(this, "Материал «${materialDisplayName(material)}» назначен", android.widget.Toast.LENGTH_SHORT).show()
-        } catch (error: Throwable) {
-            selected.textureRgba = previousTexture
-            selected.textureWidth = previousWidth
-            selected.textureHeight = previousHeight
-            selected.materialName = previousMaterial
-            endEdit()
-            refreshMaterialInspector()
-            android.widget.Toast.makeText(this, "Не удалось назначить материал: ${error.message ?: "ошибка"}", android.widget.Toast.LENGTH_LONG).show()
-        }
-    }
+    private fun applySelectedMaterial(material: String) = previewSelectedMaterial(material)
 
     private fun materialDisplayName(value: String): String = when (value) {
         "image" -> "Изображение"
@@ -2513,6 +2492,216 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 endEdit()
             }
             .show()
+    }
+
+
+    private fun buildSelectionPanel(frame: FrameLayout) {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xe51a222d.toInt(), 14)
+            setPadding(dp(9), dp(10), dp(9), dp(10))
+        }
+        selectionPanelTitle = label("Объект", 12f, 0xfff2f5f8.toInt()).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { activeObjectId?.let { renameSelectedObject(it) } }
+        }
+        content.addView(selectionPanelTitle)
+        selectionPanelSubtitle = label("Выбери объект", 9f, 0xffaeb9c5.toInt()).apply {
+            setPadding(0, dp(3), 0, dp(7))
+            maxLines = 2
+        }
+        content.addView(selectionPanelSubtitle)
+        content.addView(label("МАСШТАБ", 9f, 0xff80cbc4.toInt()))
+        selectionScaleSlider = SeekBar(this).apply {
+            max = 390
+            progress = 40
+            setPadding(0, 0, 0, 0)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) { scaleSelectionTo((progress + 10) / 100f); pushObjectTransform() }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) { beginEdit() }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { endEdit() }
+            })
+        }
+        content.addView(selectionScaleSlider, LinearLayout.LayoutParams(-1, dp(34)))
+        content.addView(label("ПОВОРОТ Y", 9f, 0xff80cbc4.toInt()))
+        selectionRotationSlider = SeekBar(this).apply {
+            max = 360
+            progress = 0
+            setPadding(0, 0, 0, 0)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) { rotateSelectionTo(1, Math.toRadians(progress.toDouble()).toFloat()); pushObjectTransform() }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) { beginEdit() }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { endEdit() }
+            })
+        }
+        content.addView(selectionRotationSlider, LinearLayout.LayoutParams(-1, dp(34)))
+        content.addView(label("МАТЕРИАЛ", 9f, 0xff80cbc4.toInt()).apply { setPadding(0, dp(7), 0, dp(5)) })
+        val swatches = listOf(
+            "wood" to 0xff80512f.toInt(), "wall" to 0xff928579.toInt(), "fabric" to 0xff365064.toInt(),
+            "metal" to 0xff929ba2.toInt(), "brass" to 0xffc49a50.toInt(), "ivory" to 0xffe6dcc4.toInt(),
+            "green" to 0xff287448.toInt(), "red" to 0xffb83a35.toInt(), "blue" to 0xff376cb0.toInt(),
+            "white" to 0xffeeeeea.toInt(), "black" to 0xff202020.toInt(), "yellow" to 0xffdfb83e.toInt(),
+            "purple" to 0xff8054a7.toInt(), "orange" to 0xffd77a32.toInt(), "pink" to 0xffd985a7.toInt(),
+            "brown" to 0xff79503b.toInt(), "gray" to 0xff858585.toInt(), "silver" to 0xffb8c0c6.toInt(),
+            "gold" to 0xffd5aa45.toInt(), "teal" to 0xff329b9b.toInt(), "cream" to 0xffd8c8a4.toInt(),
+            "glow" to 0xffffe5a0.toInt()
+        )
+        swatches.chunked(4).forEach { rowItems ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(2)) }
+            rowItems.forEach { (key, color) ->
+                val chip = TextView(this).apply {
+                    contentDescription = "Предпросмотр материала: " + materialDisplayName(key)
+                    background = rounded(color, 7)
+                    setOnClickListener { previewSelectedMaterial(key) }
+                }
+                row.addView(chip, LinearLayout.LayoutParams(0, dp(25), 1f).apply {
+                    marginEnd = dp(4); marginStart = dp(1)
+                })
+            }
+            content.addView(row)
+        }
+        applyDetailMaterialButton = label("Применить на объект", 10f, 0xfff2f5f8.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff356b70.toInt(), 9)
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setOnClickListener { commitMaterialPreview(false) }
+        }
+        content.addView(applyDetailMaterialButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(7) })
+        applyAssemblyMaterialButton = label("Применить на всё", 10f, 0xfff2f5f8.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff45515f.toInt(), 9)
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setOnClickListener { commitMaterialPreview(true) }
+        }
+        content.addView(applyAssemblyMaterialButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(5) })
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            background = rounded(0xe51a222d.toInt(), 14)
+            addView(content, FrameLayout.LayoutParams(-1, -2))
+            visibility = View.GONE
+            elevation = dp(12).toFloat()
+        }
+        selectionPanel = scroll
+        frame.addView(scroll, FrameLayout.LayoutParams(dp(148), -1, Gravity.END).apply {
+            topMargin = dp(44); bottomMargin = dp(8); marginEnd = dp(7)
+        })
+    }
+
+    private fun refreshSelectionPanel() {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId }
+        val panel = selectionPanel ?: return
+        if (selected == null || cameraControlMode) {
+            panel.visibility = View.GONE
+            return
+        }
+        panel.visibility = View.VISIBLE
+        val group = selected.assemblyId
+        selectionPanelTitle?.text = if (group != null && !detailEditMode) assemblyDisplayName(group) else selected.name
+        selectionPanelSubtitle?.text = when {
+            detailEditMode && group != null -> "Деталь объекта · " + assemblyDisplayName(group)
+            group != null -> "Целый объект · " + sceneObjects.count { it.assemblyId == group } + " деталей · двойной тап для редактирования части"
+            else -> "Отдельный объект"
+        }
+        selectionScaleSlider?.progress = ((selected.scale * 100f).toInt() - 10).coerceIn(0, 390)
+        selectionRotationSlider?.progress = ((Math.toDegrees(selected.rotationY.toDouble()).toInt() % 360) + 360).rem(360)
+        applyDetailMaterialButton?.text = if (detailEditMode) "Применить на деталь" else "Применить на объект"
+        applyAssemblyMaterialButton?.visibility = if (detailEditMode && group != null) View.VISIBLE else View.GONE
+    }
+
+    private fun previewSelectedMaterial(material: String) {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
+        val targets = selectionMembers()
+        if (targets.isEmpty() || targets.any { it.meshData != null && it.meshData?.uvs.isNullOrEmpty() }) {
+            android.widget.Toast.makeText(this, "Для этой геометрии пока нет UV-развёртки материала", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        if (materialPreviewKey == null) {
+            beginEdit()
+            targets.forEach { target ->
+                materialPreviewBackups[target.id] = MaterialSnapshot(target.textureWidth, target.textureHeight, target.textureRgba.copyOf(), target.materialName)
+            }
+        } else {
+            restoreMaterialPreviewTextures()
+            targets.forEach { target ->
+                if (target.id !in materialPreviewBackups) materialPreviewBackups[target.id] =
+                    MaterialSnapshot(target.textureWidth, target.textureHeight, target.textureRgba.copyOf(), target.materialName)
+            }
+        }
+        try {
+            targets.forEach { target ->
+                applyProceduralMaterial(target, material)
+                if (!uploadTexture(target)) throw IllegalStateException("Native renderer отклонил материал")
+            }
+            materialPreviewKey = material
+            refreshMaterialInspector()
+            refreshSelectionPanel()
+        } catch (error: Throwable) {
+            cancelMaterialPreview()
+            android.widget.Toast.makeText(this, "Предпросмотр не удался: " + (error.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun restoreMaterialPreviewTextures() {
+        materialPreviewBackups.forEach { (id, backup) ->
+            val target = sceneObjects.firstOrNull { it.id == id } ?: return@forEach
+            target.textureWidth = backup.width
+            target.textureHeight = backup.height
+            target.textureRgba = backup.rgba.copyOf()
+            target.materialName = backup.name
+            runCatching { uploadTexture(target) }
+        }
+    }
+
+    private fun cancelMaterialPreview() {
+        if (materialPreviewKey == null) return
+        restoreMaterialPreviewTextures()
+        materialPreviewBackups.clear()
+        materialPreviewKey = null
+        editStartState = null
+        refreshMaterialInspector()
+        refreshSelectionPanel()
+    }
+
+    private fun commitMaterialPreview(applyToAssembly: Boolean) {
+        val material = materialPreviewKey ?: run {
+            android.widget.Toast.makeText(this, "Сначала выбери материал для предпросмотра", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val targets = if (applyToAssembly && detailEditMode && activeAssemblyId != null) assemblyMembers() else selectionMembers()
+        if (targets.isEmpty()) return
+        try {
+            if (applyToAssembly) {
+                restoreMaterialPreviewTextures()
+                targets.forEach { target ->
+                    if (target.id !in materialPreviewBackups) materialPreviewBackups[target.id] =
+                        MaterialSnapshot(target.textureWidth, target.textureHeight, target.textureRgba.copyOf(), target.materialName)
+                }
+                targets.forEach { target ->
+                    applyProceduralMaterial(target, material)
+                    if (!uploadTexture(target)) throw IllegalStateException("Не удалось применить материал к " + target.name)
+                }
+            }
+            materialPreviewBackups.clear()
+            materialPreviewKey = null
+            endEdit()
+            refreshMaterialInspector()
+            refreshSelectionPanel()
+            android.widget.Toast.makeText(this, "Материал применён", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (error: Throwable) {
+            restoreMaterialPreviewTextures()
+            materialPreviewBackups.clear()
+            materialPreviewKey = null
+            editStartState = null
+            refreshMaterialInspector()
+            refreshSelectionPanel()
+            android.widget.Toast.makeText(this, "Материал не применён: " + (error.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun refreshMaterialInspector() {
