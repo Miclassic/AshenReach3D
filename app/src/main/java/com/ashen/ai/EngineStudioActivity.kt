@@ -74,6 +74,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var deselectButton: TextView
     private var touchStartedOnObject = false
     private val transformSliders = mutableListOf<SeekBar>()
+    private val inspectorValueViews = mutableMapOf<String, TextView>()
+    private var inspectorObjectName: TextView? = null
     private val objectButtons = mutableMapOf<Int, TextView>()
     private val undoHistory = mutableListOf<String>()
     private val redoHistory = mutableListOf<String>()
@@ -537,7 +539,50 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         hierarchyScroll.addView(objectPicker, FrameLayout.LayoutParams(-1, -2))
         toolsPanel.addView(hierarchyScroll, LinearLayout.LayoutParams(-1, dp(176)))
+
+        val inspectorHeader = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        inspectorHeader.addView(label("INSPECTOR · СВОЙСТВА", 10f, 0xff80cbc4.toInt()).apply {
+            letterSpacing = 0.08f
+        }, LinearLayout.LayoutParams(0, dp(24), 1f))
+        inspectorObjectName = label("Объект не выбран", 10f, 0xffaaaaaa.toInt()).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        inspectorHeader.addView(inspectorObjectName)
+        toolsPanel.addView(inspectorHeader)
+
+        fun addInspectorGroup(title: String, keys: List<Pair<String, String>>) {
+            toolsPanel.addView(label(title, 9f, 0xffaaaaaa.toInt()).apply {
+                setPadding(0, dp(3), 0, dp(2))
+                letterSpacing = 0.06f
+            })
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            keys.forEach { (key, caption) ->
+                val field = label("$caption  —", 10f, 0xffeeeeee.toInt()).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    background = rounded(0xff252a31.toInt(), 8)
+                    setPadding(dp(4), dp(9), dp(4), dp(9))
+                    contentDescription = "Изменить $caption"
+                    setOnClickListener { editInspectorProperty(key) }
+                }
+                inspectorValueViews[key] = field
+                row.addView(field, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                    marginEnd = dp(5)
+                })
+            }
+            toolsPanel.addView(row)
+        }
+        addInspectorGroup("ПОЗИЦИЯ", listOf("x" to "X", "y" to "Y", "z" to "Z"))
+        addInspectorGroup("ВРАЩЕНИЕ · ГРАДУСЫ", listOf("rotationX" to "X", "rotationY" to "Y", "rotationZ" to "Z"))
+        addInspectorGroup("МАСШТАБ", listOf("scale" to "Единый"))
+
         refreshObjectPicker()
+        refreshInspector()
         val gizmoModeRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
         listOf("Перемещение", "Вращение", "Масштаб").forEachIndexed { index, title ->
             val mode = TransformGizmoView.Mode.values()[index]
@@ -1762,6 +1807,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         } else {
             transformSliders.forEach { it.isEnabled = false }
             objectButtons.values.forEach { it.background = rounded(0xff414141.toInt(), 10) }
+            refreshInspector()
         }
         endEdit()
         android.widget.Toast.makeText(this, "Объект удалён", android.widget.Toast.LENGTH_SHORT).show()
@@ -2099,11 +2145,103 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun selectedSceneObject() = sceneObjects.first { it.id == activeObjectId }
 
+    private fun inspectorNumber(value: Float): String =
+        "%.2f".format(java.util.Locale.US, value)
+
+    private fun refreshInspector() {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId }
+        inspectorObjectName?.text = selected?.name ?: "Объект не выбран"
+        inspectorValueViews.forEach { (key, view) ->
+            val value = when (key) {
+                "x" -> selected?.x
+                "y" -> selected?.y
+                "z" -> selected?.z
+                "rotationX" -> selected?.rotationX?.let { Math.toDegrees(it.toDouble()).toFloat() }
+                "rotationY" -> selected?.rotationY?.let { Math.toDegrees(it.toDouble()).toFloat() }
+                "rotationZ" -> selected?.rotationZ?.let { Math.toDegrees(it.toDouble()).toFloat() }
+                "scale" -> selected?.scale
+                else -> null
+            }
+            val caption = when (key) {
+                "x" -> "X"; "y" -> "Y"; "z" -> "Z"
+                "rotationX" -> "X"; "rotationY" -> "Y"; "rotationZ" -> "Z"
+                else -> "Единый"
+            }
+            val suffix = when {
+                key.startsWith("rotation") -> "°"
+                key == "scale" -> "×"
+                else -> ""
+            }
+            view.text = if (value == null) "$caption  —" else "$caption  " + inspectorNumber(value) + suffix
+            view.isEnabled = selected != null
+            view.alpha = if (selected != null) 1f else 0.4f
+        }
+    }
+
+    private fun editInspectorProperty(key: String) {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId } ?: run {
+            android.widget.Toast.makeText(this, "Сначала выбери объект", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val currentValue = when (key) {
+            "x" -> selected.x
+            "y" -> selected.y
+            "z" -> selected.z
+            "rotationX" -> Math.toDegrees(selected.rotationX.toDouble()).toFloat()
+            "rotationY" -> Math.toDegrees(selected.rotationY.toDouble()).toFloat()
+            "rotationZ" -> Math.toDegrees(selected.rotationZ.toDouble()).toFloat()
+            "scale" -> selected.scale
+            else -> return
+        }
+        val title = when (key) {
+            "x" -> "Положение X"; "y" -> "Положение Y"; "z" -> "Положение Z"
+            "rotationX" -> "Вращение X · градусы"
+            "rotationY" -> "Вращение Y · градусы"
+            "rotationZ" -> "Вращение Z · градусы"
+            else -> "Единый масштаб"
+        }
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setSingleLine(true)
+            setText(inspectorNumber(currentValue))
+            setSelection(text.length)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(input)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Применить") { _, _ ->
+                val value = input.text.toString().trim().replace(',', '.').toFloatOrNull()
+                if (value == null || !value.isFinite()) {
+                    android.widget.Toast.makeText(this, "Введи корректное число", android.widget.Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                beginEdit()
+                when (key) {
+                    "x" -> selected.x = value.coerceIn(-100f, 100f)
+                    "y" -> selected.y = value.coerceIn(-100f, 100f)
+                    "z" -> selected.z = value.coerceIn(-100f, 100f)
+                    "rotationX" -> selected.rotationX = Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat()
+                    "rotationY" -> selected.rotationY = Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat()
+                    "rotationZ" -> selected.rotationZ = Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat()
+                    "scale" -> selected.scale = value.coerceIn(0.01f, 10f)
+                }
+                pushObjectTransform()
+                selectSceneObject(selected.id)
+                endEdit()
+            }
+            .show()
+    }
+
     private fun selectSceneObject(objectId: Int) {
         activeObjectId = objectId
         gizmoOverlay?.visibility = if (cameraControlMode) View.GONE else View.VISIBLE
         gizmoOverlay?.invalidate()
         val selected = selectedSceneObject()
+        refreshInspector()
         transformSliders.forEach { it.isEnabled = true }
         try { NativeEngineBridge.nativeSetActiveObject(objectId) } catch (_: Throwable) {}
         objectButtons.forEach { (id, button) ->
@@ -2129,6 +2267,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun clearObjectSelection() {
         activeObjectId=null
+        refreshInspector()
         gizmoOverlay?.visibility = View.GONE
         gizmoOverlay?.invalidate()
         touchStartedOnObject=false
@@ -2252,6 +2391,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun pushObjectTransform(showContactHighlight: Boolean = false) {
         val selected = sceneObjects.firstOrNull { it.id==activeObjectId } ?: return
         resolveSceneCollisions(selected)
+        refreshInspector()
         try {
             NativeEngineBridge.nativeSetObjectTransform(
                 selected.id, selected.x, selected.y, selected.z, selected.rotationX, selected.rotationY, selected.rotationZ, selected.scale
