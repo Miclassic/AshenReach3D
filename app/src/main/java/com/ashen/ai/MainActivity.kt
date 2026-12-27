@@ -193,6 +193,7 @@ class MainActivity : Activity() {
         val previousCrash = getSharedPreferences("ashen_diagnostics", MODE_PRIVATE)
             .getString("last_uncaught_crash", null)
         if (!previousCrash.isNullOrBlank()) {
+            StudioDiagnostics.record(this, "JAVA CRASH", previousCrash, commit = true)
             getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
                 .remove("last_uncaught_crash").apply()
             addMessage("Диагностика аварийного завершения", previousCrash)
@@ -213,7 +214,7 @@ class MainActivity : Activity() {
                 val trace = java.io.StringWriter().also { writer ->
                     error.printStackTrace(java.io.PrintWriter(writer))
                 }.toString()
-                val report = "Поток: ${thread.name}\\nТип: ${error.javaClass.name}\\n\\n" +
+                val report = "Поток: ${thread.name}\nТип: ${error.javaClass.name}\n\n" +
                     trace.take(6800)
                 getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
                     .putString("last_uncaught_crash", report)
