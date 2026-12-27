@@ -48,10 +48,21 @@ jobs:
             exit 0
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ella-release.jks"
-          echo "ELLA_KEYSTORE_PATH=$RUNNER_TEMP/ella-release.jks" >> "$GITHUB_ENV"
-          echo "ELLA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "ELLA_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "ELLA_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          # Probe store password, alias and key password before Gradle trusts the file:
+          # an unusable keystore must fall back to the debug key, not fail packageDebug.
+          if keytool -importkeystore -noprompt \
+              -srckeystore "$RUNNER_TEMP/ella-release.jks" -srcstorepass "$KEYSTORE_PASSWORD" \
+              -srcalias "$KEY_ALIAS" -srckeypass "$KEY_PASSWORD" \
+              -destkeystore "$RUNNER_TEMP/ella-signing-probe.p12" -deststoretype PKCS12 \
+              -deststorepass ella-probe-password -destkeypass ella-probe-password >/dev/null 2>&1; then
+            echo "ELLA_KEYSTORE_PATH=$RUNNER_TEMP/ella-release.jks" >> "$GITHUB_ENV"
+            echo "ELLA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ELLA_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ELLA_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Permanent signing keystore is unusable (bad file, alias or passwords). The APK will use the temporary Android debug key."
+          fi
+          rm -f "$RUNNER_TEMP/ella-signing-probe.p12"
       - name: Install GLSL compiler and SPIR-V validator
         run: sudo apt-get update && sudo apt-get install -y glslang-tools
       - name: Compile and validate Vulkan shaders
