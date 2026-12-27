@@ -1367,6 +1367,22 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /** Retained only to render legacy saved lamp objects; no lamp-specific creation action exists. */
+    private fun lampShadeEmission(color: String): FloatArray = when (color.lowercase()) {
+        "red" -> floatArrayOf(1f, 0.18f, 0.12f)
+        "blue" -> floatArrayOf(0.18f, 0.42f, 1f)
+        "white", "cream" -> floatArrayOf(1f, 0.92f, 0.78f)
+        "black", "gray" -> floatArrayOf(0.42f, 0.46f, 0.50f)
+        "yellow", "gold" -> floatArrayOf(1f, 0.72f, 0.22f)
+        "purple" -> floatArrayOf(0.62f, 0.28f, 0.92f)
+        "orange" -> floatArrayOf(1f, 0.38f, 0.08f)
+        "pink" -> floatArrayOf(0.95f, 0.28f, 0.58f)
+        "brown" -> floatArrayOf(0.48f, 0.22f, 0.10f)
+        "silver" -> floatArrayOf(0.70f, 0.76f, 0.82f)
+        "teal" -> floatArrayOf(0.05f, 0.72f, 0.68f)
+        else -> floatArrayOf(0.16f, 0.72f, 0.38f)
+    }
+
     private val agentMaterialNames = setOf(
         "wood", "wall", "fabric", "metal", "brass", "ivory", "green", "red", "blue",
         "white", "black", "yellow", "purple", "orange", "pink", "brown", "gray",
