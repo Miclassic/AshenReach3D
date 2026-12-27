@@ -1243,7 +1243,9 @@ class MainActivity : Activity() {
                     val failures = mutableListOf<String>()
                     if (eligible.isEmpty()) {
                         val unavailable = if (providers.size == 1) "Настроенный провайдер ${providers.first().first}" else "Оба настроенных провайдера"
-                        throw Exception("$unavailable временно недоступны по полученным лимитам или cooldown. Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся.")
+                        val cooldownLeftMs = (providerCooldownUntil.values.maxOrNull() ?: 0L) - now
+                        val cooldownNote = if (cooldownLeftMs > 0) " Активен cooldown после ошибок/лимитов: осталось ~${(cooldownLeftMs + 999) / 1000} с." else ""
+                        throw Exception("$unavailable не отправляют запрос: cooldown или исчерпанный остаток токенов.$cooldownNote Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся. Повтори после паузы либо проверь ключи/сеть.")
                     }
                     for ((providerIndex, provider) in eligible.withIndex()) {
                         val (providerName, endpoint, credentialAndModel) = provider
@@ -1400,7 +1402,9 @@ class MainActivity : Activity() {
                             } else if (responseCode in listOf(502, 503, 504)) {
                                 providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + maxOf(2000L, retryAfter ?: 0L)
                             } else if (responseCode in listOf(401, 403)) {
-                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + 600000L
+                                // Auth/policy rejections must not lock the app out for minutes:
+                                // the user can fix keys or network immediately and retry.
+                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + 15000L
                             } else if (responseCode == 404) {
                                 // OpenRouter can return 404 when routing filters leave no eligible
                                 // free endpoint; that is not proof the model/provider is unavailable.
@@ -1415,7 +1419,8 @@ class MainActivity : Activity() {
                             providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "http_error", responseCode, responseBody.take(180)))
                             runOnUiThread {
                                 val hint = when (responseCode) {
-                                    401, 403 -> "Проверь API-ключ и права доступа."
+                                    401 -> "Ключ отклонён (неверный или отозванный). Перевыпусти ключ и сохрани в настройках."
+                                    403 -> "Отказ политики/региона или прав ключа. Проверь сеть/VPN и права ключа; ключи не при чём, если раньше работал."
                                     404 -> "Проверь идентификатор модели: $modelId."
                                     else -> responseBody.take(150)
                                 }
@@ -2505,6 +2510,11 @@ class MainActivity : Activity() {
                 val groqValue = groqKey.text.toString().trim()
                 val openRouterValue = openRouterKey.text.toString().trim()
                 prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
+                // New keys/network must retry immediately: drop cooldowns and stale token headroom.
+                providerCooldownUntil.clear()
+                providerRemainingTokens.clear()
+                providerRemainingObservedAt.clear()
+                providerRemainingResetAt.clear()
                 status.text = when {
                     groqValue.isNotBlank() && openRouterValue.isNotBlank() -> "Groq + OpenRouter сохранены · резервирование включено"
                     groqValue.isNotBlank() -> "Ключ Groq сохранён на устройстве"
