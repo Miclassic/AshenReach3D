@@ -169,6 +169,7 @@ std::vector<SceneObject> g_sceneObjects = {
     {103, {1.65f,0.0f,0.0f,0.0f,5.78f,0.0f,0.48f}}
 };
 int g_selectedObjectId = 102;
+std::vector<int> g_selectedObjectIds = {102};
 int g_contactObjectId = -1;
 // One local lamp light for the room demo. Access is protected by g_sceneMutex.
 bool g_pointLightEnabled = false;
@@ -287,6 +288,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
     std::lock_guard<std::mutex> sceneLock(g_sceneMutex);
     const auto& objects = g_sceneObjects;
     const int selectedId = g_selectedObjectId;
+    const std::vector<int> selectedIds = g_selectedObjectIds;
     const int contactId = g_contactObjectId;
     std::vector<Vertex> out;out.reserve(objects.size()*144);
     static const std::array<std::vector<MeshTriangle>,4> primitiveMeshes = [] {
@@ -336,7 +338,9 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                 polygon.push_back({rx,ry,-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution});
             }
             polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
-            const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
+            const bool contact=object.id==contactId;
+            const bool selected=object.id==selectedId || std::find(selectedIds.begin(),selectedIds.end(),object.id)!=selectedIds.end();
+            const float boost=selected?1.04f:0.90f;
             const float groundColor[3]={0.20f,0.48f,0.25f};
             const float sunColor[3]={1.0f,0.78f,0.20f};
             const float customColor[3]={0.78f,0.78f,0.78f};
@@ -1082,7 +1086,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
             if(distance>1.0e-5f&&distance<closest) { closest=distance; pickedId=object.id; }
         }
     }
-    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }
+    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; g_selectedObjectIds={pickedId}; }
     return pickedId;
 }
 
@@ -1091,7 +1095,29 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jin
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
         [objectId](const SceneObject& object) { return object.id == objectId; });
-    if (objectId == -1 || found != g_sceneObjects.end()) g_selectedObjectId = objectId;
+    if (objectId == -1 || found != g_sceneObjects.end()) {
+        g_selectedObjectId = objectId;
+        g_selectedObjectIds.clear();
+        if (objectId >= 0) g_selectedObjectIds.push_back(objectId);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObjects(JNIEnv* env, jobject, jintArray objectIds) {
+    if (objectIds == nullptr) return;
+    const jsize count = env->GetArrayLength(objectIds);
+    if (count < 0 || count > 256) return;
+    std::vector<jint> requested(static_cast<size_t>(count));
+    if (count > 0) env->GetIntArrayRegion(objectIds, 0, count, requested.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    g_selectedObjectIds.clear();
+    for (jint id : requested) {
+        const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(), [id](const SceneObject& object) { return object.id == id; });
+        if (found != g_sceneObjects.end() && std::find(g_selectedObjectIds.begin(), g_selectedObjectIds.end(), id) == g_selectedObjectIds.end())
+            g_selectedObjectIds.push_back(id);
+    }
+    g_selectedObjectId = g_selectedObjectIds.empty() ? -1 : g_selectedObjectIds.front();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1106,6 +1132,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     g_sceneObjects.clear();
     g_selectedObjectId = -1;
+    g_selectedObjectIds.clear();
     g_contactObjectId = -1;
 }
 
@@ -1124,6 +1151,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
     transform.scale = std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
     g_sceneObjects.push_back({objectId, transform, std::clamp(static_cast<int>(meshType), 0, 3)});
     g_selectedObjectId = objectId;
+    g_selectedObjectIds = {objectId};
     return JNI_TRUE;
 }
 
@@ -1255,6 +1283,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint o
     if (found == g_sceneObjects.end()) return;
     g_sceneObjects.erase(found);
     if (g_selectedObjectId == objectId) g_selectedObjectId = -1;
+    g_selectedObjectIds.erase(std::remove(g_selectedObjectIds.begin(), g_selectedObjectIds.end(), objectId), g_selectedObjectIds.end());
     if (g_contactObjectId == objectId) g_contactObjectId = -1;
 }
 
