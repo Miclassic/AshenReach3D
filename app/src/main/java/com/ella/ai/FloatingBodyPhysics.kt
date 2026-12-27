@@ -1,9 +1,15 @@
 package com.ella.ai
 
 import kotlin.math.abs
-import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+
+/** Physical contact events emitted on the exact frame they happen, for frame-synced audio. */
+sealed class PhysEvent {
+    data class WaveImpact(val strength: Float) : PhysEvent()
+    object Footstep : PhysEvent()
+}
 
 /**
  * Buoyancy and inertia of the metal raft (four white air pontoons) and of the player's
@@ -23,11 +29,14 @@ class FloatingBodyPhysics {
     var onRaft = true
     var washed = false
     var wadingDepth = 0f
+    val events = mutableListOf<PhysEvent>()
 
     private var raftVY = 0f; private var raftWX = 0f; private var raftWZ = 0f
     private var raftVX = 0f; private var raftVZ = 0f
     private var avVX = 0f; private var avVY = 0f; private var avVZ = 0f
-    private var climbLeft = 0f
+    private val prevSub = FloatArray(4)
+    private var lastImpact = -1f
+    private var stepPhase = 0f
 
     companion object {
         const val RAFT_MASS = 90f
@@ -36,7 +45,7 @@ class FloatingBodyPhysics {
         const val DECK_HALF_Z = 0.8f
         const val DECK_TOP = 0.18f
         const val PONTOON_DROP = 0.30f
-        const val AVATAR_HALF = 0.45f
+        const val AVATAR_HALF = 0.6f
         const val SEABED = -0.58f
         const val TOWER_X = 6f
         const val TOWER_Z = 6f
@@ -56,18 +65,21 @@ class FloatingBodyPhysics {
         raftVY = 0f; raftWX = 0f; raftWZ = 0f; raftVX = 0f; raftVZ = 0f
         avX = 0f; avY = 0.6f; avZ = 0f
         avVX = 0f; avVY = 0f; avVZ = 0f
-        onRaft = true; washed = false; wadingDepth = 0f; climbLeft = 0f
+        onRaft = true; washed = false; wadingDepth = 0f
+        prevSub.fill(0f); lastImpact = -1f; stepPhase = 0f
+        events.clear()
     }
 
-    fun step(dt: Float, inX: Float, inZ: Float, hook: Boolean, w: Water, t: Float) {
+    fun step(dt: Float, inX: Float, inZ: Float, w: Water, t: Float,
+             hookAX: Float = 0f, hookAY: Float = 0f, hookAZ: Float = 0f) {
         val h = dt.coerceIn(0.001f, 0.033f)
-        val surfaceAtRaft = w.level + WaterMath.height(raftX, raftZ, t, w.sea, w.tsunami, w.center)
 
         var forceY = -RAFT_MASS * G
         var torqueX = 0f
         var torqueZ = 0f
         var submerged = 0f
-        for (p in PONTOONS) {
+        for (i in PONTOONS.indices) {
+            val p = PONTOONS[i]
             val px = raftX + p[0]
             val pz = raftZ + p[1]
             val py = raftY - PONTOON_DROP - raftPitch * p[1] + raftRoll * p[0]
@@ -75,6 +87,11 @@ class FloatingBodyPhysics {
             val sub = (surf - py).coerceIn(0f, 0.6f)
             submerged += sub
             val relV = raftVY - raftWX * p[1] + raftWZ * p[0]
+            if (prevSub[i] <= 0f && sub > 0f && relV < -0.25f && t - lastImpact > 0.2f) {
+                lastImpact = t
+                events.add(PhysEvent.WaveImpact(min(1f, -relV / 3f)))
+            }
+            prevSub[i] = sub
             val f = BUOY_K * sub - (if (sub > 0f) BUOY_DAMP * relV else 0f)
             forceY += f
             torqueX += -p[1] * f
@@ -99,22 +116,22 @@ class FloatingBodyPhysics {
 
         val deckY = raftY + DECK_TOP
         onRaft = abs(avX - raftX) < DECK_HALF_X - 0.1f && abs(avZ - raftZ) < DECK_HALF_Z - 0.1f &&
-            avY > raftY - 0.2f && avY < raftY + 1.2f && climbLeft <= 0f
+            avY > raftY - 0.2f && avY < raftY + 1.4f
         val surfAtAvatar = w.level + WaterMath.height(avX, avZ, t, w.sea, w.tsunami, w.center)
         wadingDepth = max(0f, surfAtAvatar - (avY - AVATAR_HALF))
         val slowdown = if (!onRaft && wadingDepth > 0.05f) 1f / (1f + 1.8f * wadingDepth) else 1f
         val speed = 2.2f * slowdown
         avVX += (inX * speed - avVX) * min(1f, 8f * h)
         avVZ += (inZ * speed - avVZ) * min(1f, 8f * h)
+        if (onRaft && hypot(inX, inZ) > 0.2f) {
+            stepPhase += speed * h / 0.7f
+            if (stepPhase >= 1f) {
+                stepPhase -= 1f
+                events.add(PhysEvent.Footstep)
+            }
+        }
 
-        if (hook && abs(avX - TOWER_X) < 1.6f && abs(avZ - TOWER_Z) < 1.6f) climbLeft = 1.2f
-        if (climbLeft > 0f) {
-            climbLeft -= h
-            avX += (TOWER_X - avX) * min(1f, 4f * h)
-            avZ += (TOWER_Z - avZ) * min(1f, 4f * h)
-            avY += (TOWER_TOP + AVATAR_HALF - avY) * min(1f, 4f * h)
-            avVX = 0f; avVY = 0f; avVZ = 0f
-        } else if (onRaft) {
+        if (onRaft) {
             // Contact spring: the body has its own mass and lags the rocking deck.
             avVX += ((raftX - avX) * 40f - avVX * 8f) * h
             avVZ += ((raftZ - avZ) * 40f - avVZ * 8f) * h
@@ -129,6 +146,9 @@ class FloatingBodyPhysics {
             if (avY < floorY) { avY = floorY; avVY = max(0f, avVY) }
             if (washAv > 3f && avY < TOWER_TOP - 0.4f) washed = true
         }
+        avVX += hookAX * h
+        avVY += hookAY * h
+        avVZ += hookAZ * h
         avX += avVX * h
         avY += avVY * h
         avZ += avVZ * h

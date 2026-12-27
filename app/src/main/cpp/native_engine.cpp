@@ -424,12 +424,21 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                             + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
                     }
                     // Painterly pass matching the water shader: horizon fog, banding, gamma.
+                    // Banding+gamma are a 256-entry LUT: per-vertex pow() cost too much CPU.
+                    static const std::array<float,256> painterlyLut=[]{
+                        std::array<float,256> table{};
+                        for(int i=0;i<256;++i){
+                            const float c=std::floor((static_cast<float>(i)/255.0f)*22.0f)/22.0f+0.5f/22.0f;
+                            table[static_cast<size_t>(i)]=std::pow(std::clamp(c,0.0f,1.0f),1.0f/1.9f);
+                        }
+                        return table;
+                    }();
                     const float fog=1.0f-std::exp(-point.depth*0.022f);
                     constexpr float fogHorizon[3]={0.62f,0.74f,0.74f};
                     for(int ch=0;ch<3;++ch){
-                        float c=v.color[ch]*(1.0f-fog)+fogHorizon[ch]*fog;
-                        c=std::floor(c*22.0f)/22.0f+0.5f/22.0f;
-                        v.color[ch]=std::pow(std::clamp(c,0.0f,1.0f),1.0f/1.9f);
+                        const float c=v.color[ch]*(1.0f-fog)+fogHorizon[ch]*fog;
+                        const int idx=std::clamp(static_cast<int>(c*255.0f),0,255);
+                        v.color[ch]=painterlyLut[static_cast<size_t>(idx)];
                     }
                     out.push_back(v);
                 }
