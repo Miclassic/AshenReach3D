@@ -5,11 +5,20 @@ on:
     branches:
       - main
       - ella/branch-migration
+  pull_request:
+    branches:
+      - main
+    types:
+      - closed
   workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: read
+
+concurrency:
+  group: ella-branch-namespace-maintenance
+  cancel-in-progress: false
 
 jobs:
   verify-migration:
