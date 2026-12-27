@@ -54,7 +54,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var meshData: MeshData? = null,
         var textureWidth: Int = 0,
         var textureHeight: Int = 0,
-        var textureRgba: ByteArray = ByteArray(0)
+        var textureRgba: ByteArray = ByteArray(0),
+        var materialName: String = "default"
     )
     private val sceneObjects = mutableListOf(
         StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
@@ -77,6 +78,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private val transformSliders = mutableListOf<SeekBar>()
     private val inspectorValueViews = mutableMapOf<String, TextView>()
     private var inspectorObjectName: TextView? = null
+    private var inspectorMaterialName: TextView? = null
     private val objectButtons = mutableMapOf<Int, TextView>()
     private val undoHistory = mutableListOf<String>()
     private val redoHistory = mutableListOf<String>()
@@ -643,6 +645,37 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         addInspectorGroup("ВРАЩЕНИЕ · ГРАДУСЫ", listOf("rotationX" to "X", "rotationY" to "Y", "rotationZ" to "Z"))
         addInspectorGroup("МАСШТАБ", listOf("scale" to "Единый"))
 
+        toolsPanel.addView(label("МАТЕРИАЛ · ПОВЕРХНОСТЬ", 10f, 0xff80cbc4.toInt()).apply {
+            letterSpacing = 0.08f
+            setPadding(0, dp(10), 0, dp(3))
+        })
+        inspectorMaterialName = label("Стандартный", 10f, 0xffcccccc.toInt()).apply {
+            setPadding(dp(2), dp(3), dp(2), dp(5))
+        }
+        toolsPanel.addView(inspectorMaterialName)
+        val materialButton = label("Выбрать материал", 12f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff356b70.toInt(), 10)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            setOnClickListener {
+                val selected = sceneObjects.firstOrNull { it.id == activeObjectId }
+                if (selected == null) {
+                    android.widget.Toast.makeText(this@EngineStudioActivity, "Сначала выбери объект", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (selected.meshData != null && selected.meshData?.uvs.isNullOrEmpty()) {
+                    android.widget.Toast.makeText(this@EngineStudioActivity, "Для материала этой сетке нужна UV-развёртка", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    val keys = arrayOf("wood", "wall", "fabric", "metal", "brass", "ivory", "green", "red", "blue", "white", "black", "yellow", "purple", "orange", "pink", "brown", "gray", "silver", "gold", "teal", "cream", "glow")
+                    val labels = arrayOf("Дерево", "Штукатурка", "Ткань", "Металл", "Латунь", "Слоновая кость", "Зелёный", "Красный", "Синий", "Белый", "Чёрный", "Жёлтый", "Фиолетовый", "Оранжевый", "Розовый", "Коричневый", "Серый", "Серебро", "Золото", "Бирюзовый", "Кремовый", "Светящийся")
+                    android.app.AlertDialog.Builder(this@EngineStudioActivity)
+                        .setTitle("Материал · ${selected.name}")
+                        .setItems(labels) { _, which -> applySelectedMaterial(keys[which]) }
+                        .setNegativeButton("Отмена", null)
+                        .show()
+                }
+            }
+        }
+        toolsPanel.addView(materialButton, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(3) })
+
         refreshObjectPicker()
         refreshInspector()
         val gizmoModeRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
@@ -895,6 +928,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             beginEdit()
             target.textureWidth = width; target.textureHeight = height; target.textureRgba = rgba
+            target.materialName = "image"
             val uploaded = uploadTexture(target)
             if (bitmap !== source) bitmap.recycle()
             source.recycle()
@@ -1650,6 +1684,43 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         obj.textureWidth = size
         obj.textureHeight = size
         obj.textureRgba = rgba
+        obj.materialName = material
+    }
+
+    private fun applySelectedMaterial(material: String) {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
+        val previousTexture = selected.textureRgba
+        val previousWidth = selected.textureWidth
+        val previousHeight = selected.textureHeight
+        val previousMaterial = selected.materialName
+        beginEdit()
+        try {
+            applyProceduralMaterial(selected, material)
+            if (!uploadTexture(selected)) throw IllegalStateException("Native renderer отклонил материал")
+            refreshMaterialInspector()
+            endEdit()
+            android.widget.Toast.makeText(this, "Материал «${materialDisplayName(material)}» назначен", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (error: Throwable) {
+            selected.textureRgba = previousTexture
+            selected.textureWidth = previousWidth
+            selected.textureHeight = previousHeight
+            selected.materialName = previousMaterial
+            endEdit()
+            refreshMaterialInspector()
+            android.widget.Toast.makeText(this, "Не удалось назначить материал: ${error.message ?: "ошибка"}", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun materialDisplayName(value: String): String = when (value) {
+        "image" -> "Изображение"
+        "wood" -> "Дерево"; "wall" -> "Штукатурка"; "fabric" -> "Ткань"
+        "metal" -> "Металл"; "brass" -> "Латунь"; "ivory" -> "Слоновая кость"
+        "green" -> "Зелёный"; "red" -> "Красный"; "blue" -> "Синий"
+        "white" -> "Белый"; "black" -> "Чёрный"; "yellow" -> "Жёлтый"
+        "purple" -> "Фиолетовый"; "orange" -> "Оранжевый"; "pink" -> "Розовый"
+        "brown" -> "Коричневый"; "gray" -> "Серый"; "silver" -> "Серебро"
+        "gold" -> "Золото"; "teal" -> "Бирюзовый"; "cream" -> "Кремовый"; "glow" -> "Светящийся"
+        else -> "Стандартный"
     }
 
     private fun findAgentTarget(query: String): StudioObject? {
@@ -1983,7 +2054,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (safeMode) null else parseMeshData(item),
                         if (safeMode) 0 else item.optInt("textureWidth", 0).coerceIn(0,128),
                         if (safeMode) 0 else item.optInt("textureHeight", 0).coerceIn(0,128),
-                        if (safeMode) ByteArray(0) else try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
+                        if (safeMode) ByteArray(0) else try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) },
+                         item.optString("materialName", "default").take(32)
                     ))
                 }
             }
@@ -2026,6 +2098,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("meshType", obj.meshType)
                     .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
                     .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
+                    .put("materialName", obj.materialName)
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2096,6 +2169,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("meshType", obj.meshType)
                 .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
                 .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
+                .put("materialName", obj.materialName)
                 .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2159,7 +2233,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     parseMeshData(item),
                     item.optInt("textureWidth", 0).coerceIn(0,128),
                     item.optInt("textureHeight", 0).coerceIn(0,128),
-                    try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
+                    try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) },
+                     item.optString("materialName", "default").take(32)
                 ))
             }
             sceneObjects.clear()
@@ -2335,6 +2410,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .show()
     }
 
+    private fun refreshMaterialInspector() {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId }
+        inspectorMaterialName?.text = selected?.let { materialDisplayName(it.materialName) } ?: "Не выбран объект"
+        inspectorMaterialName?.alpha = if (selected != null) 1f else 0.45f
+    }
+
     private fun selectSceneObject(objectId: Int) {
         activeObjectId = objectId
         gizmoOverlay?.visibility = if (cameraControlMode) View.GONE else View.VISIBLE
@@ -2342,6 +2423,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val selected = selectedSceneObject()
         StudioDiagnostics.record(this, "SELECT", "Выбран объект #" + selected.id + " · " + selected.name + " · scale=" + inspectorNumber(selected.scale))
         refreshInspector()
+        refreshMaterialInspector()
         transformSliders.forEach { it.isEnabled = true }
         try { NativeEngineBridge.nativeSetActiveObject(objectId) } catch (_: Throwable) {}
         objectButtons.forEach { (id, button) ->
