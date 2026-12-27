@@ -987,7 +987,10 @@ class MainActivity : Activity() {
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null)
             ?: return "\n\nСОСТОЯНИЕ СЦЕНЫ: сохранённый снимок отсутствует. Не выдумывай объекты, ID или координаты."
         return try {
-            SceneContextDiagnostics.build(JSONObject(raw))
+            val root = JSONObject(raw)
+            val isCreationRequest = Regex("(?iu)(создай|создать|добавь|добавить|построй|построить|сделай|сделать|create|build|add)").containsMatchIn(prompt)
+            if (isCreationRequest) SceneContextDiagnostics.buildPlanningContext(root)
+            else SceneContextDiagnostics.build(root)
         } catch (_: Exception) {
             "\n\nСОСТОЯНИЕ СЦЕНЫ: сохранённые данные прочитать не удалось. Не выдумывай список объектов или их свойства."
         }
@@ -1405,8 +1408,13 @@ class MainActivity : Activity() {
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
                     else boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
-                if (!isViewportReview && (webContext.isNotBlank() || referenceContext.isNotBlank())) {
-                    runOnUiThread { appendLiveActivityLog("КОНТЕКСТ", "Текст пользователя и контекст: ${userContent.length} символов (без системной инструкции, истории диалога и изображения).") }
+                if (!isViewportReview) {
+                    runOnUiThread {
+                        appendLiveActivityLog(
+                            "РАЗМЕР КОНТЕКСТА",
+                            "исходная команда=${prompt.length} симв. · сцена=${sceneContext.length} · память=${memoryContext.length} · веб=${webContext.length} · референсы=${referenceContext.length} · итоговое user-сообщение=${userContent.length} (без system prompt, истории и изображения)"
+                        )
+                    }
                 }
                 val model = "openrouter/free" // The selected provider overrides this model.
                 if (imageForModel != null) {
