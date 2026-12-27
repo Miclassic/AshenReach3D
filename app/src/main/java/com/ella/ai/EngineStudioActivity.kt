@@ -3141,12 +3141,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    override fun onDestroy() {
-        sound?.release()
-        sound = null
-        super.onDestroy()
-    }
-
     private fun stopRenderer() {
         running = false
         val thread = renderThread
@@ -3174,6 +3168,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         StudioDiagnostics.record(this, "LIFECYCLE", "Studio onDestroy · объектов: " + sceneObjects.size)
         if (!recoveryMode) saveScene()
         stopRenderer()
+        sound?.release()
+        sound = null
         super.onDestroy()
     }
 }
