@@ -2116,7 +2116,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             if (mesh.normals.size == mesh.positions.size) normals.addAll(mesh.normals)
             if (mesh.uvs.size == mesh.positions.size / 3 * 2) uvs.addAll(mesh.uvs)
         }
-        return MeshData(name, positions, indices, normals, uvs)
+        return MeshData(name = name, positions = positions, indices = indices, normals = normals, uvs = uvs)
     }
 
     private fun createGamePart(id: Int, name: String, mesh: MeshData, material: String, x: Float, y: Float, z: Float, assembly: String) {
