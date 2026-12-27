@@ -6,6 +6,36 @@ import org.junit.Test
 
 class ProviderDiagnosticsFormatterTest {
     @Test
+    fun openRouterReviewHasFixedTwoModelFallbackAndGroqDoesNot() {
+        assertTrue(ProviderDiagnosticsFormatter.independentReviewModels("OpenRouter", ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL) == listOf(
+            "google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free"
+        ))
+        assertTrue(ProviderDiagnosticsFormatter.independentReviewModels("Groq", "openai/gpt-oss-120b") == listOf("openai/gpt-oss-120b"))
+    }
+
+    @Test
+    fun cooldownsAreScopedToProviderAndModel() {
+        val cooldowns = mapOf(ProviderDiagnosticsFormatter.cooldownKey("OpenRouter", "google/gemma-4-26b-a4b-it:free") to 5000L)
+        assertTrue(ProviderDiagnosticsFormatter.isModelCoolingDown("OpenRouter", "google/gemma-4-26b-a4b-it:free", cooldowns, 1000L))
+        assertFalse(ProviderDiagnosticsFormatter.isModelCoolingDown("OpenRouter", "google/gemma-4-31b-it:free", cooldowns, 1000L))
+        assertFalse(ProviderDiagnosticsFormatter.isModelCoolingDown("OpenRouter", "openrouter/free", cooldowns, 1000L))
+        assertFalse(ProviderDiagnosticsFormatter.isModelCoolingDown("Groq", "openai/gpt-oss-120b", cooldowns, 1000L))
+    }
+
+    @Test
+    fun reviewFallbackIsTriggeredOnlyByRetryableModelFailures() {
+        assertTrue(ProviderDiagnosticsFormatter.shouldTryReviewFallback(listOf(
+            ProviderAttemptRecord("OpenRouter", "gemma-a", "independent_review", "http_error", 429, "rate limited")
+        )))
+        assertTrue(ProviderDiagnosticsFormatter.shouldTryReviewFallback(listOf(
+            ProviderAttemptRecord("OpenRouter", "gemma-a", "independent_review", "incomplete_completion", 200)
+        )))
+        assertFalse(ProviderDiagnosticsFormatter.shouldTryReviewFallback(listOf(
+            ProviderAttemptRecord("OpenRouter", "gemma-a", "independent_review", "http_error", 401, "unauthorized")
+        )))
+    }
+
+    @Test
     fun independentReviewUsesPinnedJsonCapableInstructModel() {
         assertTrue(ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL == "google/gemma-4-26b-a4b-it:free")
         assertFalse(ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL == "openrouter/free")
