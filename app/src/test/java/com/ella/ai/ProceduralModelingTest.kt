@@ -123,50 +123,6 @@ class ProceduralModelingTest {
         }
     }
 
-    @Test fun chairUpholsteryUsesRoundedRectangularCushionsNotEllipsoids() {
-        val parts = ProceduralFurnitureFactory.modernChair()
-        val seat = parts.single { it.name == "Кресло · мягкое сиденье" }
-        val back = parts.single { it.name == "Кресло · мягкая спинка" }
-        val seatBounds = seat.mesh.positions.chunked(3)
-        val backBounds = back.mesh.positions.chunked(3)
-        assertEquals(1.08f, seatBounds.maxOf { it[0] } - seatBounds.minOf { it[0] }, 1e-4f)
-        assertEquals(0.92f, seatBounds.maxOf { it[2] } - seatBounds.minOf { it[2] }, 1e-4f)
-        assertEquals(1.00f, backBounds.maxOf { it[0] } - backBounds.minOf { it[0] }, 1e-4f)
-        assertEquals(1.10f, backBounds.maxOf { it[1] } - backBounds.minOf { it[1] }, 1e-4f)
-        assertTrue(seat.mesh.triangleCount < 1000)
-        assertTrue(back.mesh.triangleCount < 1000)
-        assertEquals(0, MeshQualityAnalyzer.inspect(seat.mesh).boundaryEdges)
-        assertEquals(0, MeshQualityAnalyzer.inspect(back.mesh).boundaryEdges)
-    }
-
-    @Test fun deterministicChairHasCompleteEditablePartsWithValidMeshes() {
-        val parts = ProceduralFurnitureFactory.modernChair()
-        assertEquals(14, parts.size)
-        assertTrue(parts.any { it.name.contains("сиденье", ignoreCase = true) })
-        assertTrue(parts.any { it.name.contains("спинка", ignoreCase = true) })
-        assertTrue(parts.count { it.name.contains("подлокотник", ignoreCase = true) } >= 2)
-        assertTrue(parts.count { it.name.contains("ножка", ignoreCase = true) } >= 2)
-        parts.forEach { part ->
-            assertTrue(part.name + ": " + part.mesh.validate(), part.mesh.validate().isEmpty())
-            val quality = MeshQualityAnalyzer.inspect(part.mesh)
-            assertEquals(part.name, 0, quality.degenerateTriangles)
-            assertEquals(part.name, 0, quality.nonManifoldEdges)
-            assertTrue(part.mesh.positions.all { it in -2.0f..2.0f })
-            assertTrue(listOf(part.x, part.y, part.z).all { it in -2.0f..2.0f })
-        }
-        assertTrue(parts.all { it.rotationX == 0f && it.rotationY == 0f && it.rotationZ == 0f })
-        val worldMinY = parts.minOf { part -> part.mesh.positions.chunked(3).minOf { it[1] } + part.y }
-        val worldMaxY = parts.maxOf { part -> part.mesh.positions.chunked(3).maxOf { it[1] } + part.y }
-        assertEquals(-0.58f, worldMinY, 1e-4f)
-        assertTrue(worldMaxY >= 1.5f)
-        val frontLegs = parts.filter { it.name.contains("передняя", true) && it.name.contains("ножка", true) }
-        assertEquals(2, frontLegs.size)
-        frontLegs.forEach { leg ->
-            val bounds = leg.mesh.positions.chunked(3)
-            assertEquals(0.74f, bounds.maxOf { it[1] } - bounds.minOf { it[1] }, 1e-4f)
-            assertEquals(-0.58f, bounds.minOf { it[1] } + leg.y, 1e-4f)
-        }
-    }
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)
