@@ -1,10 +1,10 @@
-# ASHEN ENGINE — Implementation Roadmap
+# ELLA ENGINE — Implementation Roadmap
 
 **Правило:** каждый этап заканчивается запускаемым артефактом, автоматическими тестами и проверкой на реальном Android-устройстве. Не переходить к следующему этапу, если предыдущий не воспроизводим.
 
 ## Stage 0 — Repository and build foundation
-- Сохранить существующую реализацию ASHI как исходный актив; не переписывать и не удалять её без отдельного плана миграции.
-- Выделить engine/editor/ashi/docs модули постепенно, не ломая текущую Android-сборку.
+- Сохранить существующую реализацию ELLA как исходный актив; не переписывать и не удалять её без отдельного плана миграции.
+- Выделить engine/editor/ella/docs модули постепенно, не ломая текущую Android-сборку.
 - Настроить CMake + Android NDK, C++20, Kotlin host, CI matrix.
 - Зафиксировать версии инструментов и список лицензий зависимостей.
 - Добавить форматирование, static analysis, unit-test target и сборку debug APK.
@@ -38,7 +38,7 @@
 
 **Gate:** пользователь вручную создаёт сцену, редактирует объект, сохраняет проект, закрывает приложение и открывает проект без потери данных.
 
-## Stage 4 — Geometry and ASHI Image-to-3D vertical slice
+## Stage 4 — Geometry and ELLA Image-to-3D vertical slice
 - Photo Picker/SAF import.
 - Segmentation/mask + background removal.
 - Выбрать одну первую категорию (рекомендуемый выбор — дверь как параметрический объект с полотном, рамой, панелями, ручкой и замком).
@@ -59,7 +59,7 @@
 
 **Gate:** короткая 10–20-секундная сцена с двумя камерами, анимацией, светом, эффектом и звуком; экспортируемый ролик воспроизводится и соответствует preview.
 
-## Stage 6 — ASHI command integration RU/EN
+## Stage 6 — ELLA command integration RU/EN
 - Canonical typed command schema.
 - Project context (scene, selection, assets, timeline).
 - Локальные команды: create/select/transform/material/camera/timeline.
@@ -73,7 +73,7 @@
 - Idle/Tycoon/Simulator template.
 - Gameplay event system, input, interactions, progression, economy.
 - UI authoring and reusable components.
-- Build standalone Android runtime without editor/ASHI dependency.
+- Build standalone Android runtime without editor/ELLA dependency.
 - Export/import project package.
 
 **Gate:** маленькая законченная idle/tycoon игра запускается автономно на среднем Android устройстве.
@@ -93,7 +93,7 @@
 
 The Studio scene executor now exposes `procedural_mesh` for rounded/bevelled boxes, profile-based lathes, polyline sweeps and convex-profile extrusion. It can optionally split each triangle once, computes normals/UVs, validates limits, and reports topology diagnostics through `MeshQualityAnalyzer`. The resulting indexed mesh is created as a normal scene object and uses the same save/undo/JNI/Vulkan upload path as custom meshes.
 
-Remaining work is intentionally explicit: general edge bevel, Loop/Catmull-Clark smoothing, arbitrary polygon extrusion, editable topology operators, sculpting, seam-aware UV unwrap/packing, PBR shader/material binding, component hierarchy integration, and Asha's inspect-repair loop. The current procedural layer must not be described as completion of those capabilities.
+Remaining work is intentionally explicit: general edge bevel, Loop/Catmull-Clark smoothing, arbitrary polygon extrusion, editable topology operators, sculpting, seam-aware UV unwrap/packing, PBR shader/material binding, component hierarchy integration, and Ella's inspect-repair loop. The current procedural layer must not be described as completion of those capabilities.
 
 
 ## User-requested long-term milestone — full location / apartment reconstruction
@@ -111,4 +111,4 @@ After the initial single-object Image-to-3D vertical slice, add a room-scale mul
 
 ## User-requested graphics direction — Dishonored / Dishonored 2
 
-Treat the art direction of Dishonored 1 and Dishonored 2 as the user's primary visual north star. Develop an original ASHEN look aiming for painterly stylized realism, expressive silhouettes and proportions, carefully art-directed architecture/props, rich controlled palettes, hand-crafted surface treatment, dramatic lighting and shadows, atmospheric depth and cinematic framing. Do not copy proprietary game assets, textures, characters, levels or source code; build original content and rendering technology that captures the qualities of the reference. Validate the look through a dedicated art-direction scene and compare screenshots on target Android devices while tracking GPU time, memory, thermals and frame pacing. This is a target, not a currently implemented renderer feature.
+Treat the art direction of Dishonored 1 and Dishonored 2 as the user's primary visual north star. Develop an original ELLA look aiming for painterly stylized realism, expressive silhouettes and proportions, carefully art-directed architecture/props, rich controlled palettes, hand-crafted surface treatment, dramatic lighting and shadows, atmospheric depth and cinematic framing. Do not copy proprietary game assets, textures, characters, levels or source code; build original content and rendering technology that captures the qualities of the reference. Validate the look through a dedicated art-direction scene and compare screenshots on target Android devices while tracking GPU time, memory, thermals and frame pacing. This is a target, not a currently implemented renderer feature.

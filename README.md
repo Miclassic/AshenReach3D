@@ -156,13 +156,13 @@
 ## Документация
 
 - [Обзор документации](docs/README.md)
-- [Техническая спецификация](docs/ASHEN_ENGINE_MASTER_SPEC.md)
-- [План развития движка](docs/ASHEN_ENGINE_PLAN.md)
-- [Дорожная карта](docs/ASHEN_ENGINE_ROADMAP.md)
-- [План автономного моделирования](docs/ASHA_AUTONOMOUS_MODELING_PLAN.md)
-- [Исследование изображений и референсов](docs/ASHI_IMAGE_TO_3D.md)
+- [Техническая спецификация](docs/ELLA_ENGINE_MASTER_SPEC.md)
+- [План развития движка](docs/ELLA_ENGINE_PLAN.md)
+- [Дорожная карта](docs/ELLA_ENGINE_ROADMAP.md)
+- [План автономного моделирования](docs/ELLA_AUTONOMOUS_MODELING_PLAN.md)
+- [Исследование изображений и референсов](docs/ELLA_IMAGE_TO_3D.md)
 
-Названия файлов документации будут приведены к единому имени проекта в рамках полного переименования репозитория.
+
 
 ---
 

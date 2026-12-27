@@ -1,12 +1,12 @@
-# ASHI Image-to-3D — Product and Technical Pipeline
+# ELLA Image-to-3D — Product and Technical Pipeline
 
 ## User experience
 
-Пользователь отправляет изображение в чат ASHI и пишет, например:
+Пользователь отправляет изображение в чат ELLA и пишет, например:
 
 «Проанализируй входную дверь. Удали фон и всё лишнее. Создай редактируемую 3D-модель, покажи её в сером материале, чтобы я мог вращать её на 360°, приближать и редактировать детали. Затем добавь в текущую сцену».
 
-ASHI должна показать ход работы и дать пользователю проверить результат до помещения в проект.
+ELLA должна показать ход работы и дать пользователю проверить результат до помещения в проект.
 
 ## Pipeline
 
@@ -51,7 +51,7 @@ ASHI должна показать ход работы и дать пользо�
 - collision proxy отдельно от render mesh.
 
 ### 6. Materials
-Первичный результат — нейтральный серый clay material, чтобы оценивать форму без отвлечения текстурами. Затем ASHI может создать material slots и предложить материалы/цвета для отдельных частей.
+Первичный результат — нейтральный серый clay material, чтобы оценивать форму без отвлечения текстурами. Затем ELLA может создать material slots и предложить материалы/цвета для отдельных частей.
 
 ### 7. Interactive review
 В Asset Preview должны быть:
@@ -66,7 +66,7 @@ ASHI должна показать ход работы и дать пользо�
 - undo/redo.
 
 ### 8. Commit to scene
-После подтверждения создаётся редактируемый ASHEN asset и entity в активной сцене. Исходное изображение, маска, параметры генерации и сведения о неопределённости остаются связанными с asset как provenance metadata.
+После подтверждения создаётся редактируемый ELLA asset и entity в активной сцене. Исходное изображение, маска, параметры генерации и сведения о неопределённости остаются связанными с asset как provenance metadata.
 
 ## Первая версия: Door Builder
 
@@ -92,7 +92,7 @@ ASHI должна показать ход работы и дать пользо�
 
 ## Acceptance criteria
 
-1. Пользователь импортирует фото без выхода из чата ASHI.
+1. Пользователь импортирует фото без выхода из чата ELLA.
 2. Объект отделяется от фона, а ошибку маски можно исправить вручную.
 3. Результат — настоящая геометрия, а не плоский billboard.
 4. Модель открывается в viewport, вращается, масштабируется и позволяет выбрать отдельные части.
@@ -119,7 +119,7 @@ The first production vertical slice remains a single-object Door Builder. After 
 - Detect room structure: floor plane, ceiling, walls, corners, openings, doors and windows.
 - Recognize and semantically label visible objects (furniture, appliances, lights, decor, etc.); create separate identities for objects that should remain independently selectable/editable.
 - Estimate object dimensions, position, orientation, support/contact, relative distances and occlusion. Fuse observations across views to avoid creating duplicate objects and to keep a coherent spatial layout.
-- Reconstruct the room and its contents as real editable meshes/entities in the ASHEN scene, using ASHEN materials and rendering. Do not fake the result with a collection of flat photo planes.
+- Reconstruct the room and its contents as real editable meshes/entities in the ELLA scene, using ELLA materials and rendering. Do not fake the result with a collection of flat photo planes.
 - Use known dimensions and device depth/AR information if available to establish scale; otherwise label scale and dimensions as estimates.
 
 ### Accuracy, review and privacy
