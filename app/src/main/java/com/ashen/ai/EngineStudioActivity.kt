@@ -55,7 +55,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var textureWidth: Int = 0,
         var textureHeight: Int = 0,
         var textureRgba: ByteArray = ByteArray(0),
-        var materialName: String = "default"
+        var materialName: String = "default",
+        var assemblyId: String? = null
     )
     private val sceneObjects = mutableListOf(
         StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
@@ -70,6 +71,22 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var toolsDrawer: android.widget.ScrollView? = null
     private var toolsToggle: TextView? = null
     private var activeObjectId: Int? = 102
+    private var activeAssemblyId: String? = null
+    private var detailEditMode = false
+    private var lastTapTime = 0L
+    private var lastTapObjectId = -1
+    private var lastTapX = 0f
+    private var lastTapY = 0f
+    private var selectionPanel: android.widget.ScrollView? = null
+    private var selectionPanelTitle: TextView? = null
+    private var selectionPanelSubtitle: TextView? = null
+    private var selectionScaleSlider: SeekBar? = null
+    private var selectionRotationSlider: SeekBar? = null
+    private var applyDetailMaterialButton: TextView? = null
+    private var applyAssemblyMaterialButton: TextView? = null
+    private data class MaterialSnapshot(val width: Int, val height: Int, val rgba: ByteArray, val name: String)
+    private val materialPreviewBackups = mutableMapOf<Int, MaterialSnapshot>()
+    private var materialPreviewKey: String? = null
     private var cameraControlMode = false
     private var transformAxis = 0 // 0=free, 1=X, 2=Y, 3=Z
     private lateinit var cameraModeButton: TextView
