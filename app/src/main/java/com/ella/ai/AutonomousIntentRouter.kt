@@ -8,7 +8,7 @@ package com.ella.ai
  */
 object AutonomousIntentRouter {
     private val engineeringTarget = Regex(
-        """(?iu)\b(?:ashen|engine|код|репозитор[\p{L}\p{N}_]*|исходник[\p{L}\p{N}_]*|проект[\p{L}\p{N}_]*)\b"""
+        """(?iu)\b(?:ella|engine|код|репозитор[\p{L}\p{N}_]*|исходник[\p{L}\p{N}_]*|проект[\p{L}\p{N}_]*)\b"""
     )
     private val actionVerb = Regex(
         """(?iu)\b(?:проведи|запусти|начни|выполни|сделай|выполнить|запустить|run|start|perform)\b"""
