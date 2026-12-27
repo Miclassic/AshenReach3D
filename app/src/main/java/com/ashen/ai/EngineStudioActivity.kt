@@ -89,6 +89,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var touchDragged = false
     private var multiTouchGesture = false
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var gizmoOverlay: TransformGizmoView? = null
+    private val gizmoModeButtons = mutableListOf<TextView>()
 
     private inner class CameraJoystick(context: android.content.Context) : View(context) {
         private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x553f4854 }
@@ -256,6 +258,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setOnClickListener {
                 cameraControlMode=!cameraControlMode
                 cameraJoystick?.visibility=if(cameraControlMode) View.VISIBLE else View.GONE
+                gizmoOverlay?.visibility=if(cameraControlMode || activeObjectId==null) View.GONE else View.VISIBLE
                 text=if(cameraControlMode) "◉" else "◎"
                 contentDescription=if(cameraControlMode) "Режим камеры включён" else "Включить управление камерой"
                 background=rounded(if(cameraControlMode) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
@@ -312,6 +315,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 if(cameraControlMode || !touchStartedOnObject){
                                     cameraZoom=(cameraZoom*distance/lastPinchDistance).coerceIn(0.15f,8.0f)
                                     try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
+                                    gizmoOverlay?.invalidate()
                                 }else if(activeObjectId!=null){
                                     val angle=atan2(dy,dx)
                                     var twist=angle-lastPinchAngle
@@ -341,6 +345,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                         cameraYaw+=dx*0.008f
                                         cameraPitch=(cameraPitch+dy*0.008f).coerceIn(-1.35f,1.35f)
                                         try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
+                                        gizmoOverlay?.invalidate()
                                     }else if(touchStartedOnObject&&activeObjectId!=null){
                                         // Move in the camera-facing screen plane: horizontal and vertical
                                         // finger motion both affect world position, including world Y.
@@ -393,6 +398,27 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         viewportFrame.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        gizmoOverlay = TransformGizmoView(
+            this,
+            transform = {
+                sceneObjects.firstOrNull { it.id == activeObjectId }?.let {
+                    GizmoTransform(it.x,it.y,it.z,it.rotationX,it.rotationY,it.rotationZ,it.scale)
+                }
+            },
+            camera = { GizmoCamera(cameraYaw,cameraPitch,cameraZoom,cameraX,cameraY,cameraZ) },
+            onStart = { beginEdit() },
+            onChange = { value ->
+                val selected = sceneObjects.firstOrNull { it.id == activeObjectId }
+                if (selected != null) {
+                    selected.x=value.x; selected.y=value.y; selected.z=value.z
+                    selected.rotationX=value.rotationX; selected.rotationY=value.rotationY
+                    selected.rotationZ=value.rotationZ; selected.scale=value.scale
+                    pushObjectTransform(showContactHighlight = true)
+                }
+            },
+            onFinish = { endEdit() }
+        ).apply { visibility = if (activeObjectId != null) View.VISIBLE else View.GONE }
+        viewportFrame.addView(gizmoOverlay, FrameLayout.LayoutParams(-1,-1))
         cameraJoystick = CameraJoystick(this).apply {
             visibility = View.GONE
             contentDescription = "Джойстик камеры: влево, вправо, вперёд и назад; плюс и минус — зум"
@@ -432,6 +458,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             cameraModeButton.text=if(cameraControlMode) "◉" else "◎"
             cameraModeButton.contentDescription=if(cameraControlMode) "Режим свободной камеры включён" else "Включить свободную камеру"
             cameraModeButton.background=rounded(if(cameraControlMode) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
+            gizmoOverlay?.visibility=if(cameraControlMode || activeObjectId==null) View.GONE else View.VISIBLE
         }
 
         viewportCard.addView(viewportFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
@@ -472,6 +499,23 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             })
         }
         toolsPanel.addView(objectPicker)
+        val gizmoModeRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
+        listOf("Перемещение", "Вращение", "Масштаб").forEachIndexed { index, title ->
+            val mode = TransformGizmoView.Mode.values()[index]
+            val control = label(title, 10f, 0xffeeeeee.toInt()).apply {
+                gravity = Gravity.CENTER
+                background = rounded(if (index == 0) 0xff356b70.toInt() else 0xff414141.toInt(), 8)
+                setOnClickListener {
+                    gizmoOverlay?.mode = mode
+                    gizmoModeButtons.forEachIndexed { buttonIndex, button ->
+                        button.background = rounded(if (buttonIndex == index) 0xff356b70.toInt() else 0xff414141.toInt(), 8)
+                    }
+                }
+            }
+            gizmoModeButtons.add(control)
+            gizmoModeRow.addView(control, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
+        }
+        toolsPanel.addView(gizmoModeRow)
         val axisRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
         listOf("Свободно", "X", "Y", "Z").forEachIndexed { index, axis ->
             val control = label(axis, 11f, 0xffeeeeee.toInt()).apply {
@@ -1982,6 +2026,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun selectSceneObject(objectId: Int) {
         activeObjectId = objectId
+        gizmoOverlay?.visibility = if (cameraControlMode) View.GONE else View.VISIBLE
+        gizmoOverlay?.invalidate()
         val selected = selectedSceneObject()
         transformSliders.forEach { it.isEnabled = true }
         try { NativeEngineBridge.nativeSetActiveObject(objectId) } catch (_: Throwable) {}
@@ -2008,6 +2054,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun clearObjectSelection() {
         activeObjectId=null
+        gizmoOverlay?.visibility = View.GONE
+        gizmoOverlay?.invalidate()
         touchStartedOnObject=false
         try { NativeEngineBridge.nativeSetActiveObject(-1); NativeEngineBridge.nativeSetContactObject(-1) } catch (_:Throwable) {}
         objectButtons.forEach { (_,button) -> button.background=rounded(0xff414141.toInt(),10) }
@@ -2135,6 +2183,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             )
         } catch (_: Throwable) {}
         try { NativeEngineBridge.nativeSetContactObject(if (showContactHighlight) contactObjectId(selected) else -1) } catch (_:Throwable) {}
+        gizmoOverlay?.invalidate()
         if (transformSliders.size == 4 && activeObjectId!=null) {
             val xProgress = ((selected.x + 5f) * 100f).toInt().coerceIn(0, 1000)
             if (transformSliders[0].progress != xProgress) transformSliders[0].progress = xProgress
