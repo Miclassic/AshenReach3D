@@ -406,7 +406,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         } catch (_:Throwable) { -1 }
                         touchStartedOnObject=!cameraControlMode && picked>=0
                         if(!cameraControlMode) {
-                            if(picked>=0) selectSceneObject(picked) else clearObjectSelection()
+                            if(picked>=0) {
+                                val keepDetail = detailEditMode && sceneObjects.firstOrNull { it.id == picked }?.assemblyId == activeAssemblyId
+                                selectSceneObject(picked, detail = keepDetail)
+                            } else clearObjectSelection()
                         }
                         true
                     }
@@ -437,11 +440,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                     while(twist< -Math.PI)twist+=(2.0*Math.PI).toFloat()
                                     val cx=(event.getX(0)+event.getX(1))*0.5f
                                     val cy=(event.getY(0)+event.getY(1))*0.5f
-                                    val obj=selectedSceneObject()
-                                    obj.rotationY+=(cx-lastPinchCenterX)*0.012f
-                                    obj.rotationX+=(cy-lastPinchCenterY)*0.012f
-                                    obj.rotationZ+=twist
-                                    obj.scale=(obj.scale*distance/lastPinchDistance).coerceIn(0.10f,4.0f)
+                                    rotateAndScaleSelection(
+                                        (cy-lastPinchCenterY)*0.012f,
+                                        (cx-lastPinchCenterX)*0.012f,
+                                        twist,
+                                        distance/lastPinchDistance
+                                    )
                                     lastPinchAngle=angle;lastPinchCenterX=cx;lastPinchCenterY=cy
                                     pushObjectTransform(showContactHighlight = true)
                                 }
@@ -469,16 +473,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                         val screenUp=-dy*worldPerPixel
                                         val cy=kotlin.math.cos(cameraYaw);val sy=kotlin.math.sin(cameraYaw)
                                         val cp=kotlin.math.cos(cameraPitch);val sp=kotlin.math.sin(cameraPitch)
-                                        val obj=selectedSceneObject()
                                         val moveX=screenRight*cy + screenUp*sp*sy
                                         val moveY=screenUp*cp
                                         val moveZ=-screenRight*sy + screenUp*sp*cy
-                                        when(transformAxis) {
-                                            1 -> obj.x += moveX
-                                            2 -> obj.y += moveY
-                                            3 -> obj.z += moveZ
-                                            else -> { obj.x += moveX; obj.y += moveY; obj.z += moveZ }
-                                        }
+                                        moveSelectionBy(moveX, moveY, moveZ)
                                         pushObjectTransform(showContactHighlight = true)
                                     }
                                 }
@@ -498,7 +496,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val nx=event.getX()/surfaceView.width.coerceAtLeast(1)*2f-1f
                             val ny=event.getY()/surfaceView.height.coerceAtLeast(1)*2f-1f
                             val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
-                            if(id>=0)selectSceneObject(id)
+                            val now=event.eventTime
+                            val isDoubleTap = id>=0 && id==lastTapObjectId && now-lastTapTime in 1..350 &&
+                                kotlin.math.hypot((event.getX()-lastTapX).toDouble(),(event.getY()-lastTapY).toDouble())<=dp(36)
+                            if(isDoubleTap && sceneObjects.firstOrNull { it.id==id }?.assemblyId!=null){
+                                selectSceneObject(id, detail=true)
+                                android.widget.Toast.makeText(this@EngineStudioActivity, "Режим деталей · " + selectedSceneObject().name, android.widget.Toast.LENGTH_SHORT).show()
+                                lastTapTime=0L;lastTapObjectId=-1
+                            } else {
+                                if(id>=0 && detailEditMode && sceneObjects.firstOrNull { it.id==id }?.assemblyId==activeAssemblyId) selectSceneObject(id, detail=true)
+                                lastTapTime=now;lastTapObjectId=id;lastTapX=event.getX();lastTapY=event.getY()
+                            }
                         }
                         try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
                         endEdit()
