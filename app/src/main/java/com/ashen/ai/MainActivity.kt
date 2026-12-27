@@ -1121,6 +1121,24 @@ class MainActivity : Activity() {
                         if (now - observedAt <= 60000L && (resetAt == null || now < resetAt))
                             providerRemainingTokens[it.first] ?: -1L else -1L
                     })
+                    if (purpose == "independent_review") {
+                        providers.filter { it.first != excludedProvider }.forEach { provider ->
+                            val separator = provider.third.indexOf('|')
+                            val configuredModel = provider.third.substring(separator + 1)
+                            val modelId = ProviderDiagnosticsFormatter.resolveModel(
+                                provider.first, purpose, requestBody.optString("model"), configuredModel
+                            )
+                            val key = ProviderDiagnosticsFormatter.cooldownKey(provider.first, modelId)
+                            val until = providerCooldownUntil[key] ?: 0L
+                            if (until > now) {
+                                providerAttempts.add(ProviderAttemptRecord(
+                                    provider.first, modelId, purpose, "cooldown_skipped", null,
+                                    "cooldown_until_ms=$until; запрос не отправлялся"
+                                ))
+                                runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР ПРОПУЩЕН", provider.first + " · " + modelId + " · активен cooldown; запрос не отправлялся", true) }
+                            }
+                        }
+                    }
                     val failures = mutableListOf<String>()
                     if (eligible.isEmpty()) {
                         val unavailable = if (providers.size == 1) "Настроенный провайдер ${providers.first().first}" else "Оба настроенных провайдера"
