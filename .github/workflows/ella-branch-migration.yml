@@ -1,0 +1,41 @@
+name: Ella Branch Namespace Maintenance
+
+on:
+  push:
+    branches:
+      - main
+      - ella/branch-migration
+  pull_request:
+    branches:
+      - main
+    types:
+      - closed
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: ella-branch-namespace-maintenance
+  cancel-in-progress: false
+
+jobs:
+  verify-migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Test branch migration logic
+        run: python3 -m unittest discover -s .github/ella_agent -p 'test_branch_namespace_migration.py' -v
+
+  migrate-safe-branches:
+    needs: verify-migration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Rename branches while preserving open pull requests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: python3 .github/ella_agent/branch_namespace_migration.py
