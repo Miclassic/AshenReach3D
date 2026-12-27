@@ -366,6 +366,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 cameraControlMode=!cameraControlMode
                 cameraJoystick?.visibility=if(cameraControlMode) View.VISIBLE else View.GONE
                 gizmoOverlay?.visibility=if(cameraControlMode || activeObjectId==null) View.GONE else View.VISIBLE
+            refreshSelectionPanel()
                 text=if(cameraControlMode) "◉" else "◎"
                 contentDescription=if(cameraControlMode) "Режим камеры включён" else "Включить управление камерой"
                 background=rounded(if(cameraControlMode) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
@@ -2712,7 +2713,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun selectSceneObject(objectId: Int, detail: Boolean = false) {
         val target = sceneObjects.firstOrNull { it.id == objectId } ?: return
-        if (activeObjectId != objectId) cancelMaterialPreview()
+        if (activeObjectId != objectId || detailEditMode != (detail && target.assemblyId != null)) cancelMaterialPreview()
         activeObjectId = objectId
         activeAssemblyId = target.assemblyId
         detailEditMode = detail && target.assemblyId != null
@@ -2727,7 +2728,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try { NativeEngineBridge.nativeSetActiveObject(objectId) } catch (_: Throwable) {}
         objectButtons.forEach { (id, button) ->
             button.background = rounded(
-                if (id == objectId) 0xff356b70.toInt() else 0xff414141.toInt(), 10
+                if (id == objectId || (!detailEditMode && activeAssemblyId != null && sceneObjects.firstOrNull { it.id == id }?.assemblyId == activeAssemblyId)) 0xff356b70.toInt() else 0xff414141.toInt(), 10
             )
         }
         if (transformSliders.size == 4) {
