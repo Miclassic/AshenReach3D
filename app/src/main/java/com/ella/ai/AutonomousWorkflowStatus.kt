@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 /** Maps GitHub's authoritative workflow status/conclusion to a terminal UI state. */
 object AutonomousWorkflowStatus {

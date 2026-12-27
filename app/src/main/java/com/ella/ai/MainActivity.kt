@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 import android.app.Activity
 import android.os.Bundle
@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
 import java.util.Locale
 
 class MainActivity : Activity() {
-    private val prefs by lazy { val mk = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(); EncryptedSharedPreferences.create(this, "ashen_ai_secure", mk, EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM) }
+    private val prefs by lazy { val mk = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(); EncryptedSharedPreferences.create(this, EllaStorageIds.securePreferences, mk, EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM) }
 
     // Migrate the former single-key setting by provider prefix.
     private fun resolvedGroqApiKey(): String {
@@ -138,7 +138,7 @@ class MainActivity : Activity() {
 
     // Keep a short, text-only dialogue so Ella can understand follow-up answers.
     private fun recentConversationMessages(): JSONArray {
-        val stored = try { JSONArray(getSharedPreferences("ashen_chat", MODE_PRIVATE).getString("history", "[]")) } catch (_: Exception) { JSONArray() }
+        val stored = try { JSONArray(getSharedPreferences(EllaStorageIds.chatPreferences, MODE_PRIVATE).getString("history", "[]")) } catch (_: Exception) { JSONArray() }
         val result = JSONArray()
         val start = maxOf(0, stored.length() - 6)
         for (i in start until stored.length()) {
@@ -153,7 +153,7 @@ class MainActivity : Activity() {
     }
 
     private fun saveConversationTurn(user: String, assistant: String) {
-        val prefs = getSharedPreferences("ashen_chat", MODE_PRIVATE)
+        val prefs = getSharedPreferences(EllaStorageIds.chatPreferences, MODE_PRIVATE)
         val stored = try { JSONArray(prefs.getString("history", "[]")) } catch (_: Exception) { JSONArray() }
         stored.put(JSONObject().put("role", "user").put("content", user.take(520)))
         stored.put(JSONObject().put("role", "assistant").put("content", assistant.take(520)))
@@ -162,7 +162,7 @@ class MainActivity : Activity() {
     }
 
     private fun clearConversationHistory() {
-        getSharedPreferences("ashen_chat", MODE_PRIVATE).edit().remove("history").apply()
+        getSharedPreferences(EllaStorageIds.chatPreferences, MODE_PRIVATE).edit().remove("history").apply()
     }
 
     private var scanLabel: TextView? = null
@@ -190,11 +190,11 @@ class MainActivity : Activity() {
         installCrashRecorder()
         buildUi()
         initializeNativeEngine()
-        val previousCrash = getSharedPreferences("ashen_diagnostics", MODE_PRIVATE)
+        val previousCrash = getSharedPreferences(EllaStorageIds.diagnosticsPreferences, MODE_PRIVATE)
             .getString("last_uncaught_crash", null)
         if (!previousCrash.isNullOrBlank()) {
             StudioDiagnostics.record(this, "JAVA CRASH", previousCrash, commit = true)
-            getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
+            getSharedPreferences(EllaStorageIds.diagnosticsPreferences, MODE_PRIVATE).edit()
                 .remove("last_uncaught_crash").apply()
             addMessage("Диагностика аварийного завершения", previousCrash)
         }
@@ -216,7 +216,7 @@ class MainActivity : Activity() {
                 }.toString()
                 val report = "Поток: ${thread.name}\nТип: ${error.javaClass.name}\n\n" +
                     trace.take(6800)
-                getSharedPreferences("ashen_diagnostics", MODE_PRIVATE).edit()
+                getSharedPreferences(EllaStorageIds.diagnosticsPreferences, MODE_PRIVATE).edit()
                     .putString("last_uncaught_crash", report)
                     .commit()
             } catch (_: Throwable) {
@@ -502,7 +502,7 @@ class MainActivity : Activity() {
         if (AgentAccessibilityService.instance != null) {
             status.text = "Управление экраном подключено"
         }
-        val scenePrefs = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
+        val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
         val applyReport = scenePrefs.getString("last_apply_report", null)
         if (applyReport != null) {
             scenePrefs.edit().remove("last_apply_report").remove("last_apply_at").apply()
@@ -984,7 +984,7 @@ class MainActivity : Activity() {
             "(?iu)(сцен|объект|трансформац|кресл|клавиатур|клавиш|компьютер|ноутбук|мыш|монитор|стол|ламп|абажур|комнат|интерьер|печатн|машинк|стул|устройств|предмет|модел|геометр|проверк|овал|шахмат|материал|текстур|подуш|спинк|меш|mesh|\\bid\\s*[=:])"
         ).containsMatchIn(prompt)
         if (!sceneRelated) return ""
-        val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null)
+        val raw = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).getString("scene", null)
             ?: return "\n\nСОСТОЯНИЕ СЦЕНЫ: сохранённый снимок отсутствует. Не выдумывай объекты, ID или координаты."
         return try {
             val root = JSONObject(raw)
@@ -1724,7 +1724,7 @@ class MainActivity : Activity() {
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
                 if (sceneActions.length() > 0) {
-                    val scenePrefs = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
+                    val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
                     val ack = Regex("(?iu)^\\s*(да|ага|ок|окей|хорошо|верно|именно|yes|yep|okay|ok)[.!?\\s]*$").matches(prompt)
                     val previous = scenePrefs.getString("scene_original_description", "").orEmpty()
                     val meaningful = prompt.length > 12 && !ack

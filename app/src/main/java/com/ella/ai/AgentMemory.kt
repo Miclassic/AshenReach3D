@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 import android.content.ContentValues
 import android.content.Context
@@ -13,7 +13,7 @@ import java.util.Locale
  * Durable agent knowledge, deliberately separate from chat history.
  * Only verified entries are injected into future prompts. Model suggestions remain candidates.
  */
-class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContext, "ashen_agent_memory.db", null, 1) {
+class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContext, EllaStorageIds.memoryDatabase, null, 1) {
     data class Entry(
         val id: Long,
         val category: String,

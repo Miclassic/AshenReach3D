@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 /**
  * Deterministic intent routing for explicit autonomous engineering requests.

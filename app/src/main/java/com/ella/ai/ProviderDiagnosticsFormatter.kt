@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 data class ProviderAttemptRecord(
     val provider: String,

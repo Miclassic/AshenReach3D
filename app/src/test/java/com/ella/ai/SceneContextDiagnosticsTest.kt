@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

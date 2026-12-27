@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 import android.app.Activity
 import android.content.Intent
@@ -970,7 +970,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun captureViewportForReview() {
         if (android.os.Build.VERSION.SDK_INT < 24 || !::surfaceView.isInitialized ||
             !surfaceView.holder.surface.isValid || surfaceView.width < 2 || surfaceView.height < 2) {
-            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+            getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                 .putString("last_viewport_review_error", "Снимок viewport недоступен на этом устройстве.")
                 .apply()
             return
@@ -991,13 +991,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val bytes = java.io.ByteArrayOutputStream()
                             scaled.compress(Bitmap.CompressFormat.JPEG, 78, bytes)
                             val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
-                            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                            getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                                 .putString("last_viewport_review_image", encoded)
                                 .remove("last_viewport_review_error")
                                 .apply()
                             if (scaled !== bitmap) scaled.recycle()
                         } else {
-                            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                            getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                                 .putString("last_viewport_review_error", "PixelCopy завершился с кодом $result.")
                                 .apply()
                         }
@@ -1007,7 +1007,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             )
         } catch (error: Throwable) {
             bitmap.recycle()
-            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+            getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                 .putString("last_viewport_review_error", error.message ?: "Не удалось снять кадр viewport.")
                 .apply()
         }
@@ -1359,19 +1359,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 "Применено $applied из ${actions.length()}. Не применено: $rejectedDetails"
             }
             android.widget.Toast.makeText(this, resultMessage, android.widget.Toast.LENGTH_LONG).show()
-            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+            getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                 .putString("last_apply_report", resultMessage)
                 .putLong("last_apply_at", System.currentTimeMillis())
                 .apply()
             val needsVisualReview = applied > 0 && createdIds.isNotEmpty()
             if (needsVisualReview) {
-                getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                     .putBoolean("pending_visual_review", true)
                     .remove("last_viewport_review_image").remove("last_viewport_review_error")
                     .apply()
                 surfaceView.postDelayed({ captureViewportForReview() }, 1000L)
             } else if (actions.length() > 0) {
-                getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+                getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                     .putBoolean("pending_visual_review", false)
                     .remove("visual_review_reference").remove("visual_review_prompt")
                     .putString("last_viewport_review_error", "Новая геометрия не была создана: операции не прошли проверку или загрузку. Существующая сцена сохранена.")
@@ -1832,7 +1832,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun restoreScene(safeMode: Boolean = false) {
-        val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null) ?: return
+        val raw = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).getString("scene", null) ?: return
         try {
             val root = JSONObject(raw)
             val savedVersion = root.optInt("version", 0)
@@ -1926,7 +1926,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     } })
             }
             root.put("objects", objects)
-            getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).edit()
+            getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                 .putString("scene", root.toString()).apply()
         } catch (_: Throwable) {
             // Saving must not interrupt viewport interaction or lifecycle callbacks.
@@ -1952,7 +1952,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 it.name == "Настольная лампа · абажур" ||
                     it.name == "Настольная лампа · внутренний рассеиватель"
             }
-            val shadeColor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
+            val shadeColor = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
                 .getString("lamp_shade_color", "green") ?: "green"
             lampParts.forEach { lamp ->
                 val emission = if (lamp.name.endsWith("абажур")) lampShadeEmission(shadeColor)

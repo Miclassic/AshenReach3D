@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 import android.text.Html
 import android.graphics.Bitmap

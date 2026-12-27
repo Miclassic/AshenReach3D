@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 import android.content.Context
 import org.json.JSONArray
@@ -12,7 +12,7 @@ import java.util.Locale
  * Entries are intentionally bounded so logging cannot grow without limit.
  */
 object StudioDiagnostics {
-    private const val PREFS = "ashen_diagnostics"
+    private const val PREFS = EllaStorageIds.diagnosticsPreferences
     private const val EVENT_LOG = "studio_event_log"
     private const val MAX_ENTRIES = 120
     private const val MAX_MESSAGE_LENGTH = 1400

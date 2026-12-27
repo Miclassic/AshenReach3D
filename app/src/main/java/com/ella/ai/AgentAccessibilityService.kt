@@ -1,4 +1,4 @@
-package com.ashen.ai
+package com.ella.ai
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
