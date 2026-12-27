@@ -135,7 +135,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
             update.execSQL("UPDATE knowledge SET last_used_at=?, use_count=use_count+1 WHERE id=?", arrayOf(now, entry.id))
         }
         return buildString {
-            appendLine("ПРОВЕРЕННАЯ ДОЛГОВРЕМЕННАЯ ПАМЯТЬ АШИ (используй только если относится к задаче):")
+            appendLine("ПРОВЕРЕННАЯ ДОЛГОВРЕМЕННАЯ ПАМЯТЬ ЭЛЛЫ (используй только если относится к задаче):")
             selected.forEachIndexed { index, entry ->
                 appendLine("${index + 1}. [${entry.category}] ${entry.content}")
                 appendLine("Источники: ${entry.sources}")
