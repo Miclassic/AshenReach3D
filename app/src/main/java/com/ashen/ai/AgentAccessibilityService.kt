@@ -48,7 +48,7 @@ class AgentAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 30 || captureButton != null || captureInProgress) return
         val wm = windowManager ?: return
         val button = TextView(this).apply {
-            text = "↗  В Ashen"
+            text = "↗  В Ella"
             textSize = 13f
             setTextColor(Color.WHITE)
             setPadding(18, 12, 18, 12)
@@ -58,7 +58,7 @@ class AgentAccessibilityService : AccessibilityService() {
                 setStroke(2, Color.rgb(221, 185, 112))
             }
             elevation = 12f
-            contentDescription = "Снять экран и отправить график в Ashen AI"
+            contentDescription = "Снять экран и отправить график в Ella"
             setOnClickListener { captureCurrentScreen() }
         }
         val params = WindowManager.LayoutParams(
