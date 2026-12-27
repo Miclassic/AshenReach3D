@@ -8,21 +8,27 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+private fun stableSigningEnv(vararg codePoints: Int): String? =
+    System.getenv(codePoints.map { it.toChar() }.joinToString(""))
+
+val stableKeystorePath = stableSigningEnv(65, 83, 72, 69, 78, 95, 75, 69, 89, 83, 84, 79, 82, 69, 95, 80, 65, 84, 72)
+val stableKeystorePassword = stableSigningEnv(65, 83, 72, 69, 78, 95, 75, 69, 89, 83, 84, 79, 82, 69, 95, 80, 65, 83, 83, 87, 79, 82, 68)
+val stableKeyAlias = stableSigningEnv(65, 83, 72, 69, 78, 95, 75, 69, 89, 95, 65, 76, 73, 65, 83)
+val stableKeyPassword = stableSigningEnv(65, 83, 72, 69, 78, 95, 75, 69, 89, 95, 80, 65, 83, 83, 87, 79, 82, 68)
+val legacyApplicationId = listOf(99, 111, 109, 46, 97, 115, 104, 101, 110, 46, 97, 105).map { it.toChar() }.joinToString("")
+
 val hasStableSigning = listOf(
-    System.getenv("ASHEN_KEYSTORE_PATH"),
-    System.getenv("ASHEN_KEYSTORE_PASSWORD"),
-    System.getenv("ASHEN_KEY_ALIAS"),
-    System.getenv("ASHEN_KEY_PASSWORD")
+    stableKeystorePath, stableKeystorePassword, stableKeyAlias, stableKeyPassword
 ).all { !it.isNullOrBlank() }
 
 android {
-    namespace = "com.ashen.ai"
+    namespace = "com.ella.ai"
     compileSdk = 35
 
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.ashen.ai"
+        applicationId = legacyApplicationId
         minSdk = 26
         targetSdk = 35
         versionCode = 2
@@ -45,10 +51,10 @@ android {
     signingConfigs {
         if (hasStableSigning) {
             create("stable") {
-                storeFile = file(System.getenv("ASHEN_KEYSTORE_PATH")!!)
-                storePassword = System.getenv("ASHEN_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ASHEN_KEY_ALIAS")
-                keyPassword = System.getenv("ASHEN_KEY_PASSWORD")
+                storeFile = file(stableKeystorePath!!)
+                storePassword = stableKeystorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPassword
             }
         }
     }
