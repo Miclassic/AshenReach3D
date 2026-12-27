@@ -35,6 +35,49 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
+      - name: Generate encrypted keystore secret (one-time setup)
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ella/stable-apk-signing'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ELLA_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ELLA_KEY_PASSWORD }}
+          EXISTING_KEYSTORE_BASE64: ${{ secrets.ELLA_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$EXISTING_KEYSTORE_BASE64" ]; then
+            echo "ELLA_KEYSTORE_BASE64 is already configured; key generation skipped."
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Add ELLA_KEYSTORE_PASSWORD and ELLA_KEY_PASSWORD secrets first, then run this workflow again."
+            exit 1
+          fi
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/ella-release.jks" \
+            -storetype JKS \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -alias ella \
+            -keyalg RSA \
+            -keysize 4096 \
+            -validity 10000 \
+            -dname "CN=Ella Engine, OU=Android, O=Ella Engine, C=DE"
+          chmod 600 "$RUNNER_TEMP/ella-release.jks"
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 \
+            -pass env:KEYSTORE_PASSWORD \
+            -in "$RUNNER_TEMP/ella-release.jks" \
+            -out "$RUNNER_TEMP/ella-release.jks.enc"
+          base64 -w 0 "$RUNNER_TEMP/ella-release.jks.enc" > "$RUNNER_TEMP/ella-keystore-secret.txt"
+          {
+            echo "## ELLA_KEYSTORE_BASE64"
+            echo "Copy the complete encrypted value below into the repository Actions secret named ELLA_KEYSTORE_BASE64."
+            echo "The keystore is encrypted; the plaintext private key is not included in logs or artifacts."
+            echo '--- BEGIN ENCRYPTED VALUE ---'
+            cat "$RUNNER_TEMP/ella-keystore-secret.txt"
+            echo
+            echo '--- END ENCRYPTED VALUE ---'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Encrypted keystore value added to this run's summary."
       - name: Restore permanent signing key
         id: signing
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -50,7 +93,7 @@ jobs:
             exit 0
           fi
           set -euo pipefail
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ella-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEYSTORE_PASSWORD -out "$RUNNER_TEMP/ella-release.jks"
           chmod 600 "$RUNNER_TEMP/ella-release.jks"
           keytool -list -keystore "$RUNNER_TEMP/ella-release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           echo "ELLA_KEYSTORE_PATH=$RUNNER_TEMP/ella-release.jks" >> "$GITHUB_ENV"
