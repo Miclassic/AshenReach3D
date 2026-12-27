@@ -91,6 +91,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var transformAxis = 0 // 0=free, 1=X, 2=Y, 3=Z
     private lateinit var cameraModeButton: TextView
     private lateinit var deselectButton: TextView
+    private var waterEnabled = false
+    private var waterLevel = WaterSurface.DEFAULT_LEVEL
+    private var waterButton: TextView? = null
     private var touchStartedOnObject = false
     private val transformSliders = mutableListOf<SeekBar>()
     private val inspectorValueViews = mutableMapOf<String, TextView>()
@@ -378,8 +381,22 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             background=rounded(0xff3d454f.toInt(),10)
             setOnClickListener { clearObjectSelection() }
         }
+        waterButton=label("≈",20f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            contentDescription=if(waterEnabled) "Выключить воду" else "Включить воду"
+            background=rounded(if(waterEnabled) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
+            setOnClickListener {
+                waterEnabled=!waterEnabled
+                try { NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel) } catch (_:Throwable) {}
+                refreshWaterButton()
+                StudioDiagnostics.record(applicationContext, "WATER",
+                    if (waterEnabled) "Вода включена; level=$waterLevel" else "Вода выключена")
+                saveScene()
+            }
+        }
         viewportHeader.addView(cameraModeButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(6)})
         viewportHeader.addView(deselectButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
+        viewportHeader.addView(waterButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
         viewportCard.addView(viewportHeader)
 
         val viewportFrame = FrameLayout(this).apply {
@@ -1313,6 +1330,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (action.has("zoom")) setCameraZoom(action.optDouble("zoom",cameraZoom.toDouble()).toFloat())
                         applied++; appliedActionIndexes.add(i)
                     }
+                    "set_water" -> {
+                        waterEnabled = action.optBoolean("enabled", true)
+                        waterLevel = WaterSurface.sanitizeLevel(action.optDouble("level", waterLevel.toDouble()).toFloat())
+                        try { NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel) } catch (_: Throwable) {}
+                        refreshWaterButton()
+                        applied++; appliedActionIndexes.add(i)
+                    }
                 }
             }
             if (failedAssemblyIds.isNotEmpty()) {
@@ -1885,6 +1909,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId = root.optInt("selectedObjectId", 102).takeIf { id -> sceneObjects.any { it.id == id } }
             activeAssemblyId = sceneObjects.firstOrNull { it.id == activeObjectId }?.assemblyId
             detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
+            waterEnabled = root.optBoolean("waterEnabled", false)
+            waterLevel = WaterSurface.sanitizeLevel(root.optDouble("waterLevel", WaterSurface.DEFAULT_LEVEL.toDouble()).toFloat())
+            refreshWaterButton()
             StudioDiagnostics.record(this, "SCENE RESTORE", "Восстановлено объектов: ${sceneObjects.size}; safeMode=$safeMode; сохранённая сцена не изменялась.", commit = true)
         } catch (error: Throwable) {
             StudioDiagnostics.record(this, "SCENE RESTORE ERROR", error.javaClass.simpleName + ": " + (error.message ?: "ошибка") + "\n" + error.stackTraceToString().take(2400), commit = true)
@@ -1908,6 +1935,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("selectedObjectId", activeObjectId ?: -1)
                 .put("selectedAssemblyId", activeAssemblyId ?: "")
                 .put("detailEditMode", detailEditMode)
+                .put("waterEnabled", waterEnabled)
+                .put("waterLevel", waterLevel.toDouble())
             val objects = JSONArray()
             sceneObjects.forEach { obj ->
                 objects.put(JSONObject()
@@ -1930,6 +1959,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .putString("scene", root.toString()).apply()
         } catch (_: Throwable) {
             // Saving must not interrupt viewport interaction or lifecycle callbacks.
+        }
+    }
+
+    private fun refreshWaterButton() {
+        waterButton?.apply {
+            text = if (waterEnabled) "≋" else "≈"
+            contentDescription = if (waterEnabled) "Выключить воду" else "Включить воду"
+            background = rounded(if (waterEnabled) 0xff356b70.toInt() else 0xff3d454f.toInt(), 10)
         }
     }
 
@@ -1964,6 +2001,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             } else {
                 NativeEngineBridge.nativeSetPointLight(0f, 0f, 0f, 1f, 1f, 1f, 0f, false)
             }
+            NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel)
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
             syncNativeSelection()
@@ -1983,6 +2021,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .put("selectedObjectId", activeObjectId ?: -1)
             .put("selectedAssemblyId", activeAssemblyId ?: "")
             .put("detailEditMode", detailEditMode)
+            .put("waterEnabled", waterEnabled)
+            .put("waterLevel", waterLevel.toDouble())
         val objects = JSONArray()
         sceneObjects.forEach { obj ->
             objects.put(JSONObject()
@@ -2068,6 +2108,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId = root.optInt("selectedObjectId", -1).takeIf { id -> sceneObjects.any { it.id == id } }
             activeAssemblyId = sceneObjects.firstOrNull { it.id == activeObjectId }?.assemblyId
             detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
+            waterEnabled = root.optBoolean("waterEnabled", waterEnabled)
+            waterLevel = WaterSurface.sanitizeLevel(root.optDouble("waterLevel", waterLevel.toDouble()).toFloat())
+            refreshWaterButton()
             syncSceneToNative()
             refreshObjectPicker()
             refreshInspector()

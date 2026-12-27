@@ -4,7 +4,9 @@ import pathlib
 import struct
 import sys
 
-vertex_path, fragment_path, output_path = map(pathlib.Path, sys.argv[1:4])
+vertex_path, fragment_path, water_vertex_path, water_fragment_path, output_path = map(
+    pathlib.Path, sys.argv[1:6]
+)
 
 def words(path):
     data = path.read_bytes()
@@ -23,11 +25,18 @@ def emit(name, values):
 
 vertex = words(vertex_path)
 fragment = words(fragment_path)
+water_vertex = words(water_vertex_path)
+water_fragment = words(water_fragment_path)
 output_path.write_text(
     "#pragma once\n#include <cstdint>\nnamespace ella::shaders {\n"
     + emit("kVertex", vertex) + "\n"
     + emit("kFragment", fragment) + "\n"
+    + emit("kWaterVertex", water_vertex) + "\n"
+    + emit("kWaterFragment", water_fragment) + "\n"
     + "}\n",
     encoding="utf-8",
 )
-print(f"Embedded validated SPIR-V: vertex={len(vertex)} words, fragment={len(fragment)} words")
+print(
+    f"Embedded validated SPIR-V: vertex={len(vertex)} words, fragment={len(fragment)} words, "
+    f"water_vertex={len(water_vertex)} words, water_fragment={len(water_fragment)} words"
+)

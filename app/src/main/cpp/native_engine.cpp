@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -55,6 +56,18 @@ struct Renderer {
     std::unordered_map<int, GpuTexture> textures;
     VkBuffer vertexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+    VkDescriptorSetLayout waterSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout waterPipelineLayout = VK_NULL_HANDLE;
+    VkPipeline waterPipeline = VK_NULL_HANDLE;
+    VkDescriptorPool waterDescriptorPool = VK_NULL_HANDLE;
+    VkDescriptorSet waterDescriptorSet = VK_NULL_HANDLE;
+    VkBuffer waterVertexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory waterVertexMemory = VK_NULL_HANDLE;
+    VkBuffer waterIndexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory waterIndexMemory = VK_NULL_HANDLE;
+    VkBuffer waterUniformBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory waterUniformMemory = VK_NULL_HANDLE;
+    uint32_t waterIndexCount = 0;
     std::vector<VkImage> depthImages;
     std::vector<VkDeviceMemory> depthMemories;
     std::vector<VkImageView> depthViews;
@@ -87,6 +100,30 @@ void destroyGpuTexture(Renderer& r, GpuTexture& texture) {
     if (texture.memory) vkFreeMemory(r.device, texture.memory, nullptr);
     texture = GpuTexture{};
 }
+void destroyWaterResources(Renderer& r) {
+    if (r.waterPipeline) vkDestroyPipeline(r.device, r.waterPipeline, nullptr);
+    r.waterPipeline = VK_NULL_HANDLE;
+    if (r.waterPipelineLayout) vkDestroyPipelineLayout(r.device, r.waterPipelineLayout, nullptr);
+    r.waterPipelineLayout = VK_NULL_HANDLE;
+    if (r.waterDescriptorPool) vkDestroyDescriptorPool(r.device, r.waterDescriptorPool, nullptr);
+    r.waterDescriptorPool = VK_NULL_HANDLE;
+    r.waterDescriptorSet = VK_NULL_HANDLE;
+    if (r.waterSetLayout) vkDestroyDescriptorSetLayout(r.device, r.waterSetLayout, nullptr);
+    r.waterSetLayout = VK_NULL_HANDLE;
+    if (r.waterVertexBuffer) vkDestroyBuffer(r.device, r.waterVertexBuffer, nullptr);
+    r.waterVertexBuffer = VK_NULL_HANDLE;
+    if (r.waterVertexMemory) vkFreeMemory(r.device, r.waterVertexMemory, nullptr);
+    r.waterVertexMemory = VK_NULL_HANDLE;
+    if (r.waterIndexBuffer) vkDestroyBuffer(r.device, r.waterIndexBuffer, nullptr);
+    r.waterIndexBuffer = VK_NULL_HANDLE;
+    if (r.waterIndexMemory) vkFreeMemory(r.device, r.waterIndexMemory, nullptr);
+    r.waterIndexMemory = VK_NULL_HANDLE;
+    if (r.waterUniformBuffer) vkDestroyBuffer(r.device, r.waterUniformBuffer, nullptr);
+    r.waterUniformBuffer = VK_NULL_HANDLE;
+    if (r.waterUniformMemory) vkFreeMemory(r.device, r.waterUniformMemory, nullptr);
+    r.waterUniformMemory = VK_NULL_HANDLE;
+    r.waterIndexCount = 0;
+}
 void destroySwapchain(Renderer& r) {
     if (r.device == VK_NULL_HANDLE) return;
     if (r.fence) vkDeviceWaitIdle(r.device);
@@ -108,6 +145,7 @@ void destroySwapchain(Renderer& r) {
     r.textureSampler = VK_NULL_HANDLE;
     if (r.textureDescriptorPool) vkDestroyDescriptorPool(r.device, r.textureDescriptorPool, nullptr);
     r.textureDescriptorPool = VK_NULL_HANDLE;
+    destroyWaterResources(r);
     if (r.pipeline) vkDestroyPipeline(r.device, r.pipeline, nullptr);
     r.pipeline = VK_NULL_HANDLE;
     if (r.pipelineLayout) vkDestroyPipelineLayout(r.device, r.pipelineLayout, nullptr);
@@ -176,6 +214,20 @@ bool g_pointLightEnabled = false;
 float g_pointLightX=0.0f,g_pointLightY=0.0f,g_pointLightZ=0.0f;
 std::array<float,3> g_pointLightColor{1.0f,0.78f,0.48f};
 float g_pointLightIntensity=0.0f;
+// Stylized water is an environment feature like the point lamp, not a pickable scene object.
+// Access is protected by g_sceneMutex.
+bool g_waterEnabled = false;
+float g_waterLevel = -0.35f;
+std::chrono::steady_clock::time_point g_waterEpoch = std::chrono::steady_clock::now();
+struct WaterUniforms {
+    float viewProj[16];
+    float camPos[4];
+    float sunDir[4];
+    float time;
+    float level;
+    float gridOrigin[2];
+};
+static_assert(sizeof(WaterUniforms) == 112, "WaterUniforms must match the std140 WaterUBO layout");
 
 struct CachedObjectTransform {
     float cx, sx, cy, sy, cz, sz, scale;
@@ -501,6 +553,219 @@ bool createTriangleResources(Renderer& r) {
     vkDestroyShaderModule(r.device, fragmentShader, nullptr);
     return pipelineOk;
 }
+bool createWaterHostBuffer(Renderer& r, VkDeviceSize size, VkBufferUsageFlags usage,
+                           const void* data, VkBuffer& buffer, VkDeviceMemory& memory) {
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = size;
+    bufferInfo.usage = usage;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &buffer))) return false;
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(r.device, buffer, &requirements);
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(r.physical, &memoryProperties);
+    uint32_t memoryType = UINT32_MAX;
+    for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; ++i) {
+        const auto flags = memoryProperties.memoryTypes[i].propertyFlags;
+        if ((requirements.memoryTypeBits & (1u << i)) &&
+            (flags & (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+            memoryType = i; break;
+        }
+    }
+    if (memoryType == UINT32_MAX) {
+        vkDestroyBuffer(r.device, buffer, nullptr); buffer = VK_NULL_HANDLE; return false;
+    }
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = memoryType;
+    if (!ok(vkAllocateMemory(r.device, &allocation, nullptr, &memory))) {
+        vkDestroyBuffer(r.device, buffer, nullptr); buffer = VK_NULL_HANDLE; return false;
+    }
+    if (!ok(vkBindBufferMemory(r.device, buffer, memory, 0))) {
+        vkFreeMemory(r.device, memory, nullptr); memory = VK_NULL_HANDLE;
+        vkDestroyBuffer(r.device, buffer, nullptr); buffer = VK_NULL_HANDLE; return false;
+    }
+    if (data != nullptr) {
+        void* mapped = nullptr;
+        if (!ok(vkMapMemory(r.device, memory, 0, size, 0, &mapped))) {
+            vkFreeMemory(r.device, memory, nullptr); memory = VK_NULL_HANDLE;
+            vkDestroyBuffer(r.device, buffer, nullptr); buffer = VK_NULL_HANDLE; return false;
+        }
+        std::memcpy(mapped, data, static_cast<size_t>(size));
+        vkUnmapMemory(r.device, memory);
+    }
+    return true;
+}
+
+// Exponentially spaced camera-centred grid: dense near the camera for short swells,
+// sparse towards the fogged horizon so the whole surface stays cheap on mobile GPUs.
+constexpr int kWaterGridCells = 256;
+constexpr float kWaterGridExtent = 200.0f;
+constexpr float kWaterGridFalloff = 5.0f;
+float waterGridCoordinate(int index) {
+    const float half = static_cast<float>(kWaterGridCells) * 0.5f;
+    const float u = (static_cast<float>(index) - half) / half;
+    const float magnitude = (std::exp(kWaterGridFalloff * std::fabs(u)) - 1.0f) /
+                            (std::exp(kWaterGridFalloff) - 1.0f);
+    return (u < 0.0f ? -magnitude : magnitude) * kWaterGridExtent;
+}
+
+bool createWaterResources(Renderer& r) {
+    constexpr int side = kWaterGridCells + 1;
+    std::vector<float> vertices(static_cast<size_t>(side) * side * 3u);
+    for (int z = 0; z < side; ++z) {
+        const float pz = waterGridCoordinate(z);
+        for (int x = 0; x < side; ++x) {
+            const size_t base = (static_cast<size_t>(z) * side + static_cast<size_t>(x)) * 3u;
+            vertices[base] = waterGridCoordinate(x);
+            vertices[base + 1] = 0.0f;
+            vertices[base + 2] = pz;
+        }
+    }
+    std::vector<uint32_t> indices(static_cast<size_t>(kWaterGridCells) * kWaterGridCells * 6u);
+    size_t cursor = 0;
+    for (int z = 0; z < kWaterGridCells; ++z) {
+        for (int x = 0; x < kWaterGridCells; ++x) {
+            const uint32_t a = static_cast<uint32_t>(z * side + x);
+            const uint32_t b = a + 1u;
+            const uint32_t c = a + static_cast<uint32_t>(side);
+            const uint32_t d = c + 1u;
+            indices[cursor++] = a; indices[cursor++] = c; indices[cursor++] = b;
+            indices[cursor++] = b; indices[cursor++] = c; indices[cursor++] = d;
+        }
+    }
+    r.waterIndexCount = static_cast<uint32_t>(indices.size());
+    if (!createWaterHostBuffer(r, sizeof(float) * vertices.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                               vertices.data(), r.waterVertexBuffer, r.waterVertexMemory) ||
+        !createWaterHostBuffer(r, sizeof(uint32_t) * indices.size(), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                               indices.data(), r.waterIndexBuffer, r.waterIndexMemory) ||
+        !createWaterHostBuffer(r, sizeof(WaterUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                               nullptr, r.waterUniformBuffer, r.waterUniformMemory)) {
+        destroyWaterResources(r);
+        return false;
+    }
+    VkDescriptorSetLayoutBinding uniformBinding{};
+    uniformBinding.binding = 0;
+    uniformBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    uniformBinding.descriptorCount = 1;
+    uniformBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo setLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    setLayoutInfo.bindingCount = 1;
+    setLayoutInfo.pBindings = &uniformBinding;
+    if (!ok(vkCreateDescriptorSetLayout(r.device, &setLayoutInfo, nullptr, &r.waterSetLayout))) {
+        destroyWaterResources(r); return false;
+    }
+    VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
+    VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    poolInfo.maxSets = 1;
+    poolInfo.poolSizeCount = 1;
+    poolInfo.pPoolSizes = &poolSize;
+    if (!ok(vkCreateDescriptorPool(r.device, &poolInfo, nullptr, &r.waterDescriptorPool))) {
+        destroyWaterResources(r); return false;
+    }
+    VkDescriptorSetAllocateInfo setAlloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    setAlloc.descriptorPool = r.waterDescriptorPool;
+    setAlloc.descriptorSetCount = 1;
+    setAlloc.pSetLayouts = &r.waterSetLayout;
+    if (!ok(vkAllocateDescriptorSets(r.device, &setAlloc, &r.waterDescriptorSet))) {
+        destroyWaterResources(r); return false;
+    }
+    VkDescriptorBufferInfo bufferDescriptor{};
+    bufferDescriptor.buffer = r.waterUniformBuffer;
+    bufferDescriptor.offset = 0;
+    bufferDescriptor.range = sizeof(WaterUniforms);
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = r.waterDescriptorSet;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    write.pBufferInfo = &bufferDescriptor;
+    vkUpdateDescriptorSets(r.device, 1, &write, 0, nullptr);
+
+    VkShaderModuleCreateInfo vertexInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    vertexInfo.codeSize = sizeof(ella::shaders::kWaterVertex);
+    vertexInfo.pCode = ella::shaders::kWaterVertex;
+    VkShaderModule vertexShader = VK_NULL_HANDLE;
+    if (!ok(vkCreateShaderModule(r.device, &vertexInfo, nullptr, &vertexShader))) {
+        destroyWaterResources(r); return false;
+    }
+    VkShaderModuleCreateInfo fragmentInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    fragmentInfo.codeSize = sizeof(ella::shaders::kWaterFragment);
+    fragmentInfo.pCode = ella::shaders::kWaterFragment;
+    VkShaderModule fragmentShader = VK_NULL_HANDLE;
+    if (!ok(vkCreateShaderModule(r.device, &fragmentInfo, nullptr, &fragmentShader))) {
+        vkDestroyShaderModule(r.device, vertexShader, nullptr);
+        destroyWaterResources(r); return false;
+    }
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertexShader;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragmentShader;
+    stages[1].pName = "main";
+    VkVertexInputBindingDescription binding{0, 3u * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription attribute{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0};
+    VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 1;
+    vertexInput.pVertexAttributeDescriptions = &attribute;
+    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkViewport viewport{0.0f, 0.0f, static_cast<float>(r.extent.width), static_cast<float>(r.extent.height), 0.0f, 1.0f};
+    VkRect2D scissor{{0, 0}, r.extent};
+    VkPipelineViewportStateCreateInfo viewportState{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    viewportState.viewportCount = 1; viewportState.pViewports = &viewport;
+    viewportState.scissorCount = 1; viewportState.pScissors = &scissor;
+    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    depthState.depthTestEnable = VK_TRUE; depthState.depthWriteEnable = VK_TRUE;
+    depthState.depthCompareOp = VK_COMPARE_OP_LESS;
+    depthState.minDepthBounds = 0.0f; depthState.maxDepthBounds = 1.0f;
+    VkPipelineColorBlendAttachmentState blendAttachment{};
+    blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    blend.attachmentCount = 1; blend.pAttachments = &blendAttachment;
+    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layoutInfo.setLayoutCount = 1;
+    layoutInfo.pSetLayouts = &r.waterSetLayout;
+    const bool layoutOk = ok(vkCreatePipelineLayout(r.device, &layoutInfo, nullptr, &r.waterPipelineLayout));
+    VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    pipelineInfo.stageCount = 2; pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &assembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &raster;
+    pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pDepthStencilState = &depthState;
+    pipelineInfo.pColorBlendState = &blend;
+    pipelineInfo.layout = r.waterPipelineLayout;
+    pipelineInfo.renderPass = r.renderPass;
+    pipelineInfo.subpass = 0;
+    const VkResult pipelineResult = layoutOk
+        ? vkCreateGraphicsPipelines(r.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &r.waterPipeline)
+        : VK_ERROR_INITIALIZATION_FAILED;
+    vkDestroyShaderModule(r.device, vertexShader, nullptr);
+    vkDestroyShaderModule(r.device, fragmentShader, nullptr);
+    if (!layoutOk || !ok(pipelineResult)) {
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Water pipeline creation failed: %d", pipelineResult);
+        destroyWaterResources(r);
+        return false;
+    }
+    return true;
+}
+
 bool createGpuTexture(Renderer& r, int objectId, int width, int height,
                       const uint8_t* pixels, const std::vector<uint8_t>* source, GpuTexture& output);
 bool syncGpuTextures(Renderer& r);
@@ -641,6 +906,10 @@ bool createSwapchain(Renderer& r) {
     setStatus("Swapchain и render pass созданы; создание vertex buffer и graphics pipeline...");
     if (!createTriangleResources(r)) {
         __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Triangle resources or graphics pipeline creation failed");
+        return false;
+    }
+    if (!createWaterResources(r)) {
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Water pipeline resources creation failed");
         return false;
     }
 
@@ -923,6 +1192,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jo
         destroyRenderer(g_renderer);
         return JNI_FALSE;
     }
+    g_waterEpoch = std::chrono::steady_clock::now();
     return JNI_TRUE;
 }
 
@@ -934,6 +1204,9 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (!ok(waitResult)) { setStatus("ОШИБКА кадра: vkWaitForFences " + std::to_string(waitResult)); return JNI_FALSE; }
     float viewportAspect;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    bool waterEnabled = false;
+    float waterLevel = -0.35f;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); waterEnabled = g_waterEnabled; waterLevel = g_waterLevel; }
     std::vector<DrawBatch> drawBatches;
     const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
     if (updatedVertices.size() > 256u * 2048u) {
@@ -968,6 +1241,9 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
     // Vertex data and texture uploads are prepared before acquiring a swapchain image.
     VkClearValue clears[2]{}; clears[0].color = {{0.42f, 0.68f, 0.88f, 1.0f}};
+    // With water on, match the clear colour to the shader's gamma-corrected fog horizon
+    // so the fogged surface edge blends into the sky instead of showing a seam.
+    if (waterEnabled) clears[0].color = {{0.7776f, 0.8534f, 0.8534f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
@@ -984,6 +1260,53 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipelineLayout,
                                 0, 1, &descriptor, 0, nullptr);
         vkCmdDraw(cmd, batch.vertexCount, 1, batch.firstVertex, 0);
+    }
+    if (waterEnabled && renderer.waterPipeline && renderer.waterIndexCount > 0) {
+        float yaw, pitch, cameraX, cameraY, cameraZ, aspect;
+        { std::lock_guard<std::mutex> lock(g_cameraMutex);
+          yaw = g_yaw; pitch = g_pitch; cameraX = g_cameraX; cameraY = g_cameraY; cameraZ = g_cameraZ; aspect = g_viewportAspect; }
+        const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
+        constexpr float focal = 1.55f, nearPlane = 0.12f, farPlane = 500.0f;
+        // Same view rotation and perspective divide as the CPU scene pipeline, expressed as a matrix.
+        const float view[16] = {
+            cy, 0.0f, -sy, -cy*cameraX + sy*cameraZ,
+            -sp*sy, cp, -sp*cy, sp*sy*cameraX - cp*cameraY + sp*cy*cameraZ,
+            cp*sy, sp, cp*cy, -(cp*sy*cameraX + sp*cameraY + cp*cy*cameraZ),
+            0.0f, 0.0f, 0.0f, 1.0f
+        };
+        const float depthScale = -farPlane / (farPlane - nearPlane);
+        const float depthBias = -farPlane * nearPlane / (farPlane - nearPlane);
+        float clip[16];
+        for (int col = 0; col < 4; ++col) {
+            clip[0*4+col] = (focal / aspect) * view[0*4+col];
+            clip[1*4+col] = -focal * view[1*4+col];
+            clip[2*4+col] = depthScale * view[2*4+col] + depthBias * view[3*4+col];
+            clip[3*4+col] = -view[2*4+col];
+        }
+        WaterUniforms uniforms{};
+        for (int col = 0; col < 4; ++col)
+            for (int row = 0; row < 4; ++row)
+                uniforms.viewProj[col*4+row] = clip[row*4+col];
+        uniforms.camPos[0] = cameraX; uniforms.camPos[1] = cameraY; uniforms.camPos[2] = cameraZ;
+        // Sun placed ahead of the default Studio camera so the glint path reads like the reference view.
+        const float sunLength = std::sqrt(0.35f*0.35f + 0.30f*0.30f + 0.88f*0.88f);
+        uniforms.sunDir[0] = -0.35f / sunLength; uniforms.sunDir[1] = 0.30f / sunLength; uniforms.sunDir[2] = -0.88f / sunLength;
+        const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_waterEpoch).count();
+        uniforms.time = std::fmod(elapsed, 4.0f);
+        uniforms.level = waterLevel;
+        uniforms.gridOrigin[0] = cameraX; uniforms.gridOrigin[1] = cameraZ;
+        void* mappedUniforms = nullptr;
+        if (ok(vkMapMemory(renderer.device, renderer.waterUniformMemory, 0, sizeof(WaterUniforms), 0, &mappedUniforms))) {
+            std::memcpy(mappedUniforms, &uniforms, sizeof(WaterUniforms));
+            vkUnmapMemory(renderer.device, renderer.waterUniformMemory);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.waterPipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.waterPipelineLayout,
+                                    0, 1, &renderer.waterDescriptorSet, 0, nullptr);
+            const VkDeviceSize waterOffset = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.waterVertexBuffer, &waterOffset);
+            vkCmdBindIndexBuffer(cmd, renderer.waterIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cmd, renderer.waterIndexCount, 1, 0, 0, 0);
+        }
     }
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
@@ -1273,6 +1596,14 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
     };
     g_pointLightIntensity = std::clamp(static_cast<float>(intensity), 0.0f, 4.0f);
     g_pointLightEnabled = enabled == JNI_TRUE && g_pointLightIntensity > 0.0f;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean enabled, jfloat level) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    g_waterEnabled = enabled == JNI_TRUE;
+    const float value = static_cast<float>(level);
+    g_waterLevel = std::isfinite(value) ? std::clamp(value, -5.0f, 5.0f) : -0.35f;
 }
 
 extern "C" JNIEXPORT void JNICALL

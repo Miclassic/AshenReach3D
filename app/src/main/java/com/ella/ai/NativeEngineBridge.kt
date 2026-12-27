@@ -25,6 +25,7 @@ object NativeEngineBridge {
     external fun nativeSetObjectTexture(objectId: Int, width: Int, height: Int, rgba: ByteArray): Boolean
     external fun nativeSetObjectEmission(objectId: Int, red: Float, green: Float, blue: Float, intensity: Float)
     external fun nativeSetPointLight(x: Float, y: Float, z: Float, red: Float, green: Float, blue: Float, intensity: Float, enabled: Boolean)
+    external fun nativeSetWater(enabled: Boolean, level: Float)
     external fun nativeGetStatus(): String
     external fun nativeDestroySurface()
 
