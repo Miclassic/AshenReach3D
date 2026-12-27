@@ -418,10 +418,46 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun showStudioDiagnostics() {
+        val content = TextView(this).apply {
+            textSize = 11f
+            setTextColor(0xffe0e0e0.toInt())
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            text = StudioDiagnostics.read(this@MainActivity)
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
+            minimumHeight = dp(320)
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Журнал диагностики Studio")
+            .setView(scroll)
+            .setNeutralButton("Копировать", null)
+            .setPositiveButton("Закрыть", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ASHEN ENGINE diagnostics", StudioDiagnostics.read(this)))
+                android.widget.Toast.makeText(this, "Журнал скопирован", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.show()
+    }
+
     private fun showAppMenu(anchor: View) {
         android.widget.PopupMenu(this, anchor).apply {
             menu.add("ASHEN ENGINE Studio").setOnMenuItemClickListener {
                 startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)); true
+            }
+            menu.add("Studio · безопасный запуск").setOnMenuItemClickListener {
+                startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)
+                    .putExtra("studio_recovery_mode", true)); true
+            }
+            menu.add("Журнал диагностики Studio").setOnMenuItemClickListener {
+                showStudioDiagnostics(); true
             }
             menu.add("Память и обучение").setOnMenuItemClickListener { showAgentMemory(); true }
             menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
