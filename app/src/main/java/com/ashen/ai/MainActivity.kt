@@ -1106,7 +1106,10 @@ class MainActivity : Activity() {
                     val now = System.currentTimeMillis()
                     val eligible = providers.filter { provider ->
                         if (provider.first == excludedProvider) return@filter false
-                        val cooldown = providerCooldownUntil[provider.first] ?: 0L
+                        val separator = provider.third.indexOf('|')
+                        val configuredModel = provider.third.substring(separator + 1)
+                        val modelId = ProviderDiagnosticsFormatter.resolveModel(provider.first, purpose, requestBody.optString("model"), configuredModel)
+                        val cooldown = providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(provider.first, modelId)] ?: 0L
                         val observedAt = providerRemainingObservedAt[provider.first] ?: 0L
                         val resetAt = providerRemainingResetAt[provider.first]
                         val remaining = if (now - observedAt <= 60000L && (resetAt == null || now < resetAt))
@@ -1218,18 +1221,18 @@ class MainActivity : Activity() {
                             }
                             val retryAfter = parseRetryAfterMillis(requestConnection.getHeaderField("Retry-After"))
                             if (responseCode == 429) {
-                                providerCooldownUntil[providerName] = System.currentTimeMillis() + (retryAfter ?: 30000L)
+                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + (retryAfter ?: 30000L)
                             } else if (responseCode in listOf(502, 503, 504)) {
-                                providerCooldownUntil[providerName] = System.currentTimeMillis() + maxOf(2000L, retryAfter ?: 0L)
+                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + maxOf(2000L, retryAfter ?: 0L)
                             } else if (responseCode in listOf(401, 403)) {
-                                providerCooldownUntil[providerName] = System.currentTimeMillis() + 600000L
+                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + 600000L
                             } else if (responseCode == 404) {
                                 // OpenRouter can return 404 when routing filters leave no eligible
                                 // free endpoint; that is not proof the model/provider is unavailable.
                                 val noEndpoint = responseBody.contains("no endpoints", ignoreCase = true) ||
                                     responseBody.contains("data policy", ignoreCase = true) ||
                                     responseBody.contains("No endpoints found", ignoreCase = true)
-                                providerCooldownUntil[providerName] = System.currentTimeMillis() +
+                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() +
                                     if (noEndpoint) 15000L else 600000L
                             }
                             val shouldRetry = requestConnection.getHeaderField("X-Should-Retry")
@@ -1261,7 +1264,10 @@ class MainActivity : Activity() {
                     }
                     if (eligible.size == 1 && allowTransientRetry &&
                         failures.any { it.contains("HTTP 502") || it.contains("HTTP 503") || it.contains("HTTP 504") }) {
-                        val retryDelay = ((providerCooldownUntil[eligible.first().first] ?: 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
+                        val firstProvider = eligible.first()
+                        val firstSeparator = firstProvider.third.indexOf('|')
+                        val firstModel = ProviderDiagnosticsFormatter.resolveModel(firstProvider.first, purpose, requestBody.optString("model"), firstProvider.third.substring(firstSeparator + 1))
+                        val retryDelay = ((providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(firstProvider.first, firstModel)] ?: 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
                         if (retryDelay <= 30000L) {
                             runOnUiThread { appendLiveActivityLog("ПОВТОР", "Единственный провайдер вернул временную ошибку. Повторяю один раз после паузы.", true) }
                             Thread.sleep(maxOf(2100L, retryDelay + 100L))
