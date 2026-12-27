@@ -54,7 +54,7 @@ object WebResearch {
             connectTimeout = 9000
             readTimeout = 15000
             instanceFollowRedirects = false
-            setRequestProperty("User-Agent", "AshenReach3D/1.0 (image reference)")
+            setRequestProperty("User-Agent", "EllaEngine/1.0 (image reference)")
             setRequestProperty("Accept", "image/jpeg,image/png,image/webp")
         }
         return try {
@@ -160,7 +160,7 @@ object WebResearch {
             connectTimeout = 9000
             readTimeout = 12000
             instanceFollowRedirects = false
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 AshenReach3D/1.0")
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 EllaEngine/1.0")
             setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5")
         }
         return try {

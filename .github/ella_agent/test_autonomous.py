@@ -31,10 +31,10 @@ class DeterministicPlannerTests(unittest.TestCase):
             self.assertEqual(autonomous.plan(goal, "no markers", [], []), goal)
 
     def test_generic_goal_selects_a_real_todo_marker(self):
-        state = ("--- app/src/main/java/com/ashen/ai/EngineStudioActivity.kt:42 (TODO) ---\n"
+        state = ("--- app/src/main/java/com/ella/ai/EngineStudioActivity.kt:42 (TODO) ---\n"
                  "42: // TODO: validate selection bounds")
         task = autonomous.plan(
-            "Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements.",
+            "Inspect the existing ELLA ENGINE code. Find small, evidence-based improvements.",
             state, [], []
         )
         self.assertIn("EngineStudioActivity.kt:42", task)
@@ -42,14 +42,14 @@ class DeterministicPlannerTests(unittest.TestCase):
 
     def test_generic_goal_returns_none_when_no_actionable_marker_exists(self):
         self.assertIsNone(autonomous.plan(
-            "Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements.",
+            "Inspect the existing ELLA ENGINE code. Find small, evidence-based improvements.",
             "No TODO/FIXME markers found.", [], []
         ))
 
     def test_generic_goal_prioritizes_confirmed_baseline_test_failure(self):
-        state = "BASELINE_UNIT_TEST_FAILURE:\napp/src/test/java/com/ashen/ai/SceneTest.kt: assertion failed"
+        state = "BASELINE_UNIT_TEST_FAILURE:\napp/src/test/java/com/ella/ai/SceneTest.kt: assertion failed"
         task = autonomous.plan(
-            "Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements.",
+            "Inspect the existing ELLA ENGINE code. Find small, evidence-based improvements.",
             state, [], []
         )
         self.assertIn("baseline Android unit-test failure", task)
@@ -58,14 +58,14 @@ class DeterministicPlannerTests(unittest.TestCase):
     def test_generic_goal_prioritizes_confirmed_baseline_build_failure(self):
         state = "BASELINE_BUILD_FAILURE:\napp/src/main/cpp/native_engine.cpp: compiler error"
         task = autonomous.plan(
-            "Inspect the existing ASHEN ENGINE code. Find small, evidence-based improvements.",
+            "Inspect the existing ELLA ENGINE code. Find small, evidence-based improvements.",
             state, [], []
         )
         self.assertIn("baseline Android build failure", task)
         self.assertIn("native_engine.cpp", task)
 
     def test_diagnostic_goal_recognizes_russian_diagnostic_request(self):
-        self.assertTrue(autonomous.is_diagnostic_goal("Проведи диагностику ASHEN ENGINE"))
+        self.assertTrue(autonomous.is_diagnostic_goal("Проведи диагностику ELLA ENGINE"))
 
     def test_diagnostic_goal_recognizes_code_audit(self):
         self.assertTrue(autonomous.is_diagnostic_goal("Audit the code and check the engine"))

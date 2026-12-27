@@ -21,15 +21,15 @@ class RequestBudgetTests(unittest.TestCase):
 
 
     def test_explicit_source_path_excludes_unrelated_ranked_files(self):
-        target = "app/src/main/java/com/ashen/ai/ReferenceResearch.kt"
+        target = "app/src/main/java/com/ella/ai/ReferenceResearch.kt"
         unrelated = "app/src/main/shaders/triangle.frag"
         task = ("Implement the formatReferences(refs: List<Reference>) function "
                 "in " + target + " to format reference entries.")
         self.assertEqual(repair.resolve_requested_targets([target, unrelated], task), [target])
 
     def test_explicit_function_context_contains_only_target_function(self):
-        target = "app/src/main/java/com/ashen/ai/ReferenceResearch.kt"
-        source = """package com.ashen.ai
+        target = "app/src/main/java/com/ella/ai/ReferenceResearch.kt"
+        source = """package com.ella.ai
 import java.net.URL
 object ReferenceResearch {
     data class Reference(val title: String)
@@ -57,8 +57,8 @@ object ReferenceResearch {
         self.assertLess(len(files[target]), 1800)
 
     def test_large_explicit_target_uses_focused_function_context(self):
-        target = "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt"
-        source = ("package com.ashen.ai\n"
+        target = "app/src/main/java/com/ella/ai/EngineStudioActivity.kt"
+        source = ("package com.ella.ai\n"
                   "object EngineStudioActivity {\n"
                   "    fun setObjectColor(color: Int) {\n"
                   "        currentColor = color\n"
@@ -70,7 +70,7 @@ object ReferenceResearch {
         from unittest.mock import patch
         with patch.object(repair, "tracked_sources", return_value=[target]), \
              patch.object(repair.pathlib.Path, "read_text", return_value=source), \
-             patch.dict(repair.os.environ, {"ASHEN_TARGET_FILES": target}):
+             patch.dict(repair.os.environ, {"ELLA_TARGET_FILES": target}):
             files, index = repair.context_files([target], task)
         self.assertEqual(list(files), [target])
         self.assertIn("FOCUSED TARGET CONTEXT", files[target])
@@ -94,7 +94,7 @@ object ReferenceResearch {
         self.assertIn("+new", normalized)
 
     def test_unit_test_sources_are_editable_by_repair_agent(self):
-        test_path = "app/src/test/java/com/ashen/ai/ComponentColorTest.kt"
+        test_path = "app/src/test/java/com/ella/ai/ComponentColorTest.kt"
         self.assertIn("app/src/test/java/", repair.ALLOWED_PREFIXES)
         self.assertTrue(any(test_path.startswith(prefix) for prefix in repair.ALLOWED_PREFIXES))
 
@@ -105,22 +105,22 @@ object ReferenceResearch {
     def test_component_color_context_prefers_real_engine_sources_over_tests(self):
         from unittest.mock import patch
 
-        mesh = "app/src/main/java/com/ashen/ai/MeshData.kt"
-        activity = "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt"
-        test = "app/src/test/java/com/ashen/ai/SceneContextDiagnosticsTest.kt"
+        mesh = "app/src/main/java/com/ella/ai/MeshData.kt"
+        activity = "app/src/main/java/com/ella/ai/EngineStudioActivity.kt"
+        test = "app/src/test/java/com/ella/ai/SceneContextDiagnosticsTest.kt"
         sources = {
-            mesh: """package com.ashen.ai
+            mesh: """package com.ella.ai
 data class MeshSubmesh(val materialSlot: Int)
 data class PbrMaterial(val baseColorR: Float)
 data class SceneComponent(val meshId: String?)
 fun validateComponentMaterials() = triangleMaterialSlots
 """,
-            activity: """package com.ashen.ai
+            activity: """package com.ella.ai
 private fun uploadMesh(obj: StudioObject) = NativeEngineBridge.nativeSetObjectMesh()
 private fun applyProceduralMaterial(obj: StudioObject, material: PbrMaterial) {}
 private fun createStandardChair() = modernChair()
 """,
-            test: """package com.ashen.ai
+            test: """package com.ella.ai
 class SceneContextDiagnosticsTest {
     fun testSceneContextDiagnostics() { /* scene context diagnostics */ }
 }

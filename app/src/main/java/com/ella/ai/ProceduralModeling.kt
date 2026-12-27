@@ -5,7 +5,7 @@ import org.json.JSONObject
 import kotlin.math.*
 
 /**
- * Deterministic procedural polygon modelling primitives used by the editor and Asha.
+ * Deterministic procedural polygon modelling primitives used by the editor and Ella.
  * All generated meshes use the same validated MeshData contract as imported geometry.
  */
 object ProceduralMeshFactory {

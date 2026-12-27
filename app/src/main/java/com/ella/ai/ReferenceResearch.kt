@@ -111,7 +111,7 @@ object ReferenceResearch {
         val endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrnamespace=6&gsrlimit=${limit.coerceIn(1, 6)}&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=640&format=json"
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 12000
-            setRequestProperty("User-Agent", "AshenReach3D/1.0 (reference research)")
+            setRequestProperty("User-Agent", "EllaEngine/1.0 (reference research)")
             setRequestProperty("Accept", "application/json")
         }
         return try {
@@ -151,7 +151,7 @@ object ReferenceResearch {
     fun downloadThumbnail(reference: Reference): Bitmap? {
         val connection = (URL(reference.imageUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 8000; readTimeout = 15000
-            setRequestProperty("User-Agent", "AshenReach3D/1.0 (reference research)")
+            setRequestProperty("User-Agent", "EllaEngine/1.0 (reference research)")
         }
         return try {
             if (connection.responseCode !in 200..299) null

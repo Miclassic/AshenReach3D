@@ -32,10 +32,10 @@ class DualProviderTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {
             "GROQ_API_KEY": "groq-test-key",
             "OPENROUTER_API_KEY": "openrouter-test-key",
-            "ASHEN_DEVELOPER_PROVIDER_ORDER": "groq,openrouter",
-            "ASHEN_REVIEWER_PROVIDER_ORDER": "openrouter,groq",
-            "ASHEN_GROQ_DEVELOPER_MODEL": "openai/gpt-oss-20b",
-            "ASHEN_OPENROUTER_DEVELOPER_MODEL": "google/gemma-4-26b-a4b-it:free",
+            "ELLA_DEVELOPER_PROVIDER_ORDER": "groq,openrouter",
+            "ELLA_REVIEWER_PROVIDER_ORDER": "openrouter,groq",
+            "ELLA_GROQ_DEVELOPER_MODEL": "openai/gpt-oss-20b",
+            "ELLA_OPENROUTER_DEVELOPER_MODEL": "google/gemma-4-26b-a4b-it:free",
         }, clear=False)
         self.env.start()
 
@@ -51,7 +51,7 @@ class DualProviderTests(unittest.TestCase):
         self.assertEqual(json.loads(request.data)["model"], "openai/gpt-oss-20b")
         self.assertEqual(json.loads(request.data)["max_completion_tokens"], 64)
         self.assertNotIn("max_tokens", json.loads(request.data))
-        self.assertEqual(result["_ashen_provider"], "groq")
+        self.assertEqual(result["_ella_provider"], "groq")
 
     def test_reviewer_prefers_openrouter(self):
         with patch.object(client.urllib.request, "urlopen", return_value=response()) as call:
@@ -59,14 +59,14 @@ class DualProviderTests(unittest.TestCase):
         request = call.call_args.args[0]
         self.assertEqual(request.full_url, client.PROVIDERS["openrouter"]["url"])
         self.assertEqual(request.get_header("Authorization"), "Bearer openrouter-test-key")
-        self.assertEqual(result["_ashen_provider"], "openrouter")
+        self.assertEqual(result["_ella_provider"], "openrouter")
         self.assertEqual(json.loads(request.data)["model"], "google/gemma-4-31b-it:free")
 
     def test_groq_rate_limit_fails_over_to_openrouter_once(self):
         with patch.object(client.urllib.request, "urlopen",
                           side_effect=[http_error(429), response("fallback")]) as call:
             result = client.chat_completion([], 64, 0.1, "developer")
-        self.assertEqual(result["_ashen_provider"], "openrouter")
+        self.assertEqual(result["_ella_provider"], "openrouter")
         self.assertEqual(call.call_count, 2)
 
     def test_openrouter_quota_error_fails_over_to_groq(self):
@@ -74,7 +74,7 @@ class DualProviderTests(unittest.TestCase):
         with patch.object(client.urllib.request, "urlopen",
                           side_effect=[http_error(429, body), response("groq fallback")]) as call:
             result = client.chat_completion([], 64, 0.1, "reviewer")
-        self.assertEqual(result["_ashen_provider"], "groq")
+        self.assertEqual(result["_ella_provider"], "groq")
         self.assertEqual(call.call_count, 2)
 
     def test_provider_is_never_called_twice_in_one_completion(self):
@@ -86,11 +86,11 @@ class DualProviderTests(unittest.TestCase):
 
     def test_single_provider_retries_once_after_transient_5xx(self):
         with patch.dict(os.environ, {"GROQ_API_KEY": "", "OPENROUTER_API_KEY": "or-key",
-                                     "ASHEN_DEVELOPER_PROVIDER_ORDER": "openrouter"}), \
+                                     "ELLA_DEVELOPER_PROVIDER_ORDER": "openrouter"}), \
              patch.object(client.urllib.request, "urlopen",
                           side_effect=[http_error(503), response("recovered")]) as call:
             result = client.chat_completion([], 64, 0.1, "developer")
-        self.assertEqual(result["_ashen_provider"], "openrouter")
+        self.assertEqual(result["_ella_provider"], "openrouter")
         self.assertEqual(call.call_count, 2)
 
     def test_only_configured_provider_is_used(self):
@@ -110,19 +110,19 @@ class DualProviderTests(unittest.TestCase):
         with patch.object(client.urllib.request, "urlopen",
                           side_effect=[response(""), response("usable")]) as call:
             result = client.chat_completion([], 64, 0.1, "developer")
-        self.assertEqual(result["_ashen_provider"], "openrouter")
+        self.assertEqual(result["_ella_provider"], "openrouter")
         self.assertEqual(call.call_count, 2)
 
     def test_provider_orders_are_independently_configurable(self):
         with patch.dict(os.environ, {
-            "ASHEN_DEVELOPER_PROVIDER_ORDER": "openrouter,groq",
-            "ASHEN_REVIEWER_PROVIDER_ORDER": "groq,openrouter",
+            "ELLA_DEVELOPER_PROVIDER_ORDER": "openrouter,groq",
+            "ELLA_REVIEWER_PROVIDER_ORDER": "groq,openrouter",
         }):
             self.assertEqual(client._provider_chain("developer"), ["openrouter", "groq"])
             self.assertEqual(client._provider_chain("reviewer"), ["groq", "openrouter"])
 
     def test_model_overrides_are_role_specific(self):
-        with patch.dict(os.environ, {"ASHEN_GROQ_REVIEWER_MODEL": "openai/gpt-oss-120b"}):
+        with patch.dict(os.environ, {"ELLA_GROQ_REVIEWER_MODEL": "openai/gpt-oss-120b"}):
             self.assertEqual(client._model("groq", "reviewer"), "openai/gpt-oss-120b")
             self.assertEqual(client._model("groq", "developer"), "openai/gpt-oss-20b")
 
@@ -167,7 +167,7 @@ class DualProviderTests(unittest.TestCase):
         with patch.object(client.urllib.request, "urlopen",
                           side_effect=[truncated, response("complete")]) as call:
             result = client.chat_completion([], 64, 0.1, "developer")
-        self.assertEqual(result["_ashen_provider"], "openrouter")
+        self.assertEqual(result["_ella_provider"], "openrouter")
         self.assertEqual(call.call_count, 2)
 
 if __name__ == "__main__":
