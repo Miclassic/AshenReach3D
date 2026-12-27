@@ -1327,6 +1327,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }) return false
 
         val created = mutableListOf<StudioObject>()
+        val assemblyId = "Кресло"
         try {
             for (part in parts) {
                 val id = nextObjectId++
@@ -1334,7 +1335,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 if (!nativeCreated) throw IllegalStateException("Не удалось создать ${part.name}")
                 val obj = StudioObject(
                     id, part.name, part.x, part.y, part.z,
-                    part.rotationX, part.rotationY, part.rotationZ, 1f, 0, part.mesh
+                    part.rotationX, part.rotationY, part.rotationZ, 1f, 0, part.mesh, assemblyId = assemblyId
                 )
                 sceneObjects.add(obj)
                 created.add(obj)
@@ -1413,13 +1414,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }) return false
 
         val created = mutableListOf<StudioObject>()
+        val assemblyId = "Клавиатура"
         try {
             for (part in parts) {
                 val id = nextObjectId++
                 val nativeCreated = NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0)
                 if (!nativeCreated) throw IllegalStateException("Не удалось создать ${part.name}")
                 val partRotationX = if (part.name == "Печатная машинка · наклонная панель клавиатуры") 0.18f else 0f
-                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh)
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh, assemblyId = assemblyId)
                 sceneObjects.add(obj)
                 created.add(obj)
                 if (!uploadMesh(obj)) throw IllegalStateException("Не удалось загрузить сетку ${part.name}")
@@ -1492,7 +1494,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 if (!NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0))
                     throw IllegalStateException("Не удалось создать ${part.name}")
                 val partRotationX = if (part.name == "Печатная машинка · наклонная панель клавиатуры") 0.18f else 0f
-                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh)
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh, assemblyId = inferAssemblyId(part.name))
                 applyProceduralMaterial(obj, part.material)
                 sceneObjects.add(obj)
                 created.add(obj)
@@ -1544,7 +1546,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 if (!NativeEngineBridge.nativeAddObject(id, part.x, part.y, part.z, 1f, 0))
                     throw IllegalStateException("Не удалось создать ${part.name}")
                 val partRotationX = if (part.name == "Печатная машинка · наклонная панель клавиатуры") 0.18f else 0f
-                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh)
+                val obj = StudioObject(id, part.name, part.x, part.y, part.z, partRotationX, 0f, 0f, 1f, 0, part.mesh, assemblyId = "Настольная лампа")
                 applyProceduralMaterial(obj, part.material)
                 sceneObjects.add(obj)
                 created.add(obj)
