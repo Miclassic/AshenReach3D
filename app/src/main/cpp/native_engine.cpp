@@ -315,7 +315,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                         lampContribution=g_pointLightIntensity*lambert*attenuation*attenuation;
                     }
                 }
-                polygon.push_back({rx,ry,4.2f/zoom-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution});
+                polygon.push_back({rx,ry,-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution});
             }
             polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
             const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
@@ -1004,46 +1004,68 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, j
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat ndcX, jfloat ndcY) {
-    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
+    float yaw,pitch,cameraX,cameraY,cameraZ;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
-    const float viewOriginZ=4.2f/zoom;
     float viewportAspect;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect=g_viewportAspect; }
     const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=-ndcY/1.55f,viewDirZ=-1.0f;
     auto inverseCamera=[&](float vx,float vy,float vz,float& wx,float& wy,float& wz) {
         const float rz=-vy*sp+vz*cp;
         wx=vx*cy+rz*sy; wy=vy*cp+vz*sp; wz=-vx*sy+rz*cy;
     };
-    float ox,oy,oz,dx,dy,dz;
-    inverseCamera(0.0f,0.0f,viewOriginZ,ox,oy,oz);
-    ox+=cameraX;oy+=cameraY;oz+=cameraZ;
+    float dx,dy,dz;
     inverseCamera(viewDirX,viewDirY,viewDirZ,dx,dy,dz);
     std::vector<SceneObject> objects;
     { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    static const std::array<std::vector<MeshTriangle>,4> primitiveMeshes=[] {
+        std::array<std::vector<MeshTriangle>,4> meshes;
+        for(int type=0;type<4;++type) meshes[static_cast<size_t>(type)]=buildPrimitiveMesh(type);
+        return meshes;
+    }();
     float closest=1.0e30f; int pickedId=-1;
     for(const auto& object:objects) {
         const auto& t=object.transform;
-        const float cx=std::cos(t.rotationX),sx=std::sin(t.rotationX),cy=std::cos(t.rotationY),sy=std::sin(t.rotationY),cz=std::cos(t.rotationZ),sz=std::sin(t.rotationZ);
+        const float cx=std::cos(t.rotationX),sx=std::sin(t.rotationX);
+        const float oy=std::cos(t.rotationY),syObj=std::sin(t.rotationY);
+        const float cz=std::cos(t.rotationZ),sz=std::sin(t.rotationZ);
         const float inv=1.0f/t.scale;
         auto inverseObject=[&](float wx,float wy,float wz,bool point,float out[3]){
-            float px=point?wx-t.x:wx,py=point?wy-t.y:wy,pz=point?wz-t.z:wz;
+            const float px=point?wx-t.x:wx,py=point?wy-t.y:wy,pz=point?wz-t.z:wz;
             const float x1=px*cz+py*sz,y1=-px*sz+py*cz;
-            const float x2=x1*cy-pz*sy,z2=x1*sy+pz*cy;
+            const float x2=x1*oy-pz*syObj,z2=x1*syObj+pz*oy;
             out[0]=x2*inv;out[1]=(y1*cx+z2*sx)*inv;out[2]=(-y1*sx+z2*cx)*inv;
         };
-        float lo[3],ld[3];inverseObject(ox,oy,oz,true,lo);inverseObject(dx,dy,dz,false,ld);
-        float nearT=0.0f,farT=1.0e30f; bool hit=true;
-        for(int axis=0;axis<3;++axis) {
-            if(std::abs(ld[axis])<1.0e-7f) { if(lo[axis]<-1.0f||lo[axis]>1.0f) hit=false; continue; }
-            float t1=(-1.0f-lo[axis])/ld[axis],t2=(1.0f-lo[axis])/ld[axis];
-            if(t1>t2) std::swap(t1,t2);
-            nearT=std::max(nearT,t1); farT=std::min(farT,t2);
-            if(nearT>farT) { hit=false; break; }
+        float lo[3],ld[3];
+        inverseObject(cameraX,cameraY,cameraZ,true,lo);
+        inverseObject(dx,dy,dz,false,ld);
+        const auto& mesh=object.customMesh.empty()
+            ? primitiveMeshes[static_cast<size_t>(std::clamp(object.meshType,0,3))]
+            : object.customMesh;
+        for(const auto& triangle:mesh) {
+            const auto& a=triangle[0].position;
+            const auto& b=triangle[1].position;
+            const auto& c=triangle[2].position;
+            const float e1x=b[0]-a[0],e1y=b[1]-a[1],e1z=b[2]-a[2];
+            const float e2x=c[0]-a[0],e2y=c[1]-a[1],e2z=c[2]-a[2];
+            const float px=ld[1]*e2z-ld[2]*e2y;
+            const float py=ld[2]*e2x-ld[0]*e2z;
+            const float pz=ld[0]*e2y-ld[1]*e2x;
+            const float determinant=e1x*px+e1y*py+e1z*pz;
+            if(std::fabs(determinant)<1.0e-8f) continue;
+            const float invDet=1.0f/determinant;
+            const float tx=lo[0]-a[0],ty=lo[1]-a[1],tz=lo[2]-a[2];
+            const float u=(tx*px+ty*py+tz*pz)*invDet;
+            if(u<0.0f||u>1.0f) continue;
+            const float qx=ty*e1z-tz*e1y,qy=tz*e1x-tx*e1z,qz=tx*e1y-ty*e1x;
+            const float v=(ld[0]*qx+ld[1]*qy+ld[2]*qz)*invDet;
+            if(v<0.0f||u+v>1.0f) continue;
+            const float distance=(e2x*qx+e2y*qy+e2z*qz)*invDet;
+            if(distance>1.0e-5f&&distance<closest) { closest=distance; pickedId=object.id; }
         }
-        if(hit&&farT>=0.0f&&nearT<closest) { closest=nearT; pickedId=object.id; }
     }
-    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }    return pickedId;
+    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }
+    return pickedId;
 }
 
 extern "C" JNIEXPORT void JNICALL
