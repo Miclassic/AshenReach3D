@@ -1161,7 +1161,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
-            ParametricLayout.expand(actions)
+            expandParametricActions(actions)
             // add_object has no agent-supplied transform and places primitives on a fixed editor grid.
             // Reject primitive spam atomically so a complex request cannot become scattered cubes.
             val primitiveAdds = (0 until actions.length()).count {
@@ -1522,6 +1522,54 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private val agentMaterialNames = MaterialPalette.names
 
     private fun normalizeMaterialName(raw: String): String = MaterialPalette.normalize(raw)
+
+    /** Android-side JSON adapter: parses parametric_layout design params into the pure solver
+     *  spec and splices the code-computed procedural_mesh parts back in place (order preserved). */
+    private fun expandParametricActions(actions: JSONArray) {
+        val out = JSONArray()
+        for (i in 0 until actions.length()) {
+            val item = actions.optJSONObject(i)
+            if (item != null && item.optString("type") == "parametric_layout") {
+                val base = item.optJSONObject("base") ?: JSONObject()
+                val grid = item.optJSONObject("grid") ?: JSONObject()
+                val space = item.optJSONObject("spacebar")
+                val cellMatRaw = grid.optString("material", "gold").trim().lowercase()
+                val spec = ParametricLayout.Spec(
+                    assembly = item.optString("assembly_id").trim().take(64).ifBlank { "ella-layout-$i" },
+                    baseShape = base.optString("shape", "rounded_box"),
+                    baseWidth = base.optDouble("width", 0.44).toFloat(),
+                    baseHeight = base.optDouble("height", 0.03).toFloat(),
+                    baseDepth = base.optDouble("depth", 0.15).toFloat(),
+                    baseBevel = base.optDouble("bevel", 0.004).toFloat(),
+                    baseSegments = base.optInt("segments", 2),
+                    baseMaterial = MaterialPalette.normalize(base.optString("material", "black").trim().lowercase()),
+                    rows = grid.optInt("rows", 4), cols = grid.optInt("cols", 10),
+                    cellWidth = grid.optDouble("cell_width", 0.018).toFloat(),
+                    cellHeight = grid.optDouble("cell_height", 0.012).toFloat(),
+                    cellDepth = grid.optDouble("cell_depth", 0.018).toFloat(),
+                    gapX = grid.optDouble("gap_x", 0.006).toFloat(),
+                    gapZ = grid.optDouble("gap_z", 0.006).toFloat(),
+                    cellShape = grid.optString("shape", "beveled_box"),
+                    cellSegments = grid.optInt("segments", 1),
+                    cellMaterial = MaterialPalette.normalize(cellMatRaw),
+                    elevation = item.optDouble("elevation", 0.002).toFloat(),
+                    spacebarWidth = space?.optDouble("width", 0.10)?.toFloat(),
+                    spacebarMaterial = space?.let { MaterialPalette.normalize(it.optString("material", cellMatRaw).trim().lowercase()) }
+                )
+                for (p in ParametricLayout.parts(spec)) {
+                    out.put(JSONObject().put("type", "procedural_mesh").put("shape", p.shape).put("name", p.name)
+                        .put("width", p.width).put("height", p.height).put("depth", p.depth)
+                        .put("bevel", p.bevel).put("segments", p.segments)
+                        .put("x", p.x).put("y", p.y).put("z", p.z)
+                        .put("material", p.material).put("assembly_id", p.assembly))
+                }
+            } else {
+                out.put(item)
+            }
+        }
+        while (actions.length() > 0) actions.remove(0)
+        for (i in 0 until out.length()) actions.put(out.optJSONObject(i))
+    }
 
     /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
     private fun applyProceduralMaterial(obj: StudioObject, material: String) {
