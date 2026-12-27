@@ -315,9 +315,16 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         activePointerId=event.getPointerId(0); lastTouchX=event.getX(0); lastTouchY=event.getY(0)
                         tapDownX=lastTouchX; tapDownY=lastTouchY; touchDragged=false; multiTouchGesture=false
                         lastPinchDistance=0f
-                        val picked=try { NativeEngineBridge.nativePickObject(lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f) } catch (_:Throwable) { -1 }
-                        touchStartedOnObject=picked>=0
-                        if(picked>=0) selectSceneObject(picked) else clearObjectSelection()
+                        val picked=if(cameraControlMode) -1 else try {
+                            NativeEngineBridge.nativePickObject(
+                                lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,
+                                lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f
+                            )
+                        } catch (_:Throwable) { -1 }
+                        touchStartedOnObject=!cameraControlMode && picked>=0
+                        if(!cameraControlMode) {
+                            if(picked>=0) selectSceneObject(picked) else clearObjectSelection()
+                        }
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
