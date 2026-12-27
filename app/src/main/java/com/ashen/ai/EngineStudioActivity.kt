@@ -2154,7 +2154,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
-            NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
+            syncNativeSelection()
             StudioDiagnostics.record(this, "NATIVE SYNC", "Передача сцены завершена успешно.", commit = true)
         } catch (error: Throwable) {
             StudioDiagnostics.record(this, "NATIVE SYNC ERROR", error.javaClass.simpleName + ": " + (error.message ?: "ошибка") + "\n" + error.stackTraceToString().take(2400), commit = true)
@@ -2716,6 +2716,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         inspectorMaterialName?.alpha = if (selected != null) 1f else 0.45f
     }
 
+    private fun syncNativeSelection() {
+        val ids = if (!detailEditMode && activeAssemblyId != null) assemblyMembers().map { it.id }.toIntArray()
+            else activeObjectId?.let { intArrayOf(it) } ?: IntArray(0)
+        try { NativeEngineBridge.nativeSetActiveObjects(ids) }
+        catch (_: Throwable) { try { NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1) } catch (_: Throwable) {} }
+    }
+
     private fun selectSceneObject(objectId: Int, detail: Boolean = false) {
         val target = sceneObjects.firstOrNull { it.id == objectId } ?: return
         if (activeObjectId != objectId || detailEditMode != (detail && target.assemblyId != null)) cancelMaterialPreview()
@@ -2730,7 +2737,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         refreshMaterialInspector()
         refreshSelectionPanel()
         transformSliders.forEach { it.isEnabled = true }
-        try { NativeEngineBridge.nativeSetActiveObject(objectId) } catch (_: Throwable) {}
+        syncNativeSelection()
         objectButtons.forEach { (id, button) ->
             button.background = rounded(
                 if (id == objectId || (!detailEditMode && activeAssemblyId != null && sceneObjects.firstOrNull { it.id == id }?.assemblyId == activeAssemblyId)) 0xff356b70.toInt() else 0xff414141.toInt(), 10
