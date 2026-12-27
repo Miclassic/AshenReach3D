@@ -1204,7 +1204,7 @@ class MainActivity : Activity() {
                                 if (ProviderDiagnosticsFormatter.shouldStripReasoning(providerName)) {
                                     providerBody.remove("reasoning")
                                 }
-                                val tokenBudget = providerBody.optInt("max_tokens", 0)
+                                val tokenBudget = providerBody.optInt("max_tokens", providerBody.optInt("max_completion_tokens", 0))
                                 providerBody.remove("max_tokens")
                                 if (tokenBudget > 0) providerBody.put("max_completion_tokens", tokenBudget)
                             } else if (providerBody.has("response_format") && purpose != "independent_review") {
