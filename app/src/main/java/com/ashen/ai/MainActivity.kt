@@ -1744,7 +1744,8 @@ class MainActivity : Activity() {
                     else editor.remove("visual_review_reference")
                     editor.apply()
                 }
-                finishLiveActivity(true, if (sceneActions.length() > 0) "План передан движку. Ожидаю фактический отчёт применения." else "Ответ готов и показан ниже.", if (sceneActions.length() > 0) "SENT" else "DONE")
+                runOnUiThread {
+                    finishLiveActivity(true, if (sceneActions.length() > 0) "План передан движку. Ожидаю фактический отчёт применения." else "Ответ готов и показан ниже.", if (sceneActions.length() > 0) "SENT" else "DONE")
                     appendLiveActivityLog("ПЛАН ГОТОВ", "Ответ модели разобран; применение в движке ещё не подтверждено.")
                     pending = actions
                     saveConversationTurn(prompt, historyReply)
