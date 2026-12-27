@@ -224,39 +224,57 @@ void transformObjectPoint(const float point[3], const ObjectTransform& transform
 }
 std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
     std::vector<MeshTriangle> triangles;
-    auto add=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c){
+    auto addUv=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c,
+                   std::array<float,2> uva,std::array<float,2> uvb,std::array<float,2> uvc){
         const std::array<float,3> ab{b[0]-a[0],b[1]-a[1],b[2]-a[2]};
         const std::array<float,3> ac{c[0]-a[0],c[1]-a[1],c[2]-a[2]};
         std::array<float,3> n{ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]};
         const float length=std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
         if(length>1e-8f) for(float& component:n) component/=length;
-        triangles.push_back({MeshCorner{a,n},MeshCorner{b,n},MeshCorner{c,n}});
+        triangles.push_back({MeshCorner{a,n,uva},MeshCorner{b,n,uvb},MeshCorner{c,n,uvc}});
     };
     if(meshType==1) {
         constexpr int rings=12,segments=20; constexpr float pi=3.14159265358979323846f;
-        for(int r=0;r<rings;++r) for(int s=0;s<segments;++s) {
+        for(int r=0;r<rings;++r) for(int segment=0;segment<segments;++segment) {
             const float p0=-pi*0.5f+pi*static_cast<float>(r)/rings,p1=-pi*0.5f+pi*static_cast<float>(r+1)/rings;
-            const float t0=2*pi*static_cast<float>(s)/segments,t1=2*pi*static_cast<float>(s+1)/segments;
+            const float t0=2*pi*static_cast<float>(segment)/segments,t1=2*pi*static_cast<float>(segment+1)/segments;
+            const float u0=static_cast<float>(segment)/segments,u1=static_cast<float>(segment+1)/segments;
+            const float v0=static_cast<float>(r)/rings,v1=static_cast<float>(r+1)/rings;
             auto point=[](float p,float t){return std::array<float,3>{std::cos(p)*std::cos(t),std::sin(p),std::cos(p)*std::sin(t)};};
             auto a=point(p0,t0),b=point(p0,t1),c=point(p1,t1),d=point(p1,t0);
-            if(r>0)add(a,b,d); if(r<rings-1)add(b,c,d);
+            if(r>0) addUv(a,b,d,{u0,v0},{u1,v0},{u0,v1});
+            if(r<rings-1) addUv(b,c,d,{u1,v0},{u1,v1},{u0,v1});
         }
     } else if(meshType==2) {
         constexpr int segments=24; constexpr float tau=6.28318530717958647692f;
         for(int i=0;i<segments;++i) {
             const float a=tau*static_cast<float>(i)/segments,b=tau*static_cast<float>(i+1)/segments;
+            const float u0=static_cast<float>(i)/segments,u1=static_cast<float>(i+1)/segments;
             std::array<float,3> ba{std::cos(a),-1,std::sin(a)},bb{std::cos(b),-1,std::sin(b)};
             std::array<float,3> ta{std::cos(a),1,std::sin(a)},tb{std::cos(b),1,std::sin(b)};
-            add(ba,bb,tb);add(ba,tb,ta);add({0,-1,0},bb,ba);add({0,1,0},ta,tb);
+            addUv(ba,bb,tb,{u0,0},{u1,0},{u1,1});
+            addUv(ba,tb,ta,{u0,0},{u1,1},{u0,1});
+            const std::array<float,2> center{0.5f,0.5f};
+            const std::array<float,2> uvBa{0.5f+0.5f*std::cos(a),0.5f+0.5f*std::sin(a)};
+            const std::array<float,2> uvBb{0.5f+0.5f*std::cos(b),0.5f+0.5f*std::sin(b)};
+            addUv({0,-1,0},bb,ba,center,uvBb,uvBa);
+            addUv({0,1,0},ta,tb,center,uvBa,uvBb);
         }
     } else if(meshType==3) {
-        add({-10,0,-10},{10,0,10},{10,0,-10});add({-10,0,-10},{-10,0,10},{10,0,10});
+        addUv({-10,0,-10},{10,0,10},{10,0,-10},{0,0},{1,1},{1,0});
+        addUv({-10,0,-10},{-10,0,10},{10,0,10},{0,0},{0,1},{1,1});
     } else {
         const float f[6][4][3]={
           {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}},{{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
           {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}},{{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
           {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}},{{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}};
-        for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}    }
+        const std::array<float,2> uv0{0,0},uv1{1,0},uv2{1,1},uv3{0,1};
+        for(const auto& q:f){
+            std::array<float,3> a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]};
+            std::array<float,3> c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};
+            addUv(a,b,c,uv0,uv1,uv2);addUv(a,c,d,uv0,uv2,uv3);
+        }
+    }
     return triangles;
 }
 std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* drawBatches = nullptr) {
