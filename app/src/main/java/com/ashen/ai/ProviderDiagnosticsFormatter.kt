@@ -30,7 +30,7 @@ object ProviderDiagnosticsFormatter {
 
     fun shouldTryReviewFallback(attempts: List<ProviderAttemptRecord>): Boolean = attempts.any {
         it.purpose == "independent_review" && (
-            it.outcome in setOf("incomplete_completion", "invalid_completion", "transport_or_parse_error") ||
+            it.outcome in setOf("incomplete_completion", "invalid_completion", "transport_or_parse_error", "cooldown_skipped") ||
             (it.outcome == "http_error" && it.httpCode in setOf(404, 429, 502, 503, 504))
         )
     }
@@ -93,6 +93,7 @@ object ProviderDiagnosticsFormatter {
                 "invalid_completion" -> "HTTP ${latest.httpCode ?: "не указан"}, провайдер вернул непригодное содержимое: ${latest.detail.ifBlank { "причина не указана" }}."
                 "transport_or_parse_error" -> "ошибка транспорта/разбора: ${latest.detail.ifBlank { "подробности отсутствуют" }}."
                 "started" -> "запрос начат, но результат не зарегистрирован."
+                "cooldown_skipped" -> "запрос не отправлялся: для этой модели действует cooldown."
                 "review_validated" -> "ответ независимой проверки получен и JSON разобран, HTTP ${latest.httpCode ?: "не указан"}."
                 "review_failed" -> "независимая проверка не завершена: ${latest.detail.ifBlank { "причина не указана" }}."
                 else -> "неизвестный результат попытки (${latest.outcome})."
