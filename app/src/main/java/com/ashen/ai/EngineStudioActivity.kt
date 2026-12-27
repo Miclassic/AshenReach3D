@@ -1115,6 +1115,22 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 ).show()
                 return
             }
+            val proceduralIndexes = (0 until actions.length()).filter {
+                actions.optJSONObject(it)?.optString("type") == "procedural_mesh"
+            }
+            val missingAssemblyIndexes = proceduralIndexes.filter {
+                actions.optJSONObject(it)?.optString("assembly_id").orEmpty().isBlank()
+            }
+            if (missingAssemblyIndexes.isNotEmpty()) {
+                val fallbackAssemblyId = if (proceduralIndexes.size > 1) {
+                    "ella-request-${System.currentTimeMillis()}"
+                } else {
+                    "ella-part-${nextObjectId}"
+                }
+                missingAssemblyIndexes.forEach { index ->
+                    actions.optJSONObject(index)?.put("assembly_id", fallbackAssemblyId)
+                }
+            }
             val objectIdsBeforeRequest = sceneObjects.map { it.id }.toSet()
             val hasExplicitCameraAction = (0 until actions.length()).any {
                 actions.optJSONObject(it)?.optString("type") == "set_camera"
