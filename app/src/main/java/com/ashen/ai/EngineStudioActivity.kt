@@ -2038,7 +2038,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val root = JSONObject(raw)
             val savedVersion = root.optInt("version", 0)
-            if (savedVersion !in 1..3) return
+            if (savedVersion !in 1..4) return
             fun number(key: String, fallback: Float, min: Float, max: Float): Float {
                 val value = root.optDouble(key, fallback.toDouble()).toFloat()
                 return (if (value.isFinite()) value else fallback).coerceIn(min, max)
@@ -2072,7 +2072,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (safeMode) 0 else item.optInt("textureWidth", 0).coerceIn(0,128),
                         if (safeMode) 0 else item.optInt("textureHeight", 0).coerceIn(0,128),
                         if (safeMode) ByteArray(0) else try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) },
-                         item.optString("materialName", "default").take(32)
+                         item.optString("materialName", "default").take(32),
+                         item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", ""))
                     ))
                 }
             }
@@ -2084,6 +2085,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             nextObjectId = (sceneObjects.maxOfOrNull { it.id } ?: 103) + 1
             activeObjectId = root.optInt("selectedObjectId", 102).takeIf { id -> sceneObjects.any { it.id == id } }
+            activeAssemblyId = sceneObjects.firstOrNull { it.id == activeObjectId }?.assemblyId
+            detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
             StudioDiagnostics.record(this, "SCENE RESTORE", "Восстановлено объектов: ${sceneObjects.size}; safeMode=$safeMode; сохранённая сцена не изменялась.", commit = true)
         } catch (error: Throwable) {
             StudioDiagnostics.record(this, "SCENE RESTORE ERROR", error.javaClass.simpleName + ": " + (error.message ?: "ошибка") + "\n" + error.stackTraceToString().take(2400), commit = true)
@@ -2098,13 +2101,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         try {
             val root = JSONObject()
-                .put("version", 3)
+                .put("version", 4)
                 .put("savedAtEpochMs", System.currentTimeMillis())
                 .put("cameraYaw", cameraYaw.toDouble())
                 .put("cameraPitch", cameraPitch.toDouble())
                 .put("cameraZoom", cameraZoom.toDouble())
                 .put("cameraX", cameraX.toDouble()).put("cameraY", cameraY.toDouble()).put("cameraZ", cameraZ.toDouble())
                 .put("selectedObjectId", activeObjectId ?: -1)
+                .put("selectedAssemblyId", activeAssemblyId ?: "")
+                .put("detailEditMode", detailEditMode)
             val objects = JSONArray()
             sceneObjects.forEach { obj ->
                 objects.put(JSONObject()
@@ -2116,6 +2121,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
                     .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
                     .put("materialName", obj.materialName)
+                .put("assemblyId", obj.assemblyId ?: "")
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2251,13 +2257,16 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     item.optInt("textureWidth", 0).coerceIn(0,128),
                     item.optInt("textureHeight", 0).coerceIn(0,128),
                     try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) },
-                     item.optString("materialName", "default").take(32)
+                     item.optString("materialName", "default").take(32),
+                     item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", ""))
                 ))
             }
             sceneObjects.clear()
             sceneObjects.addAll(restored)
             nextObjectId = maxOf(nextObjectId, (sceneObjects.maxOfOrNull { it.id } ?: 103) + 1)
             activeObjectId = root.optInt("selectedObjectId", -1).takeIf { id -> sceneObjects.any { it.id == id } }
+            activeAssemblyId = sceneObjects.firstOrNull { it.id == activeObjectId }?.assemblyId
+            detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
             syncSceneToNative()
             refreshObjectPicker()
             refreshInspector()
