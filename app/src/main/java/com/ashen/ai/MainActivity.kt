@@ -1109,12 +1109,14 @@ class MainActivity : Activity() {
                         val separator = provider.third.indexOf('|')
                         val configuredModel = provider.third.substring(separator + 1)
                         val modelId = ProviderDiagnosticsFormatter.resolveModel(provider.first, purpose, requestBody.optString("model"), configuredModel)
-                        val cooldown = providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(provider.first, modelId)] ?: 0L
+                        val isCoolingDown = ProviderDiagnosticsFormatter.isModelCoolingDown(
+                            provider.first, modelId, providerCooldownUntil, now
+                        )
                         val observedAt = providerRemainingObservedAt[provider.first] ?: 0L
                         val resetAt = providerRemainingResetAt[provider.first]
                         val remaining = if (now - observedAt <= 60000L && (resetAt == null || now < resetAt))
                             providerRemainingTokens[provider.first] else null
-                        cooldown <= now && (remaining == null || remaining >= requestedTokens)
+                        !isCoolingDown && (remaining == null || remaining >= requestedTokens)
                     }.sortedWith(compareByDescending<Triple<String, String, String>> {
                         val observedAt = providerRemainingObservedAt[it.first] ?: 0L
                         val resetAt = providerRemainingResetAt[it.first]
