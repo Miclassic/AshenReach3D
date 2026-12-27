@@ -36,7 +36,7 @@ internal data class SceneObjectSnapshot(
     val textureRgbaBase64: String
 )
 
-/** Evidence-based diagnostic summary of the persisted Studio scene for Ashi. */
+/** Evidence-based diagnostic summary of the persisted Studio scene for Ella. */
 internal object SceneContextDiagnostics {
     fun build(root: JSONObject): String {
         val objects = root.optJSONArray("objects") ?: JSONArray()
@@ -106,6 +106,36 @@ internal object SceneContextDiagnostics {
     }
 
     /**
+     * Small planning-only scene context for object creation. It deliberately omits mesh arrays,
+     * topology diagnostics and texture payloads; the agent only needs to know what already exists
+     * so it can preserve the scene and choose a non-conflicting placement.
+     */
+    fun buildPlanningContext(root: JSONObject, maxChars: Int = 1_600): String {
+        val objects = root.optJSONArray("objects") ?: JSONArray()
+        val out = StringBuilder("EXISTING SCENE (preserve every listed object; new objects must be added, not substituted)\n")
+        out.append("object_count=").append(objects.length()).append('\n')
+        var listed = 0
+        for (index in 0 until min(objects.length(), MAX_OBJECTS)) {
+            val item = objects.optJSONObject(index) ?: continue
+            val line = buildString {
+                append('#').append(item.optInt("id", -1)).append(' ')
+                append(item.optString("name", "Без имени").take(42))
+                val assembly = item.optString("assemblyId").take(36)
+                if (assembly.isNotBlank()) append(" group=").append(assembly)
+                append(" pos=(")
+                append(number(item.optDouble("x", 0.0))).append(',')
+                append(number(item.optDouble("y", 0.0))).append(',')
+                append(number(item.optDouble("z", 0.0))).append(')')
+            }
+            if (out.length + line.length + 2 > maxChars) break
+            out.append(line).append('\n')
+            listed++
+        }
+        if (listed < objects.length()) out.append("omitted=").append(objects.length() - listed).append(" objects")
+        return out.toString().take(maxChars)
+    }
+
+    /**
      * Compact prompt representation: keeps one machine-checked result per saved object.
      * The full human-readable formatter remains available for local diagnostics/tests.
      */
@@ -115,7 +145,7 @@ internal object SceneContextDiagnostics {
         savedAtEpochMs: Long = 0L,
         maxChars: Int = 5_500
     ): String {
-        val out = StringBuilder("ASHEN SCENE QA (saved snapshot; not a render screenshot)\n")
+        val out = StringBuilder("ELLA SCENE QA (saved snapshot; not a render screenshot)\n")
         out.append("objects=").append(totalObjectCount)
             .append("; listed=").append(objects.size)
             .append("; savedAt=").append(if (savedAtEpochMs > 0L) savedAtEpochMs else "unknown")
@@ -171,7 +201,7 @@ internal object SceneContextDiagnostics {
         savedAtEpochMs: Long = 0L
     ): String {
         val out = StringBuilder(
-            "\n\nСОХРАНЁННАЯ ДИАГНОСТИКА СЦЕНЫ ASHEN ENGINE " +
+            "\n\nСОХРАНЁННАЯ ДИАГНОСТИКА СЦЕНЫ ELLA ENGINE " +
                 "(это данные сцены, НЕ скриншот и НЕ визуальная проверка рендера):"
         )
         out.append("\nОбъектов: ").append(totalObjectCount)
