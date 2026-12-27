@@ -6,6 +6,25 @@ import autonomous
 
 
 class DeterministicPlannerTests(unittest.TestCase):
+    def test_task_limit_reads_and_clamps_requested_range(self):
+        self.assertEqual(autonomous.task_limit("2"), 2)
+        self.assertEqual(autonomous.task_limit("9"), 4)
+        self.assertEqual(autonomous.task_limit("0"), 1)
+        self.assertEqual(autonomous.task_limit("invalid"), 1)
+
+    def test_secret_redaction_covers_provider_and_github_tokens(self):
+        sample = "Bearer abc.def gsk_123456789012345 sk-or-v1-abcdef0123456789 sk-or-v1_abcdefghijk github_pat_abcdefghijk ghp_abcdefghijk"
+        redacted = autonomous.redact_secrets(sample)
+        for token in ("abc.def", "gsk_123456789012345", "sk-or-v1-abcdef0123456789", "sk-or-v1_abcdefghijk",
+                      "github_pat_abcdefghijk", "ghp_abcdefghijk"):
+            self.assertNotIn(token, redacted)
+
+    def test_reviewer_refuses_patch_larger_than_full_review_budget(self):
+        with patch.object(autonomous, "ask", side_effect=AssertionError("oversized diff must not be sent")):
+            verdict = autonomous.review("task", "x" * 13501, "build passed", "tests passed")
+        self.assertTrue(verdict.startswith("FIX:"))
+
+
     def test_explicit_user_goal_is_used_without_any_llm_call(self):
         goal = "Improve null handling in the scene object selection path with a regression test."
         with patch.object(autonomous, "ask", side_effect=AssertionError("planner must not call an LLM")):
