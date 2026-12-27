@@ -1441,7 +1441,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
                 val reason = when (type) {
                     "procedural_mesh", "set_mesh" -> prepareFailures[index]
-                        ?: "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
+                        ?: if (rejected?.optString("assembly_id").orEmpty() in failedAssemblyIds)
+                            "пропущена: сборка отклонена из-за другой детали (${prepareFailures.values.firstOrNull() ?: "причина выше"})"
+                        else "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
                     "add_object" -> "тип примитива не поддерживается, достигнут лимит сцены или создание не удалось"
                     "transform_object", "select_object", "rename_object", "delete_object" -> "цель не найдена или параметры команды некорректны"
                     else -> "команда не поддерживается или её параметры отклонены"

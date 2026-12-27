@@ -16,6 +16,27 @@ object ProceduralMeshFactory {
         val name = action.optString("name", "Procedural mesh").take(80)
         val type = action.optString("shape", "rounded_box").lowercase()
         val mesh = when (type) {
+            "cylinder" -> lathe(
+                name,
+                listOf(
+                    action.optDouble("radius", action.optDouble("width", 1.0) / 2.0).toFloat() to 0f,
+                    action.optDouble("radius", action.optDouble("width", 1.0) / 2.0).toFloat() to
+                        action.optDouble("height", 1.0).toFloat()
+                ),
+                action.optInt("segments", 24)
+            )
+            "sphere" -> ellipsoid(
+                name,
+                action.optDouble("radius_x", action.optDouble("width", 1.0) / 2.0).toFloat(),
+                action.optDouble("radius_y", action.optDouble("height", 1.0) / 2.0).toFloat(),
+                action.optDouble("radius_z", action.optDouble("depth", 1.0) / 2.0).toFloat(),
+                action.optInt("segments", 24), action.optInt("rings", 12)
+            )
+            "plane" -> roundedBox(
+                name,
+                action.optDouble("width", 1.0).toFloat(), 0.02f,
+                action.optDouble("depth", 1.0).toFloat(), 0f, 1
+            )
             "box", "rounded_box", "beveled_box" -> {
                 val w = action.optDouble("width", 1.0).toFloat()
                 val h = action.optDouble("height", 1.0).toFloat()
