@@ -1543,7 +1543,19 @@ class MainActivity : Activity() {
                                             expandedBody, excludedProvider = activeProvider,
                                             allowTransientRetry = false, purpose = "independent_review"
                                         )
-                                        val expandedFindings = parseReviewFindings(expandedResult.second)
+                                        val expandedFindings = try {
+                                            parseReviewFindings(expandedResult.second)
+                                        } catch (parseError: Exception) {
+                                            val successfulAttempt = providerAttempts.lastOrNull {
+                                                it.purpose == "independent_review" && it.provider == expandedResult.third && it.outcome == "success"
+                                            }
+                                            providerAttempts.add(ProviderAttemptRecord(
+                                                expandedResult.third, successfulAttempt?.model ?: reviewModel,
+                                                "independent_review", "invalid_completion", expandedResult.first,
+                                                "Expanded review JSON schema/parse error: " + (parseError.message ?: parseError.javaClass.simpleName)
+                                            ))
+                                            throw parseError
+                                        }
                                         validatedReview = expandedResult to expandedFindings
                                         break
                                     } catch (expandedError: Exception) {
