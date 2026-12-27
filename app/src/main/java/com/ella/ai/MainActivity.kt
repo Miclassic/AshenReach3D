@@ -1249,7 +1249,7 @@ class MainActivity : Activity() {
                                 setRequestProperty("Content-Type", "application/json")
                                 setRequestProperty("Authorization", "Bearer $apiKey")
                                 if (providerName == "OpenRouter") {
-                                    setRequestProperty("HTTP-Referer", "https://github.com/Miclassic/AshenReach3D")
+                                    setRequestProperty("HTTP-Referer", "https://github.com/${EllaGitHubConfig.fullName}")
                                     setRequestProperty("X-Title", "Ella")
                                 }
                             }
@@ -1784,7 +1784,7 @@ class MainActivity : Activity() {
         }
         var connection: HttpURLConnection? = null
         try {
-            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-autofix.yml/dispatches").openConnection() as HttpURLConnection).apply {
+            connection = (URL("https://api.github.com/repos/${EllaGitHubConfig.fullName}/actions/workflows/${EllaGitHubConfig.autofixWorkflow}/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 20000
@@ -1795,7 +1795,7 @@ class MainActivity : Activity() {
                 setRequestProperty("Content-Type", "application/json")
             }
             val payload = JSONObject()
-                .put("ref", "ashen-engine-foundation")
+                .put("ref", EllaGitHubConfig.engineFoundationBranch)
                 .put("inputs", JSONObject().put("task", task.take(4000)).put("max_rounds", "3"))
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
@@ -1833,12 +1833,12 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     finishLiveActivity(false, "GitHub не подключён. Добавь токен с разрешениями Actions и Contents.")
                     appendLiveActivityLog("НАСТРОЙКИ", "Отсутствует GitHub fine-grained token.", true)
-                    addMessage("Ella", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужны Actions: Read and write и Contents: Read and write только для Miclassic/AshenReach3D.")
+                    addMessage("Ella", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужны Actions: Read and write и Contents: Read and write только для подключённого репозитория.")
                     status.text = "GitHub не подключён"
                 }
                 return
             }
-            connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/actions/workflows/ashen-agent-dispatch.yml/dispatches").openConnection() as HttpURLConnection).apply {
+            connection = (URL("https://api.github.com/repos/${EllaGitHubConfig.fullName}/actions/workflows/${EllaGitHubConfig.agentDispatchWorkflow}/dispatches").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 20000
@@ -1852,7 +1852,7 @@ class MainActivity : Activity() {
                 .put("ref", "main")
                 .put("inputs", JSONObject()
                     .put("goal", goal.take(2500))
-                    .put("target_branch", "ashen/reference-ingestion-and-model-quality")
+                    .put("target_branch", EllaGitHubConfig.referenceBranch)
                     .put("max_tasks", maxTasks.toString()))
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             var code = connection.responseCode
@@ -1866,7 +1866,7 @@ class MainActivity : Activity() {
                 // with the default-branch YAML. Fall back to the repository event
                 // handled by the same bridge workflow.
                 connection.disconnect()
-                connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/dispatches").openConnection() as HttpURLConnection).apply {
+                connection = (URL("https://api.github.com/repos/подключённого репозитория/dispatches").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
                     readTimeout = 20000
@@ -1877,10 +1877,10 @@ class MainActivity : Activity() {
                     setRequestProperty("Content-Type", "application/json")
                 }
                 val fallbackPayload = JSONObject()
-                    .put("event_type", "ashen-autonomous")
+                    .put("event_type", EllaGitHubConfig.autonomousEvent)
                     .put("client_payload", JSONObject()
                         .put("goal", goal.take(2500))
-                        .put("target_branch", "ashen/reference-ingestion-and-model-quality")
+                        .put("target_branch", EllaGitHubConfig.referenceBranch)
                         .put("max_tasks", maxTasks.toString()))
                 connection.outputStream.use { it.write(fallbackPayload.toString().toByteArray(Charsets.UTF_8)) }
                 code = connection.responseCode
@@ -1906,7 +1906,7 @@ class MainActivity : Activity() {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         finishLiveActivity(false, "GitHub не нашёл dispatch bridge в основной ветке.")
                         appendLiveActivityLog("GITHUB HTTP 404", "Проверь workflow и доступ к репозиторию.", true)
-                        addMessage("Ella", "GitHub не нашёл dispatch bridge в основной ветке main. Проверь, что .github/workflows/ashen-agent-dispatch.yml присутствует в Miclassic/AshenReach3D и токен имеет доступ к репозиторию.")
+                        addMessage("Ella", "GitHub не нашёл dispatch bridge в основной ветке main. Проверь, что Ella Agent Dispatch workflow присутствует в подключённого репозитория и токен имеет доступ к репозиторию.")
                         status.text = "Автономный режим ещё не активирован"
                     }
                     403 -> {
@@ -1983,7 +1983,7 @@ class MainActivity : Activity() {
     }
 
     private fun githubGetJson(path: String, token: String): JSONObject {
-        val connection = (URL("https://api.github.com/repos/Miclassic/AshenReach3D/$path").openConnection() as HttpURLConnection).apply {
+        val connection = (URL("https://api.github.com/repos/${EllaGitHubConfig.fullName}/$path").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 12000
             readTimeout = 15000
@@ -2009,7 +2009,7 @@ class MainActivity : Activity() {
     }
 
     private fun githubGetProgressEvents(runId: Long): List<String> {
-        val connection = (URL("https://raw.githubusercontent.com/Miclassic/AshenReach3D/ashen-progress/.github/ashen_agent/progress.json?ts=" + System.currentTimeMillis()).openConnection() as HttpURLConnection).apply {
+        val connection = (URL("https://raw.githubusercontent.com/${EllaGitHubConfig.fullName}/${EllaGitHubConfig.progressBranch}/${EllaGitHubConfig.agentDirectory}/progress.json?ts=" + System.currentTimeMillis()).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
             readTimeout = 12000
@@ -2043,7 +2043,7 @@ class MainActivity : Activity() {
                 var runId = prefs.getLong("autonomous_run_id", -1L)
                 val since = prefs.getLong("autonomous_dispatch_since", 0L)
                 if (runId <= 0L) {
-                    val listing = githubGetJson("actions/workflows/ashen-agent-dispatch.yml/runs?branch=main&per_page=10", token)
+                    val listing = githubGetJson("actions/workflows/${EllaGitHubConfig.agentDispatchWorkflow}/runs?branch=main&per_page=10", token)
                     val runs = listing.optJSONArray("workflow_runs") ?: JSONArray()
                     for (i in 0 until runs.length()) {
                         val candidate = runs.optJSONObject(i) ?: continue
