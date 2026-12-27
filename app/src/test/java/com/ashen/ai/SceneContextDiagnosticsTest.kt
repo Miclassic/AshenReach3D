@@ -5,6 +5,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SceneContextDiagnosticsTest {
+    @Test fun creationContextListsExistingObjectsWithoutSendingMeshDiagnostics() {
+        val root = org.json.JSONObject().put(
+            "objects",
+            org.json.JSONArray()
+                .put(org.json.JSONObject().put("id", 1).put("name", "Designer chair").put("x", 0.0).put("y", 0.0).put("z", 0.0).put("assemblyId", "Chair"))
+                .put(org.json.JSONObject().put("id", 2).put("name", "Ground").put("x", 0.0).put("y", -0.58).put("z", 0.0))
+        )
+        val result = SceneContextDiagnostics.buildPlanningContext(root)
+
+        assertTrue(result.contains("object_count=2"))
+        assertTrue(result.contains("#1 Designer chair group=Chair"))
+        assertTrue(result.contains("#2 Ground"))
+        assertTrue(result.contains("must be added, not substituted"))
+        assertFalse(result.contains("vertices="))
+        assertFalse(result.contains("topology="))
+    }
+
     @Test fun reportsObjectIdMeshBoundsAndTextureState() {
         val mesh = SceneMeshSnapshot(
             id = "mesh-oval-7",
