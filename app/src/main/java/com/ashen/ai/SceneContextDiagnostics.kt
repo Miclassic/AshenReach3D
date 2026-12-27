@@ -19,6 +19,15 @@ internal data class SceneMeshSnapshot(
     val indexValueCount: Int = triangleCount * 3
 )
 
+internal data class ScenePlanningObjectSnapshot(
+    val id: Int,
+    val name: String,
+    val x: Double,
+    val y: Double,
+    val z: Double,
+    val assemblyId: String = ""
+)
+
 internal data class SceneObjectSnapshot(
     val id: Int,
     val name: String,
@@ -112,26 +121,41 @@ internal object SceneContextDiagnostics {
      */
     fun buildPlanningContext(root: JSONObject, maxChars: Int = 1_600): String {
         val objects = root.optJSONArray("objects") ?: JSONArray()
+        val snapshots = (0 until min(objects.length(), MAX_OBJECTS)).mapNotNull { index ->
+            val item = objects.optJSONObject(index) ?: return@mapNotNull null
+            ScenePlanningObjectSnapshot(
+                id = item.optInt("id", -1),
+                name = item.optString("name", "Без имени"),
+                x = item.optDouble("x", 0.0),
+                y = item.optDouble("y", 0.0),
+                z = item.optDouble("z", 0.0),
+                assemblyId = item.optString("assemblyId").take(36)
+            )
+        }
+        return formatPlanningContext(snapshots, objects.length(), maxChars)
+    }
+
+    /** Pure formatter so creation-context size and preservation rules can be unit-tested. */
+    fun formatPlanningContext(
+        objects: List<ScenePlanningObjectSnapshot>,
+        totalObjectCount: Int = objects.size,
+        maxChars: Int = 1_600
+    ): String {
         val out = StringBuilder("EXISTING SCENE (preserve every listed object; new objects must be added, not substituted)\n")
-        out.append("object_count=").append(objects.length()).append('\n')
+        out.append("object_count=").append(totalObjectCount).append('\n')
         var listed = 0
-        for (index in 0 until min(objects.length(), MAX_OBJECTS)) {
-            val item = objects.optJSONObject(index) ?: continue
+        for (item in objects) {
             val line = buildString {
-                append('#').append(item.optInt("id", -1)).append(' ')
-                append(item.optString("name", "Без имени").take(42))
-                val assembly = item.optString("assemblyId").take(36)
-                if (assembly.isNotBlank()) append(" group=").append(assembly)
-                append(" pos=(")
-                append(number(item.optDouble("x", 0.0))).append(',')
-                append(number(item.optDouble("y", 0.0))).append(',')
-                append(number(item.optDouble("z", 0.0))).append(')')
+                append('#').append(item.id).append(' ').append(item.name.take(42))
+                if (item.assemblyId.isNotBlank()) append(" group=").append(item.assemblyId)
+                append(" pos=(").append(number(item.x)).append(',')
+                    .append(number(item.y)).append(',').append(number(item.z)).append(')')
             }
             if (out.length + line.length + 2 > maxChars) break
             out.append(line).append('\n')
             listed++
         }
-        if (listed < objects.length()) out.append("omitted=").append(objects.length() - listed).append(" objects")
+        if (listed < totalObjectCount) out.append("omitted=").append(totalObjectCount - listed).append(" objects")
         return out.toString().take(maxChars)
     }
 
