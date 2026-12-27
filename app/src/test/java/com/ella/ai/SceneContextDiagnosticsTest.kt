@@ -20,6 +20,13 @@ class SceneContextDiagnosticsTest {
         assertFalse(result.contains("topology="))
     }
 
+    @Test fun creationPlanningContextRespectsSmallBudget() {
+        val objects = (1..12).map { ScenePlanningObjectSnapshot(it, "Object number $it", 0.0, 0.0, 0.0) }
+        val result = SceneContextDiagnostics.formatPlanningContext(objects, maxChars = 120)
+        assertTrue(result.length <= 120)
+        assertTrue(result.contains("omitted="))
+    }
+
     @Test fun reportsObjectIdMeshBoundsAndTextureState() {
         val mesh = SceneMeshSnapshot(
             id = "mesh-oval-7",

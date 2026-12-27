@@ -1,5 +1,6 @@
 package com.ella.ai
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,6 +12,45 @@ class ProviderDiagnosticsFormatterTest {
             "google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free"
         ))
         assertTrue(ProviderDiagnosticsFormatter.independentReviewModels("Groq", "openai/gpt-oss-120b") == listOf("openai/gpt-oss-120b"))
+    }
+
+    @Test
+    fun systemPromptDropsIrrelevantBlocksButKeepsNeededOnes() {
+        val full = "CORE. " + ProviderDiagnosticsFormatter.SYSTEM_ANDROID_MARKER + " android. " +
+            ProviderDiagnosticsFormatter.SYSTEM_SCENE_MARKER + " scene. " +
+            ProviderDiagnosticsFormatter.SYSTEM_MEMORY_MARKER + " memory."
+        assertEquals("CORE. ", ProviderDiagnosticsFormatter.trimSystemPrompt(full, false, false, false))
+        val creation = ProviderDiagnosticsFormatter.trimSystemPrompt(full, true, false, false)
+        assertTrue(creation.contains(ProviderDiagnosticsFormatter.SYSTEM_SCENE_MARKER))
+        assertFalse(creation.contains(ProviderDiagnosticsFormatter.SYSTEM_ANDROID_MARKER))
+        assertFalse(creation.contains(ProviderDiagnosticsFormatter.SYSTEM_MEMORY_MARKER))
+        val android = ProviderDiagnosticsFormatter.trimSystemPrompt(full, false, true, true)
+        assertTrue(android.contains(ProviderDiagnosticsFormatter.SYSTEM_ANDROID_MARKER))
+        assertTrue(android.contains(ProviderDiagnosticsFormatter.SYSTEM_MEMORY_MARKER))
+        assertFalse(android.contains(ProviderDiagnosticsFormatter.SYSTEM_SCENE_MARKER))
+        assertEquals("no markers", ProviderDiagnosticsFormatter.trimSystemPrompt("no markers", true, true, true))
+    }
+
+    @Test
+    fun compactPlanSummaryIsSmallAndStructural() {
+        val summary = ProviderDiagnosticsFormatter.compactPlanSummary(
+            "Создаю клавиатуру", listOf("open_app"),
+            listOf("procedural_mesh", "procedural_mesh", "set_material"),
+            listOf("kb", "kb", "")
+        )
+        assertTrue(summary.contains("procedural_mesh×2"))
+        assertTrue(summary.contains("set_material×1"))
+        assertTrue(summary.contains("assemblies: kb"))
+        assertTrue(summary.length < 400)
+    }
+
+    @Test
+    fun rateLimitBackoffIsBoundedAndHonorsRetryAfter() {
+        assertEquals(2000L, ProviderDiagnosticsFormatter.rateLimitBackoffMillis(1, null))
+        assertEquals(4000L, ProviderDiagnosticsFormatter.rateLimitBackoffMillis(2, null))
+        assertEquals(5000L, ProviderDiagnosticsFormatter.rateLimitBackoffMillis(1, 5000L))
+        assertEquals(15000L, ProviderDiagnosticsFormatter.rateLimitBackoffMillis(1, 60000L))
+        assertEquals(1000L, ProviderDiagnosticsFormatter.rateLimitBackoffMillis(1, 10L))
     }
 
     @Test

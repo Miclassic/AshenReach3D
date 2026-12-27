@@ -16,14 +16,41 @@ object ProceduralMeshFactory {
         val name = action.optString("name", "Procedural mesh").take(80)
         val type = action.optString("shape", "rounded_box").lowercase()
         val mesh = when (type) {
-            "box", "rounded_box", "beveled_box" -> roundedBox(
+            "cylinder" -> lathe(
                 name,
-                action.optDouble("width", 1.0).toFloat(),
-                action.optDouble("height", 1.0).toFloat(),
-                action.optDouble("depth", 1.0).toFloat(),
-                action.optDouble("bevel", if (type == "box") 0.0 else 0.08).toFloat(),
-                action.optInt("segments", 3)
+                listOf(
+                    action.optDouble("radius", action.optDouble("width", 1.0) / 2.0).toFloat() to 0f,
+                    action.optDouble("radius", action.optDouble("width", 1.0) / 2.0).toFloat() to
+                        action.optDouble("height", 1.0).toFloat()
+                ),
+                action.optInt("segments", 24)
             )
+            "sphere" -> ellipsoid(
+                name,
+                action.optDouble("radius_x", action.optDouble("width", 1.0) / 2.0).toFloat(),
+                action.optDouble("radius_y", action.optDouble("height", 1.0) / 2.0).toFloat(),
+                action.optDouble("radius_z", action.optDouble("depth", 1.0) / 2.0).toFloat(),
+                action.optInt("segments", 24), action.optInt("rings", 12)
+            )
+            "plane" -> roundedBox(
+                name,
+                action.optDouble("width", 1.0).toFloat(), 0.02f,
+                action.optDouble("depth", 1.0).toFloat(), 0f, 1
+            )
+            "box", "rounded_box", "beveled_box" -> {
+                val w = action.optDouble("width", 1.0).toFloat()
+                val h = action.optDouble("height", 1.0).toFloat()
+                val d = action.optDouble("depth", 1.0).toFloat()
+                // Small parts (keycaps etc.) need no rounded-edge tessellation; low LOD keeps
+                // many-part assemblies cheap to render on mobile GPUs.
+                val small = maxOf(w, h, d) < 0.06f
+                roundedBox(
+                    name, w, h, d,
+                    if (small) minOf(action.optDouble("bevel", 0.08).toFloat(), 0.004f)
+                    else action.optDouble("bevel", if (type == "box") 0.0 else 0.08).toFloat(),
+                    if (small) 1 else action.optInt("segments", 3)
+                )
+            }
             "ellipsoid" -> ellipsoid(
                 name,
                 action.optDouble("radius_x", action.optDouble("width", 1.0) / 2.0).toFloat(),

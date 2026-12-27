@@ -17,6 +17,13 @@ class ReferenceResearchTest {
         assertFalse(ReferenceResearch.shouldSearchForCreation("сделай мне список покупок"))
     }
 
+    @Test fun keyboardCreationIsNotExemptFromReferenceResearch() {
+        assertTrue(ReferenceResearch.shouldGatherReferences("создай мне механическую клавиатуру с клавишами в золотом цвете", false))
+        assertTrue(ReferenceResearch.shouldGatherReferences("create a mechanical keyboard", false))
+        assertFalse(ReferenceResearch.shouldGatherReferences("создай клавиатуру", true))
+        assertFalse(ReferenceResearch.shouldGatherReferences("привет", false))
+    }
+
     @Test fun roomPromptSearchIncludesConcretePropTerms() {
         val query = ReferenceResearch.creationSearchQuery(
             "создай комнату: тёмный деревянный стол, игровой стул, печатная машинка и зелёная лампа"

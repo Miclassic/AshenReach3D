@@ -45,6 +45,108 @@ object ProviderDiagnosticsFormatter {
     fun shouldRetryIncompleteReview(attempts: List<ProviderAttemptRecord>): Boolean =
         attempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }
 
+    /**
+     * Recovers complete procedural_mesh objects from a creation response truncated by the
+     * output-token limit (finish_reason=length). Scans the scene_actions array prefix with
+     * string-aware brace matching and keeps only fully closed, parseable geometry objects,
+     * so a truncated plan still builds something instead of nothing. Returns a minimal valid
+     * JSON payload, or null when nothing complete can be recovered.
+     */
+    fun salvageTruncatedSceneActions(content: String): String? {
+        val key = content.indexOf("\"scene_actions\"")
+        if (key < 0) return null
+        val start = content.indexOf('[', key)
+        if (start < 0) return null
+        val items = mutableListOf<org.json.JSONObject>()
+        var i = start + 1
+        while (i < content.length) {
+            while (i < content.length && (content[i].isWhitespace() || content[i] == ',')) i++
+            if (i >= content.length || content[i] == ']') break
+            if (content[i] != '{') break
+            var depth = 0; var inStr = false; var esc = false; var j = i
+            while (j < content.length) {
+                val c = content[j]
+                if (inStr) {
+                    if (esc) esc = false
+                    else if (c == '\\') esc = true
+                    else if (c == '"') inStr = false
+                } else {
+                    when (c) {
+                        '"' -> inStr = true
+                        '{' -> depth++
+                        '}' -> { depth--; if (depth == 0) { j++; break } }
+                    }
+                }
+                j++
+            }
+            if (depth != 0) break
+            val obj = try { org.json.JSONObject(content.substring(i, j)) } catch (_: Exception) { null }
+            if (obj != null && obj.optString("type") == "procedural_mesh") items.add(obj)
+            i = j
+        }
+        if (items.isEmpty()) return null
+        return org.json.JSONObject()
+            .put("reply", "Создание продолжено: часть деталей восстановлена из обрезанного ответа.")
+            .put("scene_actions", org.json.JSONArray(items))
+            .toString()
+    }
+
+    const val SYSTEM_ANDROID_MARKER = "Разрешённые Android-действия:"
+    const val SYSTEM_SCENE_MARKER = "Для ELLA ENGINE, если пользователь явно просит создать"
+    const val SYSTEM_MEMORY_MARKER = "У тебя есть собственная долговременная память"
+
+    /**
+     * Drops rarely-needed instruction blocks from the base system prompt so a short greeting or
+     * simple question does not carry the full Android/3D/memory manual. Blocks are re-attached
+     * only when the turn actually needs them. Falls back to the full prompt if markers are absent
+     * or out of order, so a prompt edit can never silently delete instructions.
+     */
+    fun trimSystemPrompt(full: String, sceneIntent: Boolean, androidIntent: Boolean, includeMemory: Boolean): String {
+        val a = full.indexOf(SYSTEM_ANDROID_MARKER)
+        val s = full.indexOf(SYSTEM_SCENE_MARKER)
+        val m = full.indexOf(SYSTEM_MEMORY_MARKER)
+        if (a < 0 || s < 0 || m < 0 || a > s || s > m) return full
+        return buildString {
+            append(full.substring(0, a))
+            if (androidIntent) append(full.substring(a, s))
+            if (sceneIntent) append(full.substring(s, m))
+            if (includeMemory) append(full.substring(m))
+        }
+    }
+
+    /**
+     * Compact, token-cheap digest of a proposed answer for independent review. Re-sending the
+     * full plan JSON (mesh arrays included) wastes free-tier quota; the reviewer only needs the
+     * reply, the operation mix and the assembly grouping to spot gaps and contradictions.
+     */
+    fun compactPlanSummary(
+        reply: String,
+        actionTypes: List<String>,
+        sceneActionTypes: List<String>,
+        assemblyIds: List<String>
+    ): String {
+        fun counts(types: List<String>): String =
+            types.groupingBy { it }.eachCount().entries.sortedBy { it.key }
+                .joinToString(", ") { "${it.key}×${it.value}" }.ifBlank { "нет" }
+        return buildString {
+            append("reply: ").append(reply.take(200)).append('\n')
+            append("android_actions: ").append(counts(actionTypes)).append('\n')
+            append("scene_actions: ").append(counts(sceneActionTypes))
+            val groups = assemblyIds.filter { it.isNotBlank() }.distinct()
+            if (groups.isNotEmpty()) append("\nassemblies: ").append(groups.take(6).joinToString(", "))
+        }
+    }
+
+    /**
+     * Bounded backoff for HTTP 429. Honors Retry-After when the server sends it, otherwise uses
+     * an exponential base; the wait is capped so a rate-limited free model cannot stall the turn.
+     */
+    fun rateLimitBackoffMillis(attempt: Int, retryAfterMillis: Long?): Long {
+        val base = 2000L * attempt.coerceAtLeast(1)
+        val desired = retryAfterMillis?.coerceAtLeast(0L) ?: base
+        return desired.coerceIn(1000L, 15000L)
+    }
+
     fun shouldRunIndependentReview(
         isViewportReview: Boolean, hasImage: Boolean, hasBothProviders: Boolean,
         isProviderDiagnostics: Boolean, promptLength: Int, hasSceneContext: Boolean,

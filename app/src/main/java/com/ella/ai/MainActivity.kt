@@ -133,6 +133,7 @@ class MainActivity : Activity() {
     private var liveActivityIcon: TextView? = null
     private var liveActivityBadge: TextView? = null
     private var liveActivityAnimator: android.animation.ObjectAnimator? = null
+    private var lastPlanReportBubble: LinearLayout? = null
     private var lastAutonomousPollError = ""
 
 
@@ -140,11 +141,11 @@ class MainActivity : Activity() {
     private fun recentConversationMessages(): JSONArray {
         val stored = try { JSONArray(getSharedPreferences(EllaStorageIds.chatPreferences, MODE_PRIVATE).getString("history", "[]")) } catch (_: Exception) { JSONArray() }
         val result = JSONArray()
-        val start = maxOf(0, stored.length() - 6)
+        val start = maxOf(0, stored.length() - 4)
         for (i in start until stored.length()) {
             val item = stored.optJSONObject(i) ?: continue
             val role = item.optString("role")
-            val content = item.optString("content").take(520)
+            val content = item.optString("content").take(360)
             if ((role == "user" || role == "assistant") && content.isNotBlank()) {
                 result.put(JSONObject().put("role", role).put("content", content))
             }
@@ -506,10 +507,12 @@ class MainActivity : Activity() {
         val applyReport = scenePrefs.getString("last_apply_report", null)
         val applyState = scenePrefs.getString("last_apply_state", "APPLY_RESULT_UNKNOWN") ?: "APPLY_RESULT_UNKNOWN"
         if (applyReport != null) {
-            scenePrefs.edit().remove("last_apply_report").remove("last_apply_at").remove("last_apply_state").apply()
+            scenePrefs.edit().remove("last_apply_report").remove("last_apply_at").remove("last_apply_state")
+                .putBoolean("auto_correction_done", false).apply()
             finishLiveActivity(applyState == "APPLIED", applyReport, applyState)
             appendLiveActivityLog("ПРИМЕНЕНИЕ ДВИЖКОМ", applyReport, applyState != "APPLIED")
             addMessage("Ella", applyReport)
+            refreshPlanReportAfterApply(applyState, applyReport)
         }
         val pendingReview = scenePrefs.getBoolean("pending_visual_review", false)
         val viewportEncoded = scenePrefs.getString("last_viewport_review_image", null)
@@ -660,7 +663,7 @@ class MainActivity : Activity() {
         return text
     }
 
-    private fun addEllaMessage(summary: String, details: String, important: String = "", watch: String = "", screenshot: Bitmap? = null) {
+    private fun addEllaMessage(summary: String, details: String, important: String = "", watch: String = "", screenshot: Bitmap? = null, trackAsPlanReport: Boolean = false) {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
@@ -706,6 +709,7 @@ class MainActivity : Activity() {
         }
         bubble.addView(TextView(this).apply {
             text = styledEllaText(summary)
+            if (trackAsPlanReport) tag = "plan_summary"
             textSize = 15f
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             setTextColor(0xfff0f0f0.toInt())
@@ -732,6 +736,7 @@ class MainActivity : Activity() {
                 })
                 card.addView(TextView(this).apply {
                     text = styledEllaText(value)
+                    if (trackAsPlanReport) tag = if (label == "ВАЖНО") "plan_important" else "plan_watch"
                     textSize = 12f
                     setTextColor(0xfff1f2f4.toInt())
                     setPadding(0, dp(5), 0, 0)
@@ -771,6 +776,7 @@ class MainActivity : Activity() {
         }
         val maxWidth = (resources.displayMetrics.widthPixels * 0.88f).toInt()
         line.addView(bubble, LinearLayout.LayoutParams(maxWidth, -2))
+        if (trackAsPlanReport) lastPlanReportBubble = bubble
         log.addView(line, LinearLayout.LayoutParams(-1, -2))
         line.alpha = 0f
         line.translationY = dp(12).toFloat()
@@ -779,6 +785,28 @@ class MainActivity : Activity() {
         line.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).setDuration(280).start()
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** Rewrites the stale "plan sent, not confirmed" report once the engine reports application. */
+    private fun refreshPlanReportAfterApply(applyState: String, applyReport: String) {
+        val bubble = lastPlanReportBubble ?: return
+        val firstLine = applyReport.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+        bubble.findViewWithTag<TextView>("plan_summary")?.text =
+            styledEllaText(firstLine.ifBlank { applyReport })
+        val (imp, wat) = when (applyState) {
+            "APPLIED" -> "Применение подтверждено движком." to
+                "Визуальная проверка реального кадра выполняется отдельно; применение не означает VERIFIED."
+            "NOT_CREATED" -> "Запрос на создание не выполнен: новые объекты не созданы." to
+                "Повтори запрос или уточни конструкцию предмета."
+            "PARTIALLY_APPLIED" -> "Применена только часть операций." to
+                "Неприменённые операции перечислены в отчёте применения ниже."
+            "NEEDS_FIX" -> "Геометрия применена, но структурная проверка не пройдена." to
+                "Требуется корректировка мешей."
+            else -> "Применение завершилось со статусом $applyState." to
+                "Подробности в отчёте применения ниже."
+        }
+        bubble.findViewWithTag<TextView>("plan_important")?.text = styledEllaText(imp)
+        bubble.findViewWithTag<TextView>("plan_watch")?.text = styledEllaText(wat)
     }
 
     private fun addMessage(who: String, message: String) {
@@ -924,7 +952,7 @@ class MainActivity : Activity() {
     private fun finishLiveActivity(success: Boolean, detail: String, terminalState: String = if (success) "DONE" else "FAILED") {
         liveActivityAnimator?.cancel(); liveActivityAnimator = null
         val pending = terminalState == "SENT"
-        val warning = terminalState in setOf("PARTIALLY_APPLIED", "NEEDS_FIX", "REVIEW_UNAVAILABLE", "APPLY_RESULT_UNKNOWN")
+        val warning = terminalState in setOf("PARTIALLY_APPLIED", "NEEDS_FIX", "NOT_CREATED", "REVIEW_UNAVAILABLE", "APPLY_RESULT_UNKNOWN")
         val reviewed = terminalState == "VISUAL_REVIEWED"
         val positive = terminalState in setOf("DONE", "RESPONSE_READY", "APPLIED")
         val accent = when {
@@ -939,7 +967,7 @@ class MainActivity : Activity() {
                 "CANCELLED" -> "Ⅱ"
                 "DONE", "RESPONSE_READY", "APPLIED", "VISUAL_REVIEWED" -> "✓"
                 "SENT" -> "→"
-                "PARTIALLY_APPLIED", "NEEDS_FIX", "REVIEW_UNAVAILABLE", "APPLY_RESULT_UNKNOWN" -> "!"
+                "PARTIALLY_APPLIED", "NEEDS_FIX", "NOT_CREATED", "REVIEW_UNAVAILABLE", "APPLY_RESULT_UNKNOWN" -> "!"
                 else -> "!"
             }
             rotation = 0f
@@ -978,6 +1006,7 @@ class MainActivity : Activity() {
                 "RESPONSE_READY" -> "Ответ готов"
                 "SENT" -> "Ожидается применение в движке"
                 "APPLIED" -> "Изменения применены"
+                "NOT_CREATED" -> "Объект не создан"
                 "PARTIALLY_APPLIED" -> "Применена только часть изменений"
                 "NEEDS_FIX" -> "Нужна корректировка геометрии"
                 "VISUAL_REVIEWED" -> "Кадр визуально проверен"
@@ -1021,8 +1050,8 @@ class MainActivity : Activity() {
         appendSection(prompt, 1000)
         appendSection(scene, if (hasExternalResearch) 2500 else 5500)
         appendSection(memory, 150)
-        appendSection(web, if (hasExternalResearch) 2000 else 0)
-        appendSection(references, if (hasExternalResearch) 1200 else 0)
+        appendSection(web, if (hasExternalResearch) 1200 else 0)
+        appendSection(references, if (hasExternalResearch) 800 else 0)
         appendSection(suffix, 100)
         return out.toString()
     }
@@ -1039,7 +1068,7 @@ class MainActivity : Activity() {
         return try {
             val root = JSONObject(raw)
             val isCreationRequest = Regex("(?iu)(создай|создать|добавь|добавить|построй|построить|сделай|сделать|create|build|add)").containsMatchIn(prompt)
-            if (isCreationRequest) SceneContextDiagnostics.buildPlanningContext(root)
+            if (isCreationRequest) SceneContextDiagnostics.buildPlanningContext(root, maxChars = 1200)
             else SceneContextDiagnostics.build(root)
         } catch (_: Exception) {
             "\n\nСОСТОЯНИЕ СЦЕНЫ: сохранённые данные прочитать не удалось. Не выдумывай список объектов или их свойства."
@@ -1155,7 +1184,7 @@ class MainActivity : Activity() {
             try {
                 val providerAttempts = mutableListOf<ProviderAttemptRecord>()
                 var encodedImageInfo = "нет"
-                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null, allowTransientRetry: Boolean = true, purpose: String = "primary"): Triple<Int, String, String> {
+                fun executeProviderRequest(requestBody: JSONObject, allowReducedPayloadRetry: Boolean = false, excludedProvider: String? = null, allowTransientRetry: Boolean = true, purpose: String = "primary", rateLimitRetries: Int = 0, salvageTruncated: Boolean = false): Triple<Int, String, String> {
                     val serializedMessages = requestBody.optJSONArray("messages")?.toString().orEmpty()
                     val imageRequest = serializedMessages.contains("\"image_url\"")
                     // Base64 image bytes are not text tokens. Estimate their vision budget
@@ -1215,7 +1244,9 @@ class MainActivity : Activity() {
                     val failures = mutableListOf<String>()
                     if (eligible.isEmpty()) {
                         val unavailable = if (providers.size == 1) "Настроенный провайдер ${providers.first().first}" else "Оба настроенных провайдера"
-                        throw Exception("$unavailable временно недоступны по полученным лимитам или cooldown. Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся.")
+                        val cooldownLeftMs = (providerCooldownUntil.values.maxOrNull() ?: 0L) - now
+                        val cooldownNote = if (cooldownLeftMs > 0) " Активен cooldown после ошибок/лимитов: осталось ~${(cooldownLeftMs + 999) / 1000} с." else ""
+                        throw Exception("$unavailable не отправляют запрос: cooldown или исчерпанный остаток токенов.$cooldownNote Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся. Повтори после паузы либо проверь ключи/сеть.")
                     }
                     for ((providerIndex, provider) in eligible.withIndex()) {
                         val (providerName, endpoint, credentialAndModel) = provider
@@ -1341,6 +1372,17 @@ class MainActivity : Activity() {
                                 val contentIsValidJson = try { jsonContent.isNotBlank() && JSONObject(jsonContent).length() >= 0 } catch (_: Exception) { false }
                                 if (completion == null || choice == null || !contentIsPresent ||
                                     !contentIsValidJson || finishReason == "length") {
+                                    if (salvageTruncated && finishReason == "length" && contentIsPresent) {
+                                        val salvaged = ProviderDiagnosticsFormatter.salvageTruncatedSceneActions(contentText)
+                                        if (salvaged != null) {
+                                            val synth = JSONObject().put("choices", JSONArray().put(JSONObject()
+                                                .put("message", JSONObject().put("content", salvaged))
+                                                .put("finish_reason", "stop")))
+                                            providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "salvaged_truncated", responseCode, "Recovered complete procedural_mesh ops from truncated output"))
+                                            runOnUiThread { appendLiveActivityLog("SALVAGE", "$providerName · ответ обрезан лимитом; восстановлены завершённые операции.", true) }
+                                            return Triple(responseCode, synth.toString(), providerName)
+                                        }
+                                    }
                                     val diagnostic = "Непригодный ответ: finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson"
                                     failures.add("$providerName returned unusable completion ($diagnostic)")
                                     val outcome = if (finishReason == "length" || !contentIsPresent) "incomplete_completion" else "invalid_completion"
@@ -1360,11 +1402,21 @@ class MainActivity : Activity() {
                             }
                             val retryAfter = parseRetryAfterMillis(requestConnection.getHeaderField("Retry-After"))
                             if (responseCode == 429) {
-                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + (retryAfter ?: 30000L)
+                                val rateKey = ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)
+                                providerCooldownUntil[rateKey] = System.currentTimeMillis() + (retryAfter ?: 30000L)
+                                if (rateLimitRetries > 0) {
+                                    val delay = ProviderDiagnosticsFormatter.rateLimitBackoffMillis(1, retryAfter)
+                                    providerCooldownUntil.remove(rateKey)
+                                    runOnUiThread { appendLiveActivityLog("ПОВТОР", "$providerName · HTTP 429: пауза ${delay} мс и повторная попытка.", true) }
+                                    Thread.sleep(delay)
+                                    return executeProviderRequest(requestBody, allowReducedPayloadRetry, excludedProvider, allowTransientRetry, purpose, rateLimitRetries - 1)
+                                }
                             } else if (responseCode in listOf(502, 503, 504)) {
                                 providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + maxOf(2000L, retryAfter ?: 0L)
                             } else if (responseCode in listOf(401, 403)) {
-                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + 600000L
+                                // Auth/policy rejections must not lock the app out for minutes:
+                                // the user can fix keys or network immediately and retry.
+                                providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + 15000L
                             } else if (responseCode == 404) {
                                 // OpenRouter can return 404 when routing filters leave no eligible
                                 // free endpoint; that is not proof the model/provider is unavailable.
@@ -1379,7 +1431,8 @@ class MainActivity : Activity() {
                             providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "http_error", responseCode, responseBody.take(180)))
                             runOnUiThread {
                                 val hint = when (responseCode) {
-                                    401, 403 -> "Проверь API-ключ и права доступа."
+                                    401 -> "Ключ отклонён (неверный или отозванный). Перевыпусти ключ и сохрани в настройках."
+                                    403 -> "Отказ политики/региона или прав ключа. Проверь сеть/VPN и права ключа; ключи не при чём, если раньше работал."
                                     404 -> "Проверь идентификатор модели: $modelId."
                                     else -> responseBody.take(150)
                                 }
@@ -1415,22 +1468,15 @@ class MainActivity : Activity() {
                     }
                     throw Exception("Не удалось получить ответ ни от одного настроенного провайдера. " + failures.joinToString(" | "))
                 }
-                val system = """Ты — Ella, умный и человечный помощник и оператор ELLA ENGINE. Отвечай на русском просто, естественно и по делу, как дружелюбный помощник для обычного человека, а не как инженерный конфигуратор. Понимай свободные описания, необычные идеи и придуманные пользователем вещи; не требуй, чтобы человек знал технические термины или параметры. Для обычного запроса на создание распространённого предмета сам выбери разумную стандартную конструкцию и размеры. Например, на запрос «создай ПК-клавиатуру» не спрашивай размеры и раскладку: по умолчанию создай полноразмерную компактную ANSI/QWERTY-клавиатуру с корпусом, рамкой, отдельными клавишами, пробелом и основными функциональными группами. Для составных моделей формируй целостную геометрию через procedural_mesh: один корпус и осмысленно расположенные детали; размеры задавай width/height/depth непосредственно в мешах, координаты — x/y/z. Не создавай случайные сетки из кубов. Если пользователь придумывает собственный предмет, помоги уточнить только его назначение или внешний вид одним простым вопросом, затем реализуй. Если одна пользовательская предпочтительная характеристика действительно сильно меняет результат, задай ОДИН короткий понятный вопрос о предпочтении (например, «компактную или полноразмерную?»), а не список технических вопросов. Не спрашивай длину, ширину, высоту, число полигонов, топологию, расположение вершин и другие внутренние параметры — выбирай их сам. Если запрос уже достаточно понятен или пользователь отвечает «на своё усмотрение», «как считаешь лучше», «сделай сам», сразу переходи к реализации с разумными допущениями. Если идея необычная или неполная, сначала коротко перефразируй, что понял, и задай только самый важный уточняющий вопрос; не отвергай её из-за отсутствия готового шаблона. Не задавай повторно вопросы, на которые пользователь уже ответил в текущем диалоге. Если пользователь указывает цвет или материал, применяй его к подходящим деталям через универсальное поле material либо set_material. При необходимости уточнения верни пустые actions и scene_actions и дождись ответа; после ответа используй всю историю диалога и продолжай задачу, не начинай её заново. Не обещай возможности, которых нет в текущем коде и инструментах. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Для запросов диагностики, проверки, анализа сцены или поиска причин неисправности обязательно заполняй details полноценным отчётом: проверенные данные, найденные проблемы, вероятные причины, ограничения проверки и следующие технические шаги. Не помещай единственный результат только в reply. Для создания предметов используй понятные пользователю допущения и наводящие вопросы только о творческом выборе, а не о технических размерах. Если запрос достаточно понятен — создавай сцену сразу. Если диагностических данных недостаточно, прямо укажи это и перечисли, чего именно не хватает. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ELLA ENGINE; добавляй его только если пользователь явно просит изменить исходный код), run_autonomous_agent (goal — долгосрочная цель автономной разработки; max_tasks — число задач от 1 до 4; используй только по явной просьбе пользователя запустить автономную работу), open_app, input_text, back, home, click_text, scroll. Если пользователь явно просит запустить автономную разработку ELLA ENGINE, продолжать улучшения самостоятельно или оставить Эллу работать несколько часов, добавь одно действие run_autonomous_agent с label="Запустить автономную разработку", goal, описывающим цель, и max_tasks="2" по умолчанию. Не запускай его для обычных просьб исправить одну конкретную ошибку — для них используй run_code_agent. Автономный запуск должен быть показан пользователю для одного подтверждения. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ELLA ENGINE, если пользователь явно просит создать, изменить или проверить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. СЦЕНА СОХРАНЯЕТСЯ: новые объекты добавляются к существующим. Никогда не очищай и не заменяй сцену при создании нового предмета. Не удаляй и не изменяй существующие объекты, если пользователь явно не попросил об этом. Удаление выполняй только адресной операцией после ясного запроса пользователя. Не существует специальных команд для конкретных предметов: запрещено использовать one-off operation types tied to named objects и любые другие предметно-специфичные операции. Любой новый предмет — от автомобиля с тремя колёсами до мебели или сложного механизма — создавай одним универсальным протоколом из нескольких procedural_mesh-компонентов. Каждый компонент должен иметь независимую геометрию, имя, координаты x/y/z, при необходимости rotation_x/rotation_y/rotation_z и scale. Все компоненты одного предмета объединяй одинаковым assembly_id; для разных предметов используй разные assembly_id. Для каждой детали выбирай подходящую форму и реальные размеры. Не создавай случайные сетки из кубов и не оставляй детали в стандартных координатах. Доступные procedural_mesh shape: rounded_box, beveled_box, box (width/height/depth/bevel/segments); ellipsoid (radius_x/radius_y/radius_z, segments, rings); torus (major_radius/minor_radius, segments, tube_segments); lathe (profile=[[radius,y],...], segments); sweep и smooth_sweep (path=[[x,y,z],...], radius, segments; smooth_sweep также curve_segments); extrude (выпуклый profile=[[x,y],...] и depth). Лимиты одного меша: 65536 вершин и 32768 индексов. Генератор вычисляет нормали и UV и проверяет сетку до загрузки. Указывай assembly_id для всех деталей одной сборки, чтобы движок мог применить операцию атомарно: если хотя бы одна деталь группы не проходит валидацию или загрузку, движок откатывает только новую группу, не затрагивая существующую сцену. Материал задавай прямо в procedural_mesh через поле material либо назначай позже универсальной операцией set_material. Поддерживаемые имена процедурных материалов: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow. set_material принимает target — ID/имя объекта или assembly_id группы — и material. Это процедурные UV-текстуры, а не полноценный PBR: не утверждай наличие физически корректных metallic/roughness параметров, которых движок пока не реализует. add_object используй только когда пользователь прямо просит один отдельный примитив (cube, sphere, cylinder, plane), не для составных предметов. Поддерживаемые универсальные операции: procedural_mesh, set_mesh, set_material, add_object, transform_object, select_object, set_camera, rename_object, delete_object. Для set_mesh указывай target, positions (плоский массив xyz), indices и необязательные normals/uvs. Перед генерацией составь внутренний перечень видимых компонентов, продумай конструктивные связи, пропорции, положение относительно пола, отсутствие случайных пересечений и наличие обязательных частей. Не создавай несвязанные детали без конструктивной причины. Если текущих геометрических операций недостаточно, не подменяй модель заглушкой: верни пустой scene_actions и честно объясни ограничение. Для обычных вопросов scene_actions=[]. Разделяй в отчёте: план сформирован, операции реально применены, структурная проверка геометрии пройдена, визуальная проверка выполнена или не выполнена. Никогда не объявляй задачу полностью завершённой только потому, что модель вернула JSON.У тебя есть собственная долговременная память: используй переданные проверенные знания, но не считай их непогрешимыми. Не сохраняй диалоги и мнения пользователя как знания. В JSON дополнительно верни memory_candidates — максимум 5 коротких долговечных технических фактов, только если они подтверждены минимум двумя независимыми источниками из переданного веб-контекста; каждый объект: {"category":"mesh|topology|uv|materials|workflow|general","content":"самостоятельный проверяемый факт","source_urls":["точный URL источника 1","точный URL источника 2"],"confidence":0.0}. Не придумывай URL. Если подходящих фактов нет, верни пустой массив. OpenRouter — внешний учитель и аналитик, а не источник истины: не записывай предположения и ответы без источников в проверенную память."""
+                val system = """Ты — Ella, умный и человечный помощник и оператор ELLA ENGINE. Отвечай на русском просто, естественно и по делу, как дружелюбный помощник для обычного человека, а не как инженерный конфигуратор. Понимай свободные описания, необычные идеи и придуманные пользователем вещи; не требуй, чтобы человек знал технические термины или параметры. Для обычного запроса на создание распространённого предмета сам выбери разумную стандартную конструкцию и размеры. Например, на запрос «создай ПК-клавиатуру» не спрашивай размеры и раскладку: по умолчанию создай полноразмерную компактную ANSI/QWERTY-клавиатуру с корпусом, рамкой, отдельными клавишами, пробелом и основными функциональными группами. Для составных моделей формируй целостную геометрию через procedural_mesh: один корпус и осмысленно расположенные детали; размеры задавай width/height/depth непосредственно в мешах, координаты — x/y/z. Не создавай случайные сетки из кубов. Если пользователь придумывает собственный предмет, помоги уточнить только его назначение или внешний вид одним простым вопросом, затем реализуй. Если одна пользовательская предпочтительная характеристика действительно сильно меняет результат, задай ОДИН короткий понятный вопрос о предпочтении (например, «компактную или полноразмерную?»), а не список технических вопросов. Не спрашивай длину, ширину, высоту, число полигонов, топологию, расположение вершин и другие внутренние параметры — выбирай их сам. Если запрос уже достаточно понятен или пользователь отвечает «на своё усмотрение», «как считаешь лучше», «сделай сам», сразу переходи к реализации с разумными допущениями. Если идея необычная или неполная, сначала коротко перефразируй, что понял, и задай только самый важный уточняющий вопрос; не отвергай её из-за отсутствия готового шаблона. Не задавай повторно вопросы, на которые пользователь уже ответил в текущем диалоге. Если пользователь указывает цвет или материал, применяй его к подходящим деталям через универсальное поле material либо set_material. При необходимости уточнения верни пустые actions и scene_actions и дождись ответа; после ответа используй всю историю диалога и продолжай задачу, не начинай её заново. Не обещай возможности, которых нет в текущем коде и инструментах. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Для запросов диагностики, проверки, анализа сцены или поиска причин неисправности обязательно заполняй details полноценным отчётом: проверенные данные, найденные проблемы, вероятные причины, ограничения проверки и следующие технические шаги. Не помещай единственный результат только в reply. Для создания предметов используй понятные пользователю допущения и наводящие вопросы только о творческом выборе, а не о технических размерах. Если запрос достаточно понятен — создавай сцену сразу. Для запросов создания ОБЯЗАТЕЛЬНО верни непустой scene_actions с готовой геометрией в том же ответе; запрещено отвечать только словами или планом без scene_actions и откладывать геометрию на следующий ход. Если диагностических данных недостаточно, прямо укажи это и перечисли, чего именно не хватает. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ELLA ENGINE; добавляй его только если пользователь явно просит изменить исходный код), run_autonomous_agent (goal — долгосрочная цель автономной разработки; max_tasks — число задач от 1 до 4; используй только по явной просьбе пользователя запустить автономную работу), open_app, input_text, back, home, click_text, scroll. Если пользователь явно просит запустить автономную разработку ELLA ENGINE, продолжать улучшения самостоятельно или оставить Эллу работать несколько часов, добавь одно действие run_autonomous_agent с label="Запустить автономную разработку", goal, описывающим цель, и max_tasks="2" по умолчанию. Не запускай его для обычных просьб исправить одну конкретную ошибку — для них используй run_code_agent. Автономный запуск должен быть показан пользователю для одного подтверждения. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ELLA ENGINE, если пользователь явно просит создать, изменить или проверить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. СЦЕНА СОХРАНЯЕТСЯ: новые объекты добавляются к существующим. Никогда не очищай и не заменяй сцену при создании нового предмета. Не удаляй и не изменяй существующие объекты, если пользователь явно не попросил об этом. Удаление выполняй только адресной операцией после ясного запроса пользователя. Не существует специальных команд для конкретных предметов: запрещено использовать one-off operation types tied to named objects и любые другие предметно-специфичные операции. Любой новый предмет — от автомобиля с тремя колёсами до мебели или сложного механизма — создавай одним универсальным протоколом из нескольких procedural_mesh-компонентов. Каждый компонент должен иметь независимую геометрию, имя, координаты x/y/z, при необходимости rotation_x/rotation_y/rotation_z и scale. Все компоненты одного предмета объединяй одинаковым assembly_id; для разных предметов используй разные assembly_id. Для каждой детали выбирай подходящую форму и реальные размеры в МЕТРАХ, соразмерные человеку и полу: клавиатура ≈ 0.44 ширина × 0.03 высота × 0.15 глубина, кейкап ≈ 0.018×0.012×0.018, пробел ≈ 0.10×0.012×0.018, стол ≈ 1.2×0.75×0.6, стул ≈ 0.5×0.9×0.5, монитор ≈ 0.55×0.35×0.05, комната ≈ 4×2.7×4. Настольные и ручные предметы не больше ~0.6 м по наибольшей стороне, мебель не больше ~2 м; размеры в несколько метров допустимы только для комнат и зданий. Объект ставь на пол (нижняя грань y≈0), не подвешивай в воздухе. Соблюдай эти пропорции между деталями одной сборки и не делай предмет гигантским относительно пола и человека. Не создавай случайные сетки из кубов и не оставляй детали в стандартных координатах. Запрос на создание ОБЯЗАН включать хотя бы одну операцию создания геометрии (procedural_mesh, set_mesh или add_object); план только из select_object/transform_object/set_camera/set_material для создания недопустим. Изучи приложенные референсы и выведи конструкцию и пропорции предмета сам: для клавиатуры это корпус и сетка кейкапов — 3-4 ряда × 8-10 колонок (не более 36 кейкапов) с равными зазорами, покрывающих верхнюю грань корпуса; один ряд кейкапов недопустим. Держи весь JSON компактным, чтобы уложиться в лимит ответа: для создания reply/details краткие, основные токены трать на scene_actions. Каждый кейкап отдельным мешем со своими x/y/z и segments=1, bevel≈0.002 (low-poly ради производительности), приподнят над верхней гранью корпуса, пробел шире остальных; все детали с общим assembly_id и без взаимных наложений. Для кейкапов указывай только обязательные поля (type, shape, width, height, depth, x, y, z, material, assembly_id), без name/rotation/scale, чтобы вся сетка поместилась в ответ. Материал клавиш и корпуса бери из запроса пользователя (gold для клавиш, если просят золото; корпус metal или светлый по запросу). Одна плоская планка или совпадающие по координатам детали вместо предмета недопустимы. Доступные procedural_mesh shape: rounded_box, beveled_box, box (width/height/depth/bevel/segments); cylinder (radius/height или width/height, segments); sphere (radius_x/radius_y/radius_z или width/height/depth); plane (width/depth); ellipsoid (radius_x/radius_y/radius_z, segments, rings); torus (major_radius/minor_radius, segments, tube_segments); lathe (profile=[[radius,y],...], segments); sweep и smooth_sweep (path=[[x,y,z],...], radius, segments; smooth_sweep также curve_segments); extrude (выпуклый profile=[[x,y],...] и depth). Отверстия и проёмы (окно в двери, вырезы) строй из отдельных рамных деталей-боксов вокруг проёма, НЕ через вогнутый extrude — extrude принимает только выпуклый профиль и вогнутый будет отклонён. Дверь = полотно + рама + ручка + стекло отдельными простыми мешами; каждый меш выпуклый и валидный. Лимиты одного меша: 65536 вершин и 32768 индексов. Генератор вычисляет нормали и UV и проверяет сетку до загрузки. Указывай assembly_id для всех деталей одной сборки, чтобы движок мог применить операцию атомарно: если хотя бы одна деталь группы не проходит валидацию или загрузку, движок откатывает только новую группу, не затрагивая существующую сцену. Материал задавай прямо в procedural_mesh через поле material либо назначай позже универсальной операцией set_material. Поддерживаемые имена процедурных материалов: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow. Используй ТОЛЬКО эти имена материалов: бежевый=cream или ivory, светло-серый=gray, металлик=metal, дерево=wood, золото=gold; любое иное имя будет отклонено и вся сборка не создастся. Для сетчатых составных предметов (клавиатура, плитки, оконные секции, шоколад) используй parametric_layout вместо ручного перечисления координат: {"type":"parametric_layout","assembly_id":"kb","base":{"shape":"rounded_box","width":0.44,"height":0.03,"depth":0.15,"material":"black"},"grid":{"rows":4,"cols":12,"cell_width":0.018,"cell_height":0.012,"cell_depth":0.018,"gap_x":0.006,"gap_z":0.006,"material":"gold","shape":"beveled_box","segments":1},"elevation":0.002,"spacebar":{"width":0.10}}. Код сам вычислит координаты деталей; модель задаёт только дизайн-параметры. Не вычисляй x/y/z кейкапов вручную. set_material принимает target — ID/имя объекта или assembly_id группы — и material. Это процедурные UV-текстуры, а не полноценный PBR: не утверждай наличие физически корректных metallic/roughness параметров, которых движок пока не реализует. add_object используй только когда пользователь прямо просит один отдельный примитив (cube, sphere, cylinder, plane), не для составных предметов. Поддерживаемые универсальные операции: procedural_mesh, set_mesh, set_material, add_object, transform_object, select_object, set_camera, rename_object, delete_object. Не выдумывай типы операций: например add_mesh НЕ существует и будет отклонён. Геометрию помещай только в scene_actions, никогда в Android-actions; неподдерживаемый тип или геометрия не в scene_actions означают, что объект не создастся. Для set_mesh указывай target, positions (плоский массив xyz), indices и необязательные normals/uvs. Перед генерацией составь внутренний перечень видимых компонентов, продумай конструктивные связи, пропорции, положение относительно пола, отсутствие случайных пересечений и наличие обязательных частей. Не создавай несвязанные детали без конструктивной причины. Если текущих геометрических операций недостаточно, не подменяй модель заглушкой: верни пустой scene_actions и честно объясни ограничение. Для обычных вопросов scene_actions=[]. Разделяй в отчёте: план сформирован, операции реально применены, структурная проверка геометрии пройдена, визуальная проверка выполнена или не выполнена. Никогда не объявляй задачу полностью завершённой только потому, что модель вернула JSON.У тебя есть собственная долговременная память: используй переданные проверенные знания, но не считай их непогрешимыми. Не сохраняй диалоги и мнения пользователя как знания. В JSON дополнительно верни memory_candidates — максимум 5 коротких долговечных технических фактов, только если они подтверждены минимум двумя независимыми источниками из переданного веб-контекста; каждый объект: {"category":"mesh|topology|uv|materials|workflow|general","content":"самостоятельный проверяемый факт","source_urls":["точный URL источника 1","точный URL источника 2"],"confidence":0.0}. Не придумывай URL. Если подходящих фактов нет, верни пустой массив. OpenRouter — внешний учитель и аналитик, а не источник истины: не записывай предположения и ответы без источников в проверенную память."""
+                val sceneIntent = SceneExecutionAssessment.looksLikeCreationRequest(prompt) ||
+                    Regex("(?iu)(сцен|объект|меш|mesh|геометр|материал|текстур|камер|поверни|подвинь|масштаб|удали|переимен)").containsMatchIn(prompt)
+                val androidIntent = Regex("(?iu)(открой|запусти|напиши|введи|нажми|прокрути|домой|назад|приложен|автономн|исходн|код|исправ|почини|диагност)").containsMatchIn(prompt)
                 val isViewportReview = imageForRequest != null &&
                     prompt.contains("визуальную проверку сцены", ignoreCase = true)
-                val deterministicKeyboardCreation = Regex(
-                    "(?iu)(создай|создать|сделай|сделать|построй|построить|смоделируй|сгенерируй|изготовь|create|make|build|model).*?(клавиатур|keyboard)"
-                ).containsMatchIn(prompt)
-                val explicitReferenceRequest = listOf(
-                    "референс", "найди фото", "найди изображение", "поиск изображений", "по фото", "по изображению"
-                ).any { prompt.contains(it, ignoreCase = true) }
-                // A keyboard already has a deterministic 66-part scene operation.
-                // Do not download and attach an unrelated web image unless the user explicitly asks for a reference.
-                val wantsReferences = !isViewportReview && (
-                    (ReferenceResearch.shouldSearchForCreation(prompt) &&
-                        !(deterministicKeyboardCreation && !explicitReferenceRequest)) ||
-                    listOf("референс", "референсы", "найди фото", "найди изображение", "поиск изображений", "создай модель", "смоделируй", "3d модель").any { prompt.contains(it, ignoreCase = true) }
-                )
+                // No hardcoded per-object geometry exists: the model must study real references
+                // (including keyboards) and derive the construction itself.
+                val wantsReferences = ReferenceResearch.shouldGatherReferences(prompt, isViewportReview)
                 val wantsWebResearch = WebResearch.shouldResearch(prompt) || wantsReferences
                 runOnUiThread {
                     updateLiveActivity("Элла собирает контекст", if (wantsWebResearch) "Ищу и проверяю доступные источники." else "Дополнительный поиск для этого запроса не требуется.")
@@ -1470,8 +1516,8 @@ class MainActivity : Activity() {
                 }
                 val model = "openrouter/free" // The selected provider overrides this model.
                 if (imageForModel != null) {
-                    val maxSide = if (isViewportReview) 768 else 1440
-                    val quality = if (isViewportReview) 55 else 82
+                    val maxSide = if (isViewportReview) 768 else 640
+                    val quality = if (isViewportReview) 55 else 60
                     val scaled = if (imageForModel.width > maxSide || imageForModel.height > maxSide) {
                         val factor = maxSide.toFloat() / maxOf(imageForModel.width, imageForModel.height)
                         Bitmap.createScaledBitmap(imageForModel, (imageForModel.width * factor).toInt().coerceAtLeast(1),
@@ -1495,8 +1541,8 @@ class MainActivity : Activity() {
                     if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
                 val requestSystem = if (isViewportReview) {
-                    "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни строго JSON с полями reply, details, important, watch, matches, mismatches, uncertain, actions, scene_actions. Поля matches, mismatches и uncertain — массивы коротких строк; mismatches содержит только явно видимые несоответствия. actions и scene_actions должны быть пустыми."
-                } else system
+                    "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни строго JSON с полями reply, details, important, watch, matches, mismatches, uncertain, actions, scene_actions. Поля matches, mismatches и uncertain — массивы коротких строк; mismatches содержит только явно видимые несоответствия. actions и scene_actions должны быть пустыми. Цвет и материал сверяй с текстовым запросом пользователя, а не с цветом фото-референса; референс используй только для формы, компоновки и пропорций. Отсутствие надписей/легенд на клавишах — ограничение движка, а не несоответствие, если пользователь не просил надписи."
+                } else ProviderDiagnosticsFormatter.trimSystemPrompt(system, sceneIntent, androidIntent, webContext.isNotBlank() && !sceneIntent)
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
                 if (!isViewportReview) {
                     val history = recentConversationMessages()
@@ -1504,12 +1550,20 @@ class MainActivity : Activity() {
                 }
                 messages.put(userMessage)
                 // Keep completion budgets bounded for free OpenRouter routing.
-                val outputTokenBudget = if (imageForModel != null) 1400 else 2000
+                // Creation needs room for a full multi-part layout (e.g. a keycap grid);
+                // a small budget truncates it into a few coincident slabs.
+                val outputTokenBudget = if (isViewportReview) 1400 else if (sceneIntent) 6000 else if (imageForModel != null) 1400 else 2000
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))
                 runOnUiThread { appendLiveActivityLog("МОДЕЛЬ", "Запрос передан диспетчеру Groq/OpenRouter.") }
-                var (code, raw, activeProvider) = executeProviderRequest(body, allowReducedPayloadRetry = true)
+                if (isViewportReview) {
+                    // A vision review must attempt both providers even if a recent rate-limit
+                    // put them in cooldown; otherwise the review silently becomes unavailable.
+                    providerCooldownUntil.remove(ProviderDiagnosticsFormatter.cooldownKey("Groq", "qwen/qwen3.8-27b"))
+                    providerCooldownUntil.remove(ProviderDiagnosticsFormatter.cooldownKey("OpenRouter", "openrouter/free"))
+                }
+                var (code, raw, activeProvider) = executeProviderRequest(body, allowReducedPayloadRetry = true, salvageTruncated = true)
                 runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "$activeProvider · HTTP $code", code !in 200..299) }
                 if (code == 413 && imageForModel == null) {
                     // Retry text once with only the current turn: remove history and
@@ -1642,11 +1696,21 @@ class MainActivity : Activity() {
                 if (needsIndependentReview) {
                     try {
                         val reviewSystem = "Ты — независимый проверяющий ответов Ella. Сравни запрос пользователя с предложенным JSON-ответом. Не переписывай ответ и не создавай actions. Ищи только существенные пропуски, противоречия и неподтверждённые заявления. Верни строго JSON: {\"issues\":[\"...\"]}. Если существенных проблем нет, верни пустой issues."
+                        fun typesOf(arr: JSONArray?): List<String> =
+                            (0 until (arr?.length() ?: 0)).map { arr!!.optJSONObject(it)?.optString("type").orEmpty() }
+                        fun assembliesOf(arr: JSONArray?): List<String> =
+                            (0 until (arr?.length() ?: 0)).mapNotNull { arr!!.optJSONObject(it)?.optString("assembly_id")?.takeIf { s -> s.isNotBlank() } }
                         val reviewMessages = JSONArray()
                             .put(JSONObject().put("role", "system").put("content", reviewSystem))
                             .put(JSONObject().put("role", "user").put("content",
                                 "ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n" + prompt.take(1800) +
-                                "\n\nПРЕДЛОЖЕННЫЙ ОТВЕТ:\n" + parsed.toString().take(5000)))
+                                "\n\nПРЕДЛОЖЕННЫЙ ОТВЕТ (сжатая выжимка, не полный JSON):\n" +
+                                ProviderDiagnosticsFormatter.compactPlanSummary(
+                                    parsed.optString("reply"),
+                                    typesOf(parsed.optJSONArray("actions")),
+                                    typesOf(parsed.optJSONArray("scene_actions")),
+                                    assembliesOf(parsed.optJSONArray("scene_actions"))
+                                )))
                         val reviewBody = JSONObject().put("model", ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL)
                             .put("messages", reviewMessages).put("temperature", 0.1)
                             .put("max_tokens", 500)
@@ -1686,7 +1750,8 @@ class MainActivity : Activity() {
                             try {
                                 val candidateResult = executeProviderRequest(
                                     candidateBody, excludedProvider = activeProvider,
-                                    allowTransientRetry = false, purpose = "independent_review"
+                                    allowTransientRetry = false, purpose = "independent_review",
+                                    rateLimitRetries = 2
                                 )
                                 val candidateFindings = try {
                                     parseReviewFindings(candidateResult.second)
@@ -1715,7 +1780,8 @@ class MainActivity : Activity() {
                                     try {
                                         val expandedResult = executeProviderRequest(
                                             expandedBody, excludedProvider = activeProvider,
-                                            allowTransientRetry = false, purpose = "independent_review"
+                                            allowTransientRetry = false, purpose = "independent_review",
+                                            rateLimitRetries = 1
                                         )
                                         val expandedFindings = try {
                                             parseReviewFindings(expandedResult.second)
@@ -1741,6 +1807,16 @@ class MainActivity : Activity() {
                                     runOnUiThread { appendLiveActivityLog("РЕЗЕРВНАЯ МОДЕЛЬ РЕВЬЮ", reviewModel + " не завершила проверку. Перехожу к следующей закреплённой модели.", true) }
                                 }
                             }
+                        }
+                        if (validatedReview == null && reviewProvider == "OpenRouter") {
+                            // Free OpenRouter endpoints can be wholly unavailable (429/503);
+                            // fall back to Groq so the optional review still produces a report.
+                            try {
+                                val groqBody = JSONObject(reviewBody.toString()).put("model", "openai/gpt-oss-120b")
+                                val groqResult = executeProviderRequest(groqBody, allowTransientRetry = false, purpose = "independent_review", rateLimitRetries = 1)
+                                validatedReview = groqResult to parseReviewFindings(groqResult.second)
+                                runOnUiThread { appendLiveActivityLog("РЕЗЕРВНОЕ РЕВЬЮ", "OpenRouter недоступен; проверка выполнена через Groq.", true) }
+                            } catch (_: Exception) { /* review stays unavailable; primary answer preserved */ }
                         }
                         val completedReview = validatedReview
                             ?: throw (lastReviewError ?: Exception("Все закреплённые модели независимого ревью недоступны"))
@@ -1814,6 +1890,44 @@ class MainActivity : Activity() {
                 }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
+                val creationOpCount = (0 until sceneActions.length()).count {
+                    sceneActions.optJSONObject(it)?.optString("type") in setOf("procedural_mesh", "set_mesh", "add_object")
+                }
+                val compoundIntent = Regex("(?iu)(клавиатур|keyboard|стол|desk|стул|chair|кресл|комнат|room|машин|car|автомобил|мебел|furniture|монитор|ноутбук|шкаф|диван)").containsMatchIn(prompt)
+                if (!isViewportReview && imageForRequest == null &&
+                    SceneExecutionAssessment.looksLikeCreationRequest(prompt) &&
+                    (creationOpCount == 0 || (compoundIntent && creationOpCount < 12))) {
+                    // The model sometimes narrates a plan instead of emitting geometry;
+                    // ask once more for concrete scene_actions before giving up.
+                    runOnUiThread { appendLiveActivityLog("ПЕРЕПЛАН", "Ответ создания не дал достаточной геометрии. Запрашиваю конкретные операции у другого провайдера один раз.", true) }
+                    val replanMessages = JSONArray(messages.toString())
+                        .put(JSONObject().put("role", "assistant").put("content", parsed.toString()))
+                        .put(JSONObject().put("role", "user").put("content",
+                            "Предыдущий ответ не дал достаточной геометрии. Верни СЕЙЧАС только JSON с непустым scene_actions: полная конструкция запрошенного предмета (все необходимые детали; для составных предметов не менее 12 деталей) через поддерживаемые типы procedural_mesh/set_mesh/add_object с координатами и assembly_id. Не выдумывай типы операций и не описывай план словами. Пример формата (клавиатура): {\"scene_actions\":[{\"type\":\"procedural_mesh\",\"shape\":\"rounded_box\",\"name\":\"corpus\",\"width\":0.44,\"height\":0.03,\"depth\":0.15,\"x\":0,\"y\":0.015,\"z\":0,\"material\":\"black\",\"assembly_id\":\"kb\"},{\"type\":\"procedural_mesh\",\"shape\":\"beveled_box\",\"width\":0.018,\"height\":0.012,\"depth\":0.018,\"x\":-0.19,\"y\":0.036,\"z\":-0.05,\"material\":\"gold\",\"assembly_id\":\"kb\",\"segments\":1}, ...повторяй кейкапы сеткой 3 ряда x 8 колонок, шаг 0.024 по x и 0.024 по z, пробел шире...]}. Материал клавиш=gold если просят золото, корпус=black/gray если тёмный; НЕ выбирай green/wood произвольно. Для бежевой двери полотно=cream или ivory, не wood."))
+                    val replanBody = JSONObject(body.toString()).put("messages", replanMessages)
+                    try {
+                        val (recode, reraw, _) = executeProviderRequest(replanBody, allowReducedPayloadRetry = true, salvageTruncated = true, excludedProvider = activeProvider)
+                        if (recode in 200..299) {
+                            val recontent = JSONObject(reraw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+                            val rejson = extractFirstJsonObject(recontent)?.let { JSONObject(it) }
+                            val reactions = rejson?.optJSONArray("scene_actions") ?: JSONArray()
+                            if (reactions.length() > 0) {
+                                sceneActions = reactions
+                                runOnUiThread { appendLiveActivityLog("ПЕРЕПЛАН", "Получены конкретные операции: ${reactions.length()}.") }
+                            }
+                        }
+                    } catch (_: Exception) { /* keep the original empty plan; report honestly */ }
+                }
+                val creationOpsNow = (0 until sceneActions.length()).count {
+                    sceneActions.optJSONObject(it)?.optString("type") in setOf("procedural_mesh", "set_mesh", "add_object")
+                }
+                val creationFailed = SceneExecutionAssessment.looksLikeCreationRequest(prompt) &&
+                    !isViewportReview && imageForRequest == null && creationOpsNow == 0
+                if (creationFailed) {
+                    reply = "Объект не создан: модель не вернула поддерживаемые операции создания. Сцена не изменена."
+                    important = "Применение не выполнялось: в ответе не было валидных scene_actions."
+                    watch = "Повтори запрос или уточни предмет; неподдерживаемые типы операций не выполняются."
+                }
                 if (sceneActions.length() > 0) {
                     val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
                     val ack = Regex("(?iu)^\\s*(да|ага|ок|окей|хорошо|верно|именно|yes|yep|okay|ok)[.!?\\s]*$").matches(prompt)
@@ -1823,6 +1937,9 @@ class MainActivity : Activity() {
                         !meaningful -> previous.ifBlank {
                             scenePrefs.getString("visual_review_prompt", "Созданная сцена") ?: "Созданная сцена"
                         }
+                        // A fresh creation replaces the accumulated description, so the visual
+                        // reviewer judges the current request, not stale contradictory styles.
+                        SceneExecutionAssessment.looksLikeCreationRequest(prompt) -> prompt
                         previous.isBlank() -> prompt
                         previous.contains(prompt, ignoreCase = true) -> previous
                         else -> (previous + " " + prompt).takeLast(1600)
@@ -1844,11 +1961,13 @@ class MainActivity : Activity() {
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 runOnUiThread {
                     val terminalState = when {
+                        creationFailed -> "NOT_CREATED"
                         sceneActions.length() > 0 -> "SENT"
                         isViewportReview -> SceneExecutionAssessment.afterVisualReview(imageForModel != null, true, visualMismatchCount, visualReportComplete)
                         else -> "RESPONSE_READY"
                     }
                     val terminalDetail = when (terminalState) {
+                        "NOT_CREATED" -> "Объект не создан: модель не вернула валидные операции; сцена не изменена."
                         "SENT" -> "План передан движку. Применение ещё не подтверждено."
                         "VISUAL_REVIEWED" -> "Реальный кадр viewport проанализирован. Это визуальный отчёт, а не подтверждение структурной корректности и не автоматическое исправление."
                         "NEEDS_FIX" -> "В кадре отмечены несоответствия: $visualMismatchSummary. Элла только подготовила отчёт; сцена не менялась."
@@ -1858,6 +1977,7 @@ class MainActivity : Activity() {
                     finishLiveActivity(true, terminalDetail, terminalState)
                     appendLiveActivityLog(
                         when (terminalState) {
+                            "NOT_CREATED" -> "СОЗДАНИЕ НЕ ВЫПОЛНЕНО"
                             "SENT" -> "ПЛАН ГОТОВ"
                             "VISUAL_REVIEWED" -> "КАДР ПРОАНАЛИЗИРОВАН"
                             "NEEDS_FIX" -> "НАЙДЕНЫ НЕСООТВЕТСТВИЯ"
@@ -1865,6 +1985,7 @@ class MainActivity : Activity() {
                             else -> "ОТВЕТ ГОТОВ"
                         },
                         when (terminalState) {
+                            "NOT_CREATED" -> "В ответе не было валидных операций создания; движок не запускался."
                             "SENT" -> "Ответ модели разобран; применение в движке ещё не подтверждено."
                             "VISUAL_REVIEWED" -> "Получен отчёт по реальному кадру; это не подтверждение успешного соответствия."
                             "NEEDS_FIX" -> "В отчёте визуального анализа указаны несоответствия: $visualMismatchSummary"
@@ -1874,10 +1995,45 @@ class MainActivity : Activity() {
                     )
                     pending = actions
                     saveConversationTurn(prompt, historyReply)
-                    addEllaMessage(reply, details, important, watch, imageForRequest)
+                    addEllaMessage(reply, details, important, watch, imageForRequest, trackAsPlanReport = sceneActions.length() > 0)
+                    if (isViewportReview && visualMismatchCount > 0 &&
+                        !getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).getBoolean("auto_correction_done", false)) {
+                        getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit().putBoolean("auto_correction_done", true).apply()
+                        val mismatches = visualMismatchSummary
+                        val description = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).getString("scene_original_description", "").orEmpty()
+                        Thread {
+                            try {
+                                val corrMessages = JSONArray()
+                                    .put(JSONObject().put("role", "system").put("content", system))
+                                    .put(JSONObject().put("role", "user").put("content", description))
+                                    .put(JSONObject().put("role", "user").put("content",
+                                        "Визуальная проверка реального кадра нашла несоответствия: $mismatches. Исправь сцену: верни ТОЛЬКО JSON с непустым scene_actions, устраняющим эти несоответствия; для сеток используй parametric_layout. Не описывай словами."))
+                                val corrBody = JSONObject().put("model", "openrouter/free").put("messages", corrMessages)
+                                    .put("temperature", 0.2).put("max_tokens", 6000)
+                                    .put("response_format", JSONObject().put("type", "json_object"))
+                                val (ccode, craw, _) = executeProviderRequest(corrBody, allowReducedPayloadRetry = true, salvageTruncated = true)
+                                if (ccode in 200..299) {
+                                    val ccontent = JSONObject(craw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+                                    val cjson = extractFirstJsonObject(ccontent)?.let { JSONObject(it) }
+                                    val cactions = cjson?.optJSONArray("scene_actions") ?: JSONArray()
+                                    if (cactions.length() > 0) {
+                                        runOnUiThread {
+                                            appendLiveActivityLog("АВТОПРАВКА", "Визуальная проверка нашла несоответствия; применяю исправленные операции: ${cactions.length()}.", true)
+                                            startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)
+                                                .putExtra("ella_scene_actions", cactions.toString())
+                                                .putExtra("ella_creation_requested", true))
+                                        }
+                                    }
+                                }
+                            } catch (_: Exception) { /* correction is optional */ }
+                        }.start()
+                    }
                     if (sceneActions.length() > 0) {
                         status.text = "ELLA ENGINE · применяю изменения сцены"
-                        startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java).putExtra("ella_scene_actions", sceneActions.toString()))
+                        startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)
+                            .putExtra("ella_scene_actions", sceneActions.toString())
+                            .putExtra("ella_creation_requested", SceneExecutionAssessment.looksLikeCreationRequest(prompt))
+                            .putExtra("ella_large_scale_allowed", Regex("(?iu)(комнат|интерьер|room|interior|здан|building|дом|house|квартир|apartment|офис|office)").containsMatchIn(prompt)))
                     }
                     if (pending.length() > 0) showPlanActions() else if (sceneActions.length() == 0) status.text = "Ожидаю следующую команду"
                 }
@@ -2452,6 +2608,11 @@ class MainActivity : Activity() {
                 val groqValue = groqKey.text.toString().trim()
                 val openRouterValue = openRouterKey.text.toString().trim()
                 prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
+                // New keys/network must retry immediately: drop cooldowns and stale token headroom.
+                providerCooldownUntil.clear()
+                providerRemainingTokens.clear()
+                providerRemainingObservedAt.clear()
+                providerRemainingResetAt.clear()
                 status.text = when {
                     groqValue.isNotBlank() && openRouterValue.isNotBlank() -> "Groq + OpenRouter сохранены · резервирование включено"
                     groqValue.isNotBlank() -> "Ключ Groq сохранён на устройстве"

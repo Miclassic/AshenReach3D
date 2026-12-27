@@ -1,6 +1,8 @@
 package com.ella.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SceneExecutionAssessmentTest {
@@ -42,6 +44,31 @@ class SceneExecutionAssessmentTest {
             "APPLIED",
             SceneExecutionAssessment.afterApply(2, 2, 0, true)
         )
+    }
+
+    @Test
+    fun creationRequestThatCreatesNothingIsNotGreen() {
+        assertEquals(
+            "NOT_CREATED",
+            SceneExecutionAssessment.afterApply(4, 4, 0, true, creationRequested = true)
+        )
+    }
+
+    @Test
+    fun creationRequestWithCreatedObjectsIsApplied() {
+        assertEquals(
+            "APPLIED",
+            SceneExecutionAssessment.afterApply(4, 4, 4, true, creationRequested = true)
+        )
+    }
+
+    @Test
+    fun creationIntentDetection() {
+        assertTrue(SceneExecutionAssessment.looksLikeCreationRequest("создай механическую клавиатуру"))
+        assertTrue(SceneExecutionAssessment.looksLikeCreationRequest("построй дом"))
+        assertTrue(SceneExecutionAssessment.looksLikeCreationRequest("add a chair"))
+        assertFalse(SceneExecutionAssessment.looksLikeCreationRequest("как твои дела?"))
+        assertFalse(SceneExecutionAssessment.looksLikeCreationRequest("сделай куб красным"))
     }
 
     @Test

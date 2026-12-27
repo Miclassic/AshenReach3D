@@ -967,7 +967,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** Captures the rendered Vulkan SurfaceView for an honest visual review in the chat. */
-    private fun captureViewportForReview() {
+    private fun captureViewportForReview(blackFrameRetry: Int = 0) {
         if (android.os.Build.VERSION.SDK_INT < 24 || !::surfaceView.isInitialized ||
             !surfaceView.holder.surface.isValid || surfaceView.width < 2 || surfaceView.height < 2) {
             getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
@@ -988,6 +988,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
                                 (bitmap.height * scale).toInt().coerceAtLeast(1), true
                             ) else bitmap
+                            if (isNearlyBlack(scaled) && blackFrameRetry < 2) {
+                                // First frames after applying geometry can still be empty; retry
+                                // instead of sending a black viewport to the visual reviewer.
+                                if (scaled !== bitmap) scaled.recycle()
+                                surfaceView.postDelayed({ captureViewportForReview(blackFrameRetry + 1) }, 700L)
+                                return@request
+                            }
                             val bytes = java.io.ByteArrayOutputStream()
                             scaled.compress(Bitmap.CompressFormat.JPEG, 78, bytes)
                             val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
@@ -1011,6 +1018,53 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .putString("last_viewport_review_error", error.message ?: "Не удалось снять кадр viewport.")
                 .apply()
         }
+    }
+
+    /**
+     * Universal human-scale guard (not a per-object template): a newly created assembly whose
+     * world bounding box exceeds 1.2 m is uniformly scaled down and re-grounded, so a mis-scaled
+     * model plan never yields a giant object. Rooms/buildings opt out via intent extra.
+     */
+    private fun normalizeCreatedScale(created: List<StudioObject>) {
+        val meshes = created.filter { it.meshData != null }
+        if (meshes.isEmpty()) return
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var minZ = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+        for (obj in meshes) {
+            val p = obj.meshData!!.positions
+            var i = 0
+            while (i + 2 < p.size) {
+                val wx = obj.x + p[i] * obj.scale
+                val wy = obj.y + p[i + 1] * obj.scale
+                val wz = obj.z + p[i + 2] * obj.scale
+                minX = minOf(minX, wx); maxX = maxOf(maxX, wx)
+                minY = minOf(minY, wy); maxY = maxOf(maxY, wy)
+                minZ = minOf(minZ, wz); maxZ = maxOf(maxZ, wz)
+                i += 3
+            }
+        }
+        val maxSide = maxOf(maxX - minX, maxY - minY, maxZ - minZ)
+        if (maxSide <= 1.2f) return
+        val factor = 1.2f / maxSide
+        val cx = (minX + maxX) / 2f; val cz = (minZ + maxZ) / 2f
+        for (obj in meshes) {
+            obj.x = cx + (obj.x - cx) * factor
+            obj.z = cz + (obj.z - cz) * factor
+            obj.y *= factor
+            obj.scale *= factor
+        }
+        val newMinY = minY * factor
+        if (kotlin.math.abs(newMinY) > 0.001f) for (obj in meshes) obj.y -= newMinY
+    }
+
+    /** Samples a grid of pixels; a uniformly dark frame means nothing was rendered yet. */
+    private fun isNearlyBlack(bitmap: Bitmap): Boolean {
+        var max = 0
+        for (i in 1..4) for (j in 1..4) {
+            val p = bitmap.getPixel(bitmap.width * i / 5, bitmap.height * j / 5)
+            max = maxOf(max, (p shr 16) and 0xff, (p shr 8) and 0xff, p and 0xff)
+        }
+        return max < 12
     }
 
     private fun uploadMesh(obj: StudioObject): Boolean {
@@ -1091,8 +1145,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             (surfaceView.width.toFloat() / surfaceView.height.toFloat()).coerceIn(0.35f, 3f) else 1f
         val limitingAspect = minOf(1f, aspect)
         val requiredDepth = radius + (1.55f * radius) / (0.72f * limitingAspect)
-        // Keep a generous framing margin so the QA capture includes peripheral room objects.
-        cameraZoom = (4.2f / (requiredDepth * 1.30f)).coerceIn(0.15f, 8f)
+        // Frame the created assembly tightly from a top-three-quarter angle so the QA capture
+        // can read individual parts (keycaps etc.), not a distant oblique sliver.
+        cameraYaw = 0.65f
+        cameraPitch = 0.72f
+        cameraZoom = (4.2f / (requiredDepth * 1.08f)).coerceIn(0.15f, 8f)
         setCameraLookAt(targetX, targetY, targetZ, 4.2f / cameraZoom)
         NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
         NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
@@ -1104,6 +1161,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
+            expandParametricActions(actions)
             // add_object has no agent-supplied transform and places primitives on a fixed editor grid.
             // Reject primitive spam atomically so a complex request cannot become scattered cubes.
             val primitiveAdds = (0 until actions.length()).count {
@@ -1139,6 +1197,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             val preparedMeshes = mutableMapOf<Int, MeshData>()
             val failedAssemblyIds = mutableSetOf<String>()
+            val prepareFailures = mutableMapOf<Int, String>()
             val assemblyActionIndexes = mutableMapOf<String, MutableList<Int>>()
             val validMaterials = agentMaterialNames
             for (index in 0 until actions.length()) {
@@ -1146,11 +1205,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 if (item.optString("type") != "procedural_mesh") continue
                 val assemblyId = item.optString("assembly_id").trim().take(64)
                 if (assemblyId.isNotBlank()) assemblyActionIndexes.getOrPut(assemblyId) { mutableListOf() }.add(index)
-                val material = item.optString("material").trim().lowercase()
+                val material = normalizeMaterialName(item.optString("material").trim().lowercase())
+                if (material.isNotBlank()) item.put("material", material)
                 try {
                     require(material.isBlank() || material in validMaterials) { "Unsupported material: $material" }
                     preparedMeshes[index] = ProceduralMeshFactory.fromAction(item)
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    prepareFailures[index] = t.message ?: t.javaClass.simpleName
                     if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
                 }
             }
@@ -1328,6 +1389,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 appliedActionIndexes.removeAll(failedIndexes)
                 applied = appliedActionIndexes.size
             }
+            if (!intent.getBooleanExtra("ella_large_scale_allowed", false)) {
+                normalizeCreatedScale(sceneObjects.filter { it.id !in objectIdsBeforeRequest })
+            }
             sceneObjects.forEach { obj ->
                 NativeEngineBridge.nativeSetObjectTransform(obj.id,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale)
             }
@@ -1362,9 +1426,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             val structuralCheckPassed = appliedProceduralCount == createdProceduralObjects.size &&
                 structurallyValidProceduralObjects == createdProceduralObjects.size
+            val creationRequested = intent.getBooleanExtra("ella_creation_requested", false)
             val executionState = SceneExecutionAssessment.afterApply(
                 actions.length(), applied, createdIds.size,
-                appliedProceduralCount == 0 || structuralCheckPassed
+                appliedProceduralCount == 0 || structuralCheckPassed,
+                creationRequested
             )
             val structuralSummary = if (appliedProceduralCount == 0) {
                 "Проверка процедурных мешей не применялась: новых procedural_mesh деталей нет."
@@ -1375,7 +1441,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val rejected = actions.optJSONObject(index)
                 val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
                 val reason = when (type) {
-                    "procedural_mesh", "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
+                    "procedural_mesh", "set_mesh" -> prepareFailures[index]
+                        ?: if (rejected?.optString("assembly_id").orEmpty() in failedAssemblyIds)
+                            "пропущена: сборка отклонена из-за другой детали (${prepareFailures.values.firstOrNull() ?: "причина выше"})"
+                        else "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
                     "add_object" -> "тип примитива не поддерживается, достигнут лимит сцены или создание не удалось"
                     "transform_object", "select_object", "rename_object", "delete_object" -> "цель не найдена или параметры команды некорректны"
                     else -> "команда не поддерживается или её параметры отклонены"
@@ -1385,6 +1454,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val resultMessage = buildString {
                 when (executionState) {
                     "APPLIED" -> append("Операции применены: $applied из ${actions.length()}.")
+                    "NOT_CREATED" -> append("Операции применены: $applied из ${actions.length()}, но новые объекты не созданы. Запрос на создание не выполнен.")
                     "PARTIALLY_APPLIED" -> append("Применена только часть операций: $applied из ${actions.length()}. Не применено: $rejectedDetails")
                     "NEEDS_FIX" -> append("Операции применены, но внутренняя структурная проверка мешей не пройдена. Нужна корректировка.")
                     else -> append("Операции не применены: $applied из ${actions.length()}. Не применено: $rejectedDetails")
@@ -1405,7 +1475,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .putBoolean("pending_visual_review", true)
                     .remove("last_viewport_review_image").remove("last_viewport_review_error")
                     .apply()
-                surfaceView.postDelayed({ captureViewportForReview() }, 1000L)
+                surfaceView.postDelayed({ captureViewportForReview() }, 1800L)
             } else if (actions.length() > 0) {
                 getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                     .putBoolean("pending_visual_review", false)
@@ -1449,11 +1519,57 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         else -> floatArrayOf(0.16f, 0.72f, 0.38f)
     }
 
-    private val agentMaterialNames = setOf(
-        "wood", "wall", "fabric", "metal", "brass", "ivory", "green", "red", "blue",
-        "white", "black", "yellow", "purple", "orange", "pink", "brown", "gray",
-        "silver", "gold", "teal", "cream", "glow"
-    )
+    private val agentMaterialNames = MaterialPalette.names
+
+    private fun normalizeMaterialName(raw: String): String = MaterialPalette.normalize(raw)
+
+    /** Android-side JSON adapter: parses parametric_layout design params into the pure solver
+     *  spec and splices the code-computed procedural_mesh parts back in place (order preserved). */
+    private fun expandParametricActions(actions: JSONArray) {
+        val out = JSONArray()
+        for (i in 0 until actions.length()) {
+            val item = actions.optJSONObject(i)
+            if (item != null && item.optString("type") == "parametric_layout") {
+                val base = item.optJSONObject("base") ?: JSONObject()
+                val grid = item.optJSONObject("grid") ?: JSONObject()
+                val space = item.optJSONObject("spacebar")
+                val cellMatRaw = grid.optString("material", "gold").trim().lowercase()
+                val spec = ParametricLayout.Spec(
+                    assembly = item.optString("assembly_id").trim().take(64).ifBlank { "ella-layout-$i" },
+                    baseShape = base.optString("shape", "rounded_box"),
+                    baseWidth = base.optDouble("width", 0.44).toFloat(),
+                    baseHeight = base.optDouble("height", 0.03).toFloat(),
+                    baseDepth = base.optDouble("depth", 0.15).toFloat(),
+                    baseBevel = base.optDouble("bevel", 0.004).toFloat(),
+                    baseSegments = base.optInt("segments", 2),
+                    baseMaterial = MaterialPalette.normalize(base.optString("material", "black").trim().lowercase()),
+                    rows = grid.optInt("rows", 4), cols = grid.optInt("cols", 10),
+                    cellWidth = grid.optDouble("cell_width", 0.018).toFloat(),
+                    cellHeight = grid.optDouble("cell_height", 0.012).toFloat(),
+                    cellDepth = grid.optDouble("cell_depth", 0.018).toFloat(),
+                    gapX = grid.optDouble("gap_x", 0.006).toFloat(),
+                    gapZ = grid.optDouble("gap_z", 0.006).toFloat(),
+                    cellShape = grid.optString("shape", "beveled_box"),
+                    cellSegments = grid.optInt("segments", 1),
+                    cellMaterial = MaterialPalette.normalize(cellMatRaw),
+                    elevation = item.optDouble("elevation", 0.002).toFloat(),
+                    spacebarWidth = space?.optDouble("width", 0.10)?.toFloat(),
+                    spacebarMaterial = space?.let { MaterialPalette.normalize(it.optString("material", cellMatRaw).trim().lowercase()) }
+                )
+                for (p in ParametricLayout.parts(spec)) {
+                    out.put(JSONObject().put("type", "procedural_mesh").put("shape", p.shape).put("name", p.name)
+                        .put("width", p.width).put("height", p.height).put("depth", p.depth)
+                        .put("bevel", p.bevel).put("segments", p.segments)
+                        .put("x", p.x).put("y", p.y).put("z", p.z)
+                        .put("material", p.material).put("assembly_id", p.assembly))
+                }
+            } else {
+                out.put(item)
+            }
+        }
+        while (actions.length() > 0) actions.remove(0)
+        for (i in 0 until out.length()) actions.put(out.optJSONObject(i))
+    }
 
     /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
     private fun applyProceduralMaterial(obj: StudioObject, material: String) {
@@ -1527,11 +1643,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     canvas.drawLine(0f, i.toFloat(), 32f, i.toFloat(), paint)
                 }
             }
-            "metal", "brass" -> {
-                for (i in -32..32 step 4) {
-                    paint.color = palette[1]; paint.strokeWidth = 1.2f
-                    canvas.drawLine(i.toFloat(), 0f, (i + 32).toFloat(), 32f, paint)
-                }
+            "metal", "brass", "gold", "silver" -> {
+                // Smooth metallic bands instead of wood-like stripes, so gold reads as gold.
+                paint.color = palette[1]
+                canvas.drawRect(0f, 0f, 32f, 32f, paint)
+                paint.color = palette[2]
+                canvas.drawRect(0f, 6f, 32f, 10f, paint)
+                paint.color = palette[0]
+                canvas.drawRect(0f, 24f, 32f, 28f, paint)
             }
             "green", "cream", "glow" -> {
                 paint.color = palette[1]

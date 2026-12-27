@@ -27,6 +27,17 @@ object ReferenceResearch {
         return creation.any(text::contains) && subjects.any(text::contains)
     }
 
+    /**
+     * Creation requests must study real references; no subject (including keyboards) is exempt,
+     * because there is no hardcoded per-object geometry to fall back on.
+     */
+    internal fun shouldGatherReferences(prompt: String, isViewportReview: Boolean): Boolean =
+        !isViewportReview && (
+            shouldSearchForCreation(prompt) ||
+            listOf("референс", "референсы", "найди фото", "найди изображение", "поиск изображений", "создай модель", "смоделируй", "3d модель")
+                .any { prompt.contains(it, ignoreCase = true) }
+        )
+
     /** Searches each recognizable prop separately so one generic room image does not hide the requested objects. */
     fun searchForCreation(prompt: String, limit: Int = 6): List<Reference> {
         val text = prompt.lowercase().replace('ё', 'е')
