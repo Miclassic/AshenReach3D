@@ -1020,6 +1020,43 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /**
+     * Universal human-scale guard (not a per-object template): a newly created assembly whose
+     * world bounding box exceeds 1.2 m is uniformly scaled down and re-grounded, so a mis-scaled
+     * model plan never yields a giant object. Rooms/buildings opt out via intent extra.
+     */
+    private fun normalizeCreatedScale(created: List<StudioObject>) {
+        val meshes = created.filter { it.meshData != null }
+        if (meshes.isEmpty()) return
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var minZ = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+        for (obj in meshes) {
+            val p = obj.meshData!!.positions
+            var i = 0
+            while (i + 2 < p.size) {
+                val wx = obj.x + p[i] * obj.scale
+                val wy = obj.y + p[i + 1] * obj.scale
+                val wz = obj.z + p[i + 2] * obj.scale
+                minX = minOf(minX, wx); maxX = maxOf(maxX, wx)
+                minY = minOf(minY, wy); maxY = maxOf(maxY, wy)
+                minZ = minOf(minZ, wz); maxZ = maxOf(maxZ, wz)
+                i += 3
+            }
+        }
+        val maxSide = maxOf(maxX - minX, maxY - minY, maxZ - minZ)
+        if (maxSide <= 1.2f) return
+        val factor = 1.2f / maxSide
+        val cx = (minX + maxX) / 2f; val cz = (minZ + maxZ) / 2f
+        for (obj in meshes) {
+            obj.x = cx + (obj.x - cx) * factor
+            obj.z = cz + (obj.z - cz) * factor
+            obj.y *= factor
+            obj.scale *= factor
+        }
+        val newMinY = minY * factor
+        if (kotlin.math.abs(newMinY) > 0.001f) for (obj in meshes) obj.y -= newMinY
+    }
+
     /** Samples a grid of pixels; a uniformly dark frame means nothing was rendered yet. */
     private fun isNearlyBlack(bitmap: Bitmap): Boolean {
         var max = 0
@@ -1344,6 +1381,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
                 appliedActionIndexes.removeAll(failedIndexes)
                 applied = appliedActionIndexes.size
+            }
+            if (!intent.getBooleanExtra("ella_large_scale_allowed", false)) {
+                normalizeCreatedScale(sceneObjects.filter { it.id !in objectIdsBeforeRequest })
             }
             sceneObjects.forEach { obj ->
                 NativeEngineBridge.nativeSetObjectTransform(obj.id,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale)
