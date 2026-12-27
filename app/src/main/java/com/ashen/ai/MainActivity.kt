@@ -918,12 +918,12 @@ class MainActivity : Activity() {
         liveActivityIcon?.apply {
             text = when (terminalState) { "CANCELLED" -> "Ⅱ"; "DONE" -> "✓"; "SENT" -> "→"; else -> "!" }
             rotation = 0f
-            setTextColor(if (success) 0xff83e6bd.toInt() else if (terminalState == "CANCELLED") 0xffffcf86.toInt() else 0xffff9292.toInt())
+            setTextColor(if (terminalState == "SENT") 0xff8bc4d8.toInt() else if (success) 0xff83e6bd.toInt() else if (terminalState == "CANCELLED") 0xffffcf86.toInt() else 0xffff9292.toInt())
         }
         liveActivityBadge?.apply {
             text = terminalState
             setTextColor(when (terminalState) { "DONE" -> 0xff83e6bd.toInt(); "SENT" -> 0xff8bc4d8.toInt(); "CANCELLED" -> 0xffffcf86.toInt(); else -> 0xffff9292.toInt() })
-            background = rounded(when (terminalState) { "DONE" -> 0xff1d4540.toInt(); "CANCELLED" -> 0xff493b24.toInt(); else -> 0xff492b34.toInt() }, 8)
+            background = rounded(when (terminalState) { "DONE" -> 0xff1d4540.toInt(); "SENT" -> 0xff233746.toInt(); "CANCELLED" -> 0xff493b24.toInt(); else -> 0xff492b34.toInt() }, 8)
         }
         liveActivityCard?.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
