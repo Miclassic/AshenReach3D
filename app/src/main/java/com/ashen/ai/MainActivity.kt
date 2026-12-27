@@ -136,7 +136,7 @@ class MainActivity : Activity() {
     private var lastAutonomousPollError = ""
 
 
-    // Keep a short, text-only dialogue so Ashi can understand follow-up answers.
+    // Keep a short, text-only dialogue so Ella can understand follow-up answers.
     private fun recentConversationMessages(): JSONArray {
         val stored = try { JSONArray(getSharedPreferences("ashen_chat", MODE_PRIVATE).getString("history", "[]")) } catch (_: Exception) { JSONArray() }
         val result = JSONArray()
@@ -170,7 +170,7 @@ class MainActivity : Activity() {
     private var visualScanActive = false
     private fun beginScan() {
         visualScanActive = true
-        updateLiveActivity("Аша изучает изображение", "Подготавливаю кадр и анализирую видимые детали.")
+        updateLiveActivity("Элла изучает изображение", "Подготавливаю кадр и анализирую видимые детали.")
         appendLiveActivityLog("ИЗОБРАЖЕНИЕ", "Начат визуальный анализ.")
     }
     private fun endScan() {
@@ -199,7 +199,7 @@ class MainActivity : Activity() {
             addMessage("Диагностика аварийного завершения", previousCrash)
         }
         if (!handleVisualCapture()) {
-            addMessage("Ashen AI", "Привет! Я Ashen. Помогаю с повседневными задачами и созданием проектов в ASHEN ENGINE.")
+            addMessage("Ella", "Привет! Я Элла. Помогаю с повседневными задачами и созданием проектов в Ella Engine.")
         }
     }
 
@@ -237,14 +237,14 @@ class MainActivity : Activity() {
             val vulkanAvailable = runtime.optBoolean("vulkan", false)
             val deviceCount = runtime.optInt("deviceCount", 0)
             status.text = if (vulkanAvailable) {
-                "ASHEN ENGINE · Vulkan · ${deviceCount} GPU"
+                "ELLA ENGINE · Vulkan · ${deviceCount} GPU"
             } else {
-                "ASHEN ENGINE · Vulkan unavailable"
+                "ELLA ENGINE · Vulkan unavailable"
             }
         } catch (error: UnsatisfiedLinkError) {
-            status.text = "ASHEN ENGINE · native library unavailable"
+            status.text = "ELLA ENGINE · native library unavailable"
         } catch (error: Exception) {
-            status.text = "ASHEN ENGINE · runtime check failed"
+            status.text = "ELLA ENGINE · runtime check failed"
         }
     }
 
@@ -257,7 +257,7 @@ class MainActivity : Activity() {
     private fun handleVisualCapture(): Boolean {
         if (intent?.getBooleanExtra("visual_analysis", false) != true) return false
         val bitmap = AgentAccessibilityService.pendingScreenCapture ?: run {
-            addMessage("Ashen AI", "Не удалось получить снимок экрана. Проверь разрешение специальных возможностей и попробуй ещё раз.")
+            addMessage("Ella", "Не удалось получить снимок экрана. Проверь разрешение специальных возможностей и попробуй ещё раз.")
             return true
         }
         AgentAccessibilityService.pendingScreenCapture = null
@@ -339,7 +339,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 clearConversationHistory()
                 log.removeAllViews()
-                addMessage("Ashen AI", "Новый диалог. Чем могу помочь?")
+                addMessage("Ella", "Новый диалог. Чем могу помочь?")
                 status.text = "Готов к работе"
             }
         }
@@ -440,7 +440,7 @@ class MainActivity : Activity() {
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ASHEN ENGINE diagnostics", StudioDiagnostics.read(this)))
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ELLA ENGINE diagnostics", StudioDiagnostics.read(this)))
                 android.widget.Toast.makeText(this, "Журнал скопирован", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
@@ -449,7 +449,7 @@ class MainActivity : Activity() {
 
     private fun showAppMenu(anchor: View) {
         android.widget.PopupMenu(this, anchor).apply {
-            menu.add("ASHEN ENGINE Studio").setOnMenuItemClickListener {
+            menu.add("ELLA ENGINE Studio").setOnMenuItemClickListener {
                 startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)); true
             }
             menu.add("Studio · безопасный запуск").setOnMenuItemClickListener {
@@ -483,9 +483,9 @@ class MainActivity : Activity() {
             .setTitle("Разрешение на управление экраном")
             .setMessage(
                 "1. Нажми «Открыть настройки специальных возможностей».\n\n" +
-                "2. Найди в списке «Ashen AI» (иногда раздел называется «Установленные приложения»).\n\n" +
-                "3. Открой Ashen AI и включи переключатель «Использовать службу». Подтверди системное предупреждение Android.\n\n" +
-                "4. Вернись в Ashen AI. После твоего подтверждения приложение сможет выполнять поддерживаемые действия: нажимать элементы по тексту, прокручивать экран, открывать приложения и использовать Назад/Домой.\n\n" +
+                "2. Найди в списке «Ella» (иногда раздел называется «Установленные приложения»).\n\n" +
+                "3. Открой Ella и включи переключатель «Использовать службу». Подтверди системное предупреждение Android.\n\n" +
+                "4. Вернись в Ella. После твоего подтверждения приложение сможет выполнять поддерживаемые действия: нажимать элементы по тексту, прокручивать экран, открывать приложения и использовать Назад/Домой.\n\n" +
                 "Включай разрешение только если доверяешь приложению. Отключить его можно в том же меню."
             )
             .setPositiveButton("Открыть настройки") { _, _ ->
@@ -506,7 +506,7 @@ class MainActivity : Activity() {
         val applyReport = scenePrefs.getString("last_apply_report", null)
         if (applyReport != null) {
             scenePrefs.edit().remove("last_apply_report").remove("last_apply_at").apply()
-            addMessage("Ashen AI", applyReport)
+            addMessage("Ella", applyReport)
         }
         val pendingReview = scenePrefs.getBoolean("pending_visual_review", false)
         val viewportEncoded = scenePrefs.getString("last_viewport_review_image", null)
@@ -538,21 +538,21 @@ class MainActivity : Activity() {
                     "Фото-референс получить не удалось. Оцени только кадр viewport относительно описания и явно укажи, что сравнение с фото не выполнялось."
                 }
                 input.setText(
-                    "Проведи визуальную проверку сцены ASHEN ENGINE по реальному кадру. $referenceNote " +
+                    "Проведи визуальную проверку сцены ELLA ENGINE по реальному кадру. $referenceNote " +
                     "Исходное описание: $reviewDescription. " +
                     "В отчёте перечисли, что совпадает, что не совпадает и что нельзя достоверно оценить. " +
                     "Не утверждай, что исправил сцену: предложи конкретную правку, если она нужна."
                 )
                 sendRequest()
             } catch (error: Throwable) {
-                addMessage("Ashen AI", "Не удалось выполнить автоматическую визуальную проверку: ${error.message ?: "ошибка чтения кадра"}.")
+                addMessage("Ella", "Не удалось выполнить автоматическую визуальную проверку: ${error.message ?: "ошибка чтения кадра"}.")
             }
         } else if (pendingReview) {
             val reviewError = scenePrefs.getString("last_viewport_review_error", null)
             if (reviewError != null) {
                 scenePrefs.edit().remove("pending_visual_review").remove("last_viewport_review_error")
                     .remove("visual_review_reference").remove("visual_review_prompt").apply()
-                addMessage("Ashen AI", "Сборка применена, но визуальная проверка не выполнена: $reviewError")
+                addMessage("Ella", "Сборка применена, но визуальная проверка не выполнена: $reviewError")
             }
         }
     }
@@ -591,7 +591,7 @@ class MainActivity : Activity() {
             color = Color.WHITE; textSize = 22f; typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
         canvas.drawText("REFERENCE", 12f, 29f, paint)
-        canvas.drawText("ASHEN VIEWPORT", left.width + 12f, 29f, paint)
+        canvas.drawText("ELLA VIEWPORT", left.width + 12f, 29f, paint)
         canvas.drawBitmap(left, 0f, header.toFloat(), null)
         canvas.drawBitmap(right, left.width.toFloat(), header.toFloat(), null)
         if (left !== reference) left.recycle()
@@ -604,7 +604,7 @@ class MainActivity : Activity() {
         return if (cleaned.isEmpty() || cleaned == "[]" || cleaned == "{}" || cleaned.equals("null", ignoreCase = true)) "" else cleaned
     }
 
-    private fun styledAshenText(source: String): CharSequence {
+    private fun styledEllaText(source: String): CharSequence {
         val text = android.text.SpannableStringBuilder(source)
         val patterns = listOf(
             Regex("""\*\*(.+?)\*\*""") to android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
@@ -652,7 +652,7 @@ class MainActivity : Activity() {
         return text
     }
 
-    private fun addAshenMessage(summary: String, details: String, important: String = "", watch: String = "", screenshot: Bitmap? = null) {
+    private fun addEllaMessage(summary: String, details: String, important: String = "", watch: String = "", screenshot: Bitmap? = null) {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
@@ -672,7 +672,7 @@ class MainActivity : Activity() {
             background = rounded(0xff202630.toInt(), 18)
         }
         bubble.addView(TextView(this).apply {
-            text = if (screenshot != null) "ASHEN  /  VISUAL ANALYSIS" else "ASHEN  /  ОТЧЁТ"
+            text = if (screenshot != null) "ELLA  /  VISUAL ANALYSIS" else "ELLA  /  ОТЧЁТ"
             textSize = 10f
             letterSpacing = 0.12f
             typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
@@ -697,7 +697,7 @@ class MainActivity : Activity() {
             bubble.addView(preview, LinearLayout.LayoutParams(-1, dp(160)).apply { bottomMargin = dp(10) })
         }
         bubble.addView(TextView(this).apply {
-            text = styledAshenText(summary)
+            text = styledEllaText(summary)
             textSize = 15f
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             setTextColor(0xfff0f0f0.toInt())
@@ -723,7 +723,7 @@ class MainActivity : Activity() {
                     setTextColor(accent)
                 })
                 card.addView(TextView(this).apply {
-                    text = styledAshenText(value)
+                    text = styledEllaText(value)
                     textSize = 12f
                     setTextColor(0xfff1f2f4.toInt())
                     setPadding(0, dp(5), 0, 0)
@@ -737,7 +737,7 @@ class MainActivity : Activity() {
         }
         if (details.isNotBlank()) {
             val expanded = TextView(this).apply {
-                text = styledAshenText(details)
+                text = styledEllaText(details)
                 textSize = 13f
                 setTextColor(0xffc7cbd3.toInt())
                 setLineSpacing(dp(3).toFloat(), 1f)
@@ -808,7 +808,7 @@ class MainActivity : Activity() {
             })
         }
         val body = TextView(this).apply {
-            text = styledAshenText(message)
+            text = styledEllaText(message)
             textSize = 15f
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             setTextColor(0xffeeeeee.toInt())
@@ -916,26 +916,26 @@ class MainActivity : Activity() {
     private fun finishLiveActivity(success: Boolean, detail: String, terminalState: String = if (success) "DONE" else "FAILED") {
         liveActivityAnimator?.cancel(); liveActivityAnimator = null
         liveActivityIcon?.apply {
-            text = when (terminalState) { "CANCELLED" -> "Ⅱ"; "DONE" -> "✓"; else -> "!" }
+            text = when (terminalState) { "CANCELLED" -> "Ⅱ"; "DONE" -> "✓"; "SENT" -> "→"; else -> "!" }
             rotation = 0f
             setTextColor(if (success) 0xff83e6bd.toInt() else if (terminalState == "CANCELLED") 0xffffcf86.toInt() else 0xffff9292.toInt())
         }
         liveActivityBadge?.apply {
             text = terminalState
-            setTextColor(when (terminalState) { "DONE" -> 0xff83e6bd.toInt(); "CANCELLED" -> 0xffffcf86.toInt(); else -> 0xffff9292.toInt() })
+            setTextColor(when (terminalState) { "DONE" -> 0xff83e6bd.toInt(); "SENT" -> 0xff8bc4d8.toInt(); "CANCELLED" -> 0xffffcf86.toInt(); else -> 0xffff9292.toInt() })
             background = rounded(when (terminalState) { "DONE" -> 0xff1d4540.toInt(); "CANCELLED" -> 0xff493b24.toInt(); else -> 0xff492b34.toInt() }, 8)
         }
         liveActivityCard?.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-            if (success) intArrayOf(0xff17372f.toInt(), 0xff1d3040.toInt())
+            if (terminalState == "SENT") intArrayOf(0xff233746.toInt(), 0xff1d3040.toInt()) else if (success) intArrayOf(0xff17372f.toInt(), 0xff1d3040.toInt())
             else if (terminalState == "CANCELLED") intArrayOf(0xff403522.toInt(), 0xff302b3b.toInt())
             else intArrayOf(0xff40232b.toInt(), 0xff30243b.toInt())
         ).apply {
             cornerRadius = dp(18).toFloat()
-            setStroke(dp(1), if (success) 0xff4b9e83.toInt() else if (terminalState == "CANCELLED") 0xffb18a4d.toInt() else 0xffad5968.toInt())
+            setStroke(dp(1), if (terminalState == "SENT") 0xff568ca4.toInt() else if (success) 0xff4b9e83.toInt() else if (terminalState == "CANCELLED") 0xffffcf86.toInt() else 0xffad5968.toInt())
         }
         updateLiveActivity(
-            when (terminalState) { "DONE" -> "Задача завершена"; "CANCELLED" -> "Задача отменена"; else -> "Задача завершилась с ошибкой" },
+            when (terminalState) { "DONE" -> "Задача завершена"; "SENT" -> "Ожидается применение в движке"; "CANCELLED" -> "Задача отменена"; else -> "Задача завершилась с ошибкой" },
             detail
         )
     }
@@ -1028,7 +1028,7 @@ class MainActivity : Activity() {
         val shouldDispatchAutonomously = try {
             AutonomousIntentRouter.shouldDispatch(prompt)
         } catch (error: Exception) {
-            addMessage("Ashen AI", "Не удалось определить тип запроса: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}")
+            addMessage("Ella", "Не удалось определить тип запроса: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}")
             status.text = "Ошибка маршрутизации запроса"
             return
         }
@@ -1036,7 +1036,7 @@ class MainActivity : Activity() {
             if (!requestInFlight.compareAndSet(false, true)) return
             input.setText("")
             addMessage("Ты", prompt)
-            startLiveActivity("Аша выполняет задачу", "Подключаю автономного агента и отслеживаю этапы в реальном времени.")
+            startLiveActivity("Элла выполняет задачу", "Подключаю автономного агента и отслеживаю этапы в реальном времени.")
             appendLiveActivityLog("СИСТЕМА", "Запрос принят, готовлю запуск GitHub Actions.")
             status.text = "Передаю задачу автономному агенту…"
             try {
@@ -1047,7 +1047,7 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             finishLiveActivity(false, "Не удалось запустить автономную задачу.")
                             appendLiveActivityLog("ОШИБКА", "${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}", true)
-                            addMessage("Ashen AI", "Не удалось запустить автономную задачу: ${error.javaClass.simpleName}. Проверь настройки GitHub и повтори попытку.")
+                            addMessage("Ella", "Не удалось запустить автономную задачу: ${error.javaClass.simpleName}. Проверь настройки GitHub и повтори попытку.")
                             status.text = "Ошибка запуска автономного режима"
                         }
                     } finally {
@@ -1056,7 +1056,7 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 requestInFlight.set(false)
-                addMessage("Ashen AI", "Не удалось запустить фоновую задачу: ${error.javaClass.simpleName}")
+                addMessage("Ella", "Не удалось запустить фоновую задачу: ${error.javaClass.simpleName}")
                 status.text = "Ошибка запуска автономного режима"
             }
             return
@@ -1070,7 +1070,7 @@ class MainActivity : Activity() {
             if (appName.isNotBlank() && messageText.isNotBlank()) {
                 input.setText("")
                 addMessage("Ты", prompt)
-                addMessage("Ashen AI", "Открою «$appName» и вставлю текст «$messageText» в поле ввода. Отправлять сообщение не буду.")
+                addMessage("Ella", "Открою «$appName» и вставлю текст «$messageText» в поле ввода. Отправлять сообщение не буду.")
                 pending = JSONArray()
                     .put(JSONObject().put("type", "open_app").put("app_name", appName).put("label", "Открыть приложение $appName"))
                     .put(JSONObject().put("type", "input_text").put("text", messageText).put("label", "Вставить текст: $messageText"))
@@ -1088,7 +1088,7 @@ class MainActivity : Activity() {
             if (appName.isNotBlank()) {
                 input.setText("")
                 addMessage("Ты", prompt)
-                addMessage("Ashen AI", "Найду установленное приложение «$appName». Проверь план и подтверди открытие.")
+                addMessage("Ella", "Найду установленное приложение «$appName». Проверь план и подтверди открытие.")
                 pending = JSONArray().put(JSONObject()
                     .put("type", "open_app")
                     .put("app_name", appName)
@@ -1102,7 +1102,7 @@ class MainActivity : Activity() {
         val openRouterKey = resolvedOpenRouterApiKey()
         if (groqKey.isBlank() && openRouterKey.isBlank()) {
             AgentAccessibilityService.instance?.onCaptureConsumed()
-            addMessage("Ashen AI", "Добавь хотя бы один API-ключ — Groq или OpenRouter — в «Настройки».")
+            addMessage("Ella", "Добавь хотя бы один API-ключ — Groq или OpenRouter — в «Настройки».")
             return
         }
         if (!requestInFlight.compareAndSet(false, true)) return
@@ -1110,7 +1110,7 @@ class MainActivity : Activity() {
         if (imageForRequest != null) visualCapture = null
         addMessage("Ты", prompt)
         startLiveActivity(
-            if (imageForRequest != null) "Аша изучает изображение" else "Аша обрабатывает запрос",
+            if (imageForRequest != null) "Элла изучает изображение" else "Элла обрабатывает запрос",
             if (imageForRequest != null) "Подготавливаю изображение и проверяю содержимое."
             else "Анализирую запрос и подбираю нужный контекст."
         )
@@ -1269,7 +1269,7 @@ class MainActivity : Activity() {
                                 setRequestProperty("Authorization", "Bearer $apiKey")
                                 if (providerName == "OpenRouter") {
                                     setRequestProperty("HTTP-Referer", "https://github.com/Miclassic/AshenReach3D")
-                                    setRequestProperty("X-Title", "Ashen AI")
+                                    setRequestProperty("X-Title", "Ella")
                                 }
                             }
                             requestConnection.outputStream.use { it.write(payloadBytes) }
@@ -1382,7 +1382,7 @@ class MainActivity : Activity() {
                     }
                     throw Exception("Не удалось получить ответ ни от одного настроенного провайдера. " + failures.joinToString(" | "))
                 }
-                val system = """Ты — Ashen AI, умный и человечный помощник и оператор ASHEN ENGINE. Отвечай на русском просто, естественно и по делу, как дружелюбный помощник для обычного человека, а не как инженерный конфигуратор. Понимай свободные описания, необычные идеи и придуманные пользователем вещи; не требуй, чтобы человек знал технические термины или параметры. Для обычного запроса на создание распространённого предмета сам выбери разумную стандартную конструкцию и размеры. Например, на запрос «создай ПК-клавиатуру» не спрашивай размеры и раскладку: по умолчанию создай полноразмерную компактную ANSI/QWERTY-клавиатуру с корпусом, рамкой, отдельными клавишами, пробелом и основными функциональными группами. Для составных моделей формируй целостную геометрию через procedural_mesh: один корпус и осмысленно расположенные детали; размеры задавай width/height/depth непосредственно в мешах, координаты — x/y/z. Не создавай случайные сетки из кубов. Если пользователь придумывает собственный предмет, помоги уточнить только его назначение или внешний вид одним простым вопросом, затем реализуй. Если одна пользовательская предпочтительная характеристика действительно сильно меняет результат, задай ОДИН короткий понятный вопрос о предпочтении (например, «компактную или полноразмерную?»), а не список технических вопросов. Не спрашивай длину, ширину, высоту, число полигонов, топологию, расположение вершин и другие внутренние параметры — выбирай их сам. Если запрос уже достаточно понятен или пользователь отвечает «на своё усмотрение», «как считаешь лучше», «сделай сам», сразу переходи к реализации с разумными допущениями. Если идея необычная или неполная, сначала коротко перефразируй, что понял, и задай только самый важный уточняющий вопрос; не отвергай её из-за отсутствия готового шаблона. Не задавай повторно вопросы, на которые пользователь уже ответил в текущем диалоге. Если в запросе уже указан цвет абажура или лампы, сразу передавай его в shade_color для create_room_demo или redesign_lamp и не переспрашивай. Поддерживаемые цвета: green, red, blue, white, black, yellow, purple, orange, cream, pink, brown, gray, silver, gold, teal. Для новой комнаты по умолчанию используй зелёный абажур, если цвет не указан. При необходимости уточнения верни пустые actions и scene_actions и дождись ответа; после ответа используй всю историю диалога и продолжай задачу, не начинай её заново. Не обещай возможности, которых нет в текущем коде и инструментах. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Для запросов диагностики, проверки, анализа сцены или поиска причин неисправности обязательно заполняй details полноценным отчётом: проверенные данные, найденные проблемы, вероятные причины, ограничения проверки и следующие технические шаги. Не помещай единственный результат только в reply. Для создания предметов используй понятные пользователю допущения и наводящие вопросы только о творческом выборе, а не о технических размерах. Если запрос достаточно понятен — создавай сцену сразу. Если диагностических данных недостаточно, прямо укажи это и перечисли, чего именно не хватает. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ASHEN ENGINE; добавляй его только если пользователь явно просит изменить исходный код), run_autonomous_agent (goal — долгосрочная цель автономной разработки; max_tasks — число задач от 1 до 4; используй только по явной просьбе пользователя запустить автономную работу), open_app, input_text, back, home, click_text, scroll. Если пользователь явно просит запустить автономную разработку ASHEN ENGINE, продолжать улучшения самостоятельно или оставить Ашу работать несколько часов, добавь одно действие run_autonomous_agent с label="Запустить автономную разработку", goal, описывающим цель, и max_tasks="2" по умолчанию. Не запускай его для обычных просьб исправить одну конкретную ошибку — для них используй run_code_agent. Автономный запуск должен быть показан пользователю для одного подтверждения. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ASHEN ENGINE, если пользователь явно просит изменить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. Для сложных предметов и составных моделей НИКОГДА не используй add_object как способ собрать предмет из разбросанных стандартных кубов: add_object разрешён только когда пользователь прямо просит один отдельный примитив (куб, шар, цилиндр или плоскость). Для клавиатуры обязательно используй детерминированную операцию create_keyboard. Для мебели, техники и других составных предметов без отдельной детерминированной сборки используй procedural_mesh с осмысленными размерами и координатами x/y/z, размещай детали рядом в единой конструкции; не создавай сетку случайных кубов и не оставляй детали в стандартных координатах по умолчанию. Если не можешь описать целостную конструкцию с доступными операциями, не меняй сцену и честно объясни ограничение. Подтверждённые операции: create_chair (детерминированно создаёт композицию кресла из 14 отдельных редактируемых деталей, заменяя прежние объекты модели и сохраняя пол/солнце), create_keyboard (детерминированно создаёт клавиатуру из 66 отдельных редактируемых деталей: корпус, 64 отдельные клавиши и пробел; заменяет прежние объекты модели и сохраняет пол/солнце), create_room_demo (создаёт комнату с полом и тремя стенами, тёмный деревянный стол с процедурной текстурой, игровой стул, печатную машинку с отдельными клавишами и настольную лампу с текстурированным абажуром и локальным светом), redesign_lamp (заменяет только детали группы «Настольная лампа ·», сохраняя IDs и геометрию стола, стула, печатной машинки и комнаты), procedural_mesh, add_object (cube, sphere, cylinder, plane), set_mesh, transform_object, select_object, set_camera, rename_object, delete_object. ПРИ ЗАПРОСЕ СОЗДАТЬ КРЕСЛО ОБЯЗАТЕЛЬНО используй scene_actions=[{"type":"create_chair"}] вместо самостоятельной генерации десятков несогласованных мешей. ПРИ ЗАПРОСЕ СОЗДАТЬ КЛАВИАТУРУ ОБЯЗАТЕЛЬНО используй scene_actions=[{"type":"create_keyboard"}]. ПРИ ЗАПРОСЕ СОЗДАТЬ КОМНАТУ С ТЁМНЫМ СТОЛОМ, ИГРОВЫМ СТУЛОМ, ПЕЧАТНОЙ МАШИНКОЙ И НАСТОЛЬНОЙ ЛАМПОЙ ОБЯЗАТЕЛЬНО используй scene_actions=[{"type":"create_room_demo"}]. ПРИ ПРОСЬБЕ ИЗМЕНИТЬ ИЛИ ПЕРЕДЕЛАТЬ ЛАМПУ В ЭТОЙ ДЕМО-КОМНАТЕ ОБЯЗАТЕЛЬНО используй scene_actions=[{"type":"redesign_lamp"}]; не удаляй и не пересоздавай остальные группы. Не создавай вместо клавиш одну общую панель, не заменяй отдельные клавиши двумя коробками и не добавляй к детерминированной сборке дублирующие procedural_mesh детали. После применения операции сообщай факт технического применения и число созданных деталей; не заявляй о визуальном качестве без проверки. Это стартовая процедурная конструкция. После выполнения сообщай только факт технического применения операции и результаты геометрических проверок; никогда не утверждай, что визуально кресло выглядит правильно, что детали не оторваны или что модель прошла визуальную проверку: после create_room_demo и redesign_lamp приложение автоматически снимает реальный кадр viewport и передаёт его vision-модели для сравнения с сохранённым референсом, если PixelCopy завершился успешно. Не заявляй о совпадении до получения отдельного визуального отчёта. Обязательно явно указывай: «Визуальная проверка не выполнена». Не называй модель фотореалистичной или премиальной: Полноценные PBR-материалы не реализованы: доступны процедурные UV-текстуры, эмиссия абажура и один локальный точечный свет для демо-комнаты. Автоматическая визуальная оценка выполняется только по реально захваченному кадру и доступному фото-референсу; если снимок или референс недоступен, явно сообщай, что визуальная проверка не выполнена. Для произвольной геометрии set_mesh использует target, positions (плоский массив xyz), indices (треугольники, индексы вершин) и необязательные normals (по одному xyz-вектору на вершину) и uvs (по одной паре UV на вершину); если normals отсутствуют, движок вычисляет плоские нормали. Команда procedural_mesh создаёт отдельный редактируемый custom mesh прямо в сцене: shape=rounded_box|beveled_box|box с width/height/depth/bevel/segments; shape=ellipsoid с radius_x/radius_y/radius_z (или width/height/depth), segments и rings; shape=torus с major_radius/minor_radius, segments и tube_segments; shape=lathe с profile=[[radius,y],...] и segments; shape=sweep с path=[[x,y,z],...] radius и segments; shape=smooth_sweep с контрольным path=[[x,y,z],...], radius, segments и curve_segments для Catmull-Rom плавной траектории; shape=extrude с выпуклым profile=[[x,y],...] и depth. Опциональный subdivide=true выполняет один проход разбиения треугольников. Генератор вычисляет нормали и UV; для мебели строй детали отдельными procedural_mesh объектами, а затем используй transform_object. Лимиты геометрии проверяются до загрузки. Extrude пока принимает только выпуклые профили. UV сохраняются и передаются в native scene data. В Studio можно вручную назначить изображение custom mesh с UV-развёрткой; native Vulkan renderer загружает RGBA-изображение через staging buffer в VkImage и использует sampler + per-object descriptor set для выборки в fragment shader. Размер изображения ограничен 128×128. Пока нет mipmaps, PBR-шейдера и реальной системы назначения PBR-параметров, нескольких texture maps, полноценной системы material assets и команды Asha для назначения текстуры. Не утверждай, что эти функции реализованы. Лимиты — 65536 вершин и 32768 индексов. Передавай только конечные координаты и корректные треугольные индексы. Для составного предмета создавай отдельные объекты-компоненты и задавай им независимые меши, затем расставляй их через transform_object. ОБЯЗАТЕЛЬНЫЙ КОНТРОЛЬ КАЧЕСТВА СЦЕНЫ: до формирования scene_actions составь внутренний перечень обязательных видимых компонентов предмета и выбери только реально поддерживаемые операции. Для кресла должны быть различимы сиденье, спинка, две опоры/боковины и устойчивое основание/ножки; конструкция зависит от референса. Каждый компонент должен иметь объёмную геометрию, а не быть тонкой плоскостью. Не используй plane, плоские пластины или случайные полосы как замену объёмным деталям. Не создавай несвязанные детали, висящие в воздухе, без конструктивной причины. Проверяй пропорции, пересечения, положение относительно пола и наличие обязательных компонентов. Если текущих операций недостаточно для приемлемого результата, НЕ создавай случайную заглушку и НЕ заявляй об успехе: верни пустой scene_actions, честно перечисли недостающие операции в reply/details и объясни ограничение. Отсутствие референса само по себе не является причиной отказаться от базовой геометрии. Разделяй в отчёте команды сформированы, команды применены, геометрия структурно проверена и визуальное качество автоматически не проверено. Не заявляй, что модель реалистична или готова без подтверждения. Не подменяй сложную модель примитивом, если можешь описать геометрию явно. Custom mesh использует направленное освещение по нормалям и базовый vertex-color материал; UV-координаты сохраняются и передаются, но текстуры, UV-шейдинг, PBR и точное выделение по треугольникам ещё не реализованы. Указывай только необходимые поля. Для обычных вопросов scene_actions=[]. Не заявляй о поддержке геометрических или визуальных возможностей, которых ещё нет в движке. У тебя есть собственная долговременная память: используй переданные проверенные знания, но не считай их непогрешимыми. Не сохраняй диалоги и мнения пользователя как знания. В JSON дополнительно верни memory_candidates — максимум 5 коротких долговечных технических фактов, только если они подтверждены минимум двумя независимыми источниками из переданного веб-контекста; каждый объект: {"category":"mesh|topology|uv|materials|workflow|general","content":"самостоятельный проверяемый факт","source_urls":["точный URL источника 1","точный URL источника 2"],"confidence":0.0}. Не придумывай URL. Если подходящих фактов нет, верни пустой массив. OpenRouter — внешний учитель и аналитик, а не источник истины: не записывай предположения и ответы без источников в проверенную память."""
+                val system = """Ты — Ella, умный и человечный помощник и оператор ELLA ENGINE. Отвечай на русском просто, естественно и по делу, как дружелюбный помощник для обычного человека, а не как инженерный конфигуратор. Понимай свободные описания, необычные идеи и придуманные пользователем вещи; не требуй, чтобы человек знал технические термины или параметры. Для обычного запроса на создание распространённого предмета сам выбери разумную стандартную конструкцию и размеры. Например, на запрос «создай ПК-клавиатуру» не спрашивай размеры и раскладку: по умолчанию создай полноразмерную компактную ANSI/QWERTY-клавиатуру с корпусом, рамкой, отдельными клавишами, пробелом и основными функциональными группами. Для составных моделей формируй целостную геометрию через procedural_mesh: один корпус и осмысленно расположенные детали; размеры задавай width/height/depth непосредственно в мешах, координаты — x/y/z. Не создавай случайные сетки из кубов. Если пользователь придумывает собственный предмет, помоги уточнить только его назначение или внешний вид одним простым вопросом, затем реализуй. Если одна пользовательская предпочтительная характеристика действительно сильно меняет результат, задай ОДИН короткий понятный вопрос о предпочтении (например, «компактную или полноразмерную?»), а не список технических вопросов. Не спрашивай длину, ширину, высоту, число полигонов, топологию, расположение вершин и другие внутренние параметры — выбирай их сам. Если запрос уже достаточно понятен или пользователь отвечает «на своё усмотрение», «как считаешь лучше», «сделай сам», сразу переходи к реализации с разумными допущениями. Если идея необычная или неполная, сначала коротко перефразируй, что понял, и задай только самый важный уточняющий вопрос; не отвергай её из-за отсутствия готового шаблона. Не задавай повторно вопросы, на которые пользователь уже ответил в текущем диалоге. Если в запросе уже указан цвет абажура или лампы, сразу передавай его в shade_color для create_room_demo или redesign_lamp и не переспрашивай. Поддерживаемые цвета: green, red, blue, white, black, yellow, purple, orange, cream, pink, brown, gray, silver, gold, teal. Для новой комнаты по умолчанию используй зелёный абажур, если цвет не указан. При необходимости уточнения верни пустые actions и scene_actions и дождись ответа; после ответа используй всю историю диалога и продолжай задачу, не начинай её заново. Не обещай возможности, которых нет в текущем коде и инструментах. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Для запросов диагностики, проверки, анализа сцены или поиска причин неисправности обязательно заполняй details полноценным отчётом: проверенные данные, найденные проблемы, вероятные причины, ограничения проверки и следующие технические шаги. Не помещай единственный результат только в reply. Для создания предметов используй понятные пользователю допущения и наводящие вопросы только о творческом выборе, а не о технических размерах. Если запрос достаточно понятен — создавай сцену сразу. Если диагностических данных недостаточно, прямо укажи это и перечисли, чего именно не хватает. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ELLA ENGINE; добавляй его только если пользователь явно просит изменить исходный код), run_autonomous_agent (goal — долгосрочная цель автономной разработки; max_tasks — число задач от 1 до 4; используй только по явной просьбе пользователя запустить автономную работу), open_app, input_text, back, home, click_text, scroll. Если пользователь явно просит запустить автономную разработку ELLA ENGINE, продолжать улучшения самостоятельно или оставить Ашу работать несколько часов, добавь одно действие run_autonomous_agent с label="Запустить автономную разработку", goal, описывающим цель, и max_tasks="2" по умолчанию. Не запускай его для обычных просьб исправить одну конкретную ошибку — для них используй run_code_agent. Автономный запуск должен быть показан пользователю для одного подтверждения. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ELLA ENGINE, если пользователь явно просит создать, изменить или проверить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. СЦЕНА СОХРАНЯЕТСЯ: новые объекты добавляются к существующим. Никогда не очищай и не заменяй сцену при создании нового предмета. Не удаляй и не изменяй существующие объекты, если пользователь явно не попросил об этом. Удаление выполняй только адресной операцией после ясного запроса пользователя. Не существует специальных команд для конкретных предметов: запрещено использовать create_chair, create_keyboard, create_car, create_room и любые другие предметно-специфичные операции. Любой новый предмет — от автомобиля с тремя колёсами до мебели или сложного механизма — создавай одним универсальным протоколом из нескольких procedural_mesh-компонентов. Каждый компонент должен иметь независимую геометрию, имя, координаты x/y/z, при необходимости rotation_x/rotation_y/rotation_z и scale. Все компоненты одного предмета объединяй одинаковым assembly_id; для разных предметов используй разные assembly_id. Для каждой детали выбирай подходящую форму и реальные размеры. Не создавай случайные сетки из кубов и не оставляй детали в стандартных координатах. Доступные procedural_mesh shape: rounded_box, beveled_box, box (width/height/depth/bevel/segments); ellipsoid (radius_x/radius_y/radius_z, segments, rings); torus (major_radius/minor_radius, segments, tube_segments); lathe (profile=[[radius,y],...], segments); sweep и smooth_sweep (path=[[x,y,z],...], radius, segments; smooth_sweep также curve_segments); extrude (выпуклый profile=[[x,y],...] и depth). Лимиты одного меша: 65536 вершин и 32768 индексов. Генератор вычисляет нормали и UV и проверяет сетку до загрузки. Указывай assembly_id для всех деталей одной сборки, чтобы движок мог применить операцию атомарно: если хотя бы одна деталь группы не проходит валидацию или загрузку, движок откатывает только новую группу, не затрагивая существующую сцену. Материал задавай прямо в procedural_mesh через поле material либо назначай позже универсальной операцией set_material. Поддерживаемые имена процедурных материалов: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow. set_material принимает target — ID/имя объекта или assembly_id группы — и material. Это процедурные UV-текстуры, а не полноценный PBR: не утверждай наличие физически корректных metallic/roughness параметров, которых движок пока не реализует. add_object используй только когда пользователь прямо просит один отдельный примитив (cube, sphere, cylinder, plane), не для составных предметов. Поддерживаемые универсальные операции: procedural_mesh, set_mesh, set_material, add_object, transform_object, select_object, set_camera, rename_object, delete_object. Для set_mesh указывай target, positions (плоский массив xyz), indices и необязательные normals/uvs. Перед генерацией составь внутренний перечень видимых компонентов, продумай конструктивные связи, пропорции, положение относительно пола, отсутствие случайных пересечений и наличие обязательных частей. Не создавай несвязанные детали без конструктивной причины. Если текущих геометрических операций недостаточно, не подменяй модель заглушкой: верни пустой scene_actions и честно объясни ограничение. Для обычных вопросов scene_actions=[]. Разделяй в отчёте: план сформирован, операции реально применены, структурная проверка геометрии пройдена, визуальная проверка выполнена или не выполнена. Никогда не объявляй задачу полностью завершённой только потому, что модель вернула JSON.У тебя есть собственная долговременная память: используй переданные проверенные знания, но не считай их непогрешимыми. Не сохраняй диалоги и мнения пользователя как знания. В JSON дополнительно верни memory_candidates — максимум 5 коротких долговечных технических фактов, только если они подтверждены минимум двумя независимыми источниками из переданного веб-контекста; каждый объект: {"category":"mesh|topology|uv|materials|workflow|general","content":"самостоятельный проверяемый факт","source_urls":["точный URL источника 1","точный URL источника 2"],"confidence":0.0}. Не придумывай URL. Если подходящих фактов нет, верни пустой массив. OpenRouter — внешний учитель и аналитик, а не источник истины: не записывай предположения и ответы без источников в проверенную память."""
                 val isViewportReview = imageForRequest != null &&
                     prompt.contains("визуальную проверку сцены", ignoreCase = true)
                 val deterministicKeyboardCreation = Regex(
@@ -1400,7 +1400,7 @@ class MainActivity : Activity() {
                 )
                 val wantsWebResearch = WebResearch.shouldResearch(prompt) || wantsReferences
                 runOnUiThread {
-                    updateLiveActivity("Аша собирает контекст", if (wantsWebResearch) "Ищу и проверяю доступные источники." else "Дополнительный поиск для этого запроса не требуется.")
+                    updateLiveActivity("Элла собирает контекст", if (wantsWebResearch) "Ищу и проверяю доступные источники." else "Дополнительный поиск для этого запроса не требуется.")
                     appendLiveActivityLog("КОНТЕКСТ", if (wantsWebResearch) "Запущен сбор внешнего контекста." else "Использую сообщение и доступный контекст приложения.")
                 }
                 val webContext = if (wantsWebResearch) WebResearch.research(prompt) else ""
@@ -1424,7 +1424,7 @@ class MainActivity : Activity() {
                 val agentMemory = AgentMemory(this@MainActivity)
                 val memoryContext = if (isViewportReview) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
                 val sceneContext = if (isViewportReview) "" else currentSceneContext(prompt)
-                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ASHEN ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ASHEN ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
+                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
                     else boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
                 if (!isViewportReview && (webContext.isNotBlank() || referenceContext.isNotBlank())) {
@@ -1457,7 +1457,7 @@ class MainActivity : Activity() {
                     if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
                 val requestSystem = if (isViewportReview) {
-                    "Ты — визуальный контролёр ASHEN ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
+                    "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
                 } else system
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
                 if (!isViewportReview) {
@@ -1737,46 +1737,18 @@ class MainActivity : Activity() {
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
-                if (imageForRequest == null) {
-                    val explicitColor = requestedLampShadeColor(prompt)
-                    val asksToCreateRoom = Regex("(?iu)(создай|создать|сделай|сделать|построй|построить|create|build).*(комнат|интерьер|room)").containsMatchIn(prompt)
-                    val asksToEditLamp = Regex("(?iu)(измени|изменить|переделай|переделать|верни|вернуть|замени|заменить|change|redesign|restore)").containsMatchIn(prompt) &&
-                        Regex("(?iu)(ламп|абажур|lamp)").containsMatchIn(prompt)
-                    if (asksToCreateRoom) {
-                        sceneActions = JSONArray().put(JSONObject().put("type", "create_room_demo")
-                            .put("shade_color", explicitColor ?: "green"))
-                    } else if (asksToEditLamp) {
-                        val storedColor = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
-                            .getString("lamp_shade_color", "green") ?: "green"
-                        sceneActions = JSONArray().put(JSONObject().put("type", "redesign_lamp")
-                            .put("shade_color", explicitColor ?: storedColor))
-                    }
-                }
                 if (sceneActions.length() > 0) {
                     val scenePrefs = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE)
-                    val isNewRoom = (0 until sceneActions.length()).any {
-                        sceneActions.optJSONObject(it)?.optString("type") == "create_room_demo"
-                    }
                     val ack = Regex("(?iu)^\\s*(да|ага|ок|окей|хорошо|верно|именно|yes|yep|okay|ok)[.!?\\s]*$").matches(prompt)
                     val previous = scenePrefs.getString("scene_original_description", "").orEmpty()
                     val meaningful = prompt.length > 12 && !ack
                     val original = when {
-                        isNewRoom && meaningful -> prompt
                         !meaningful -> previous.ifBlank {
                             scenePrefs.getString("visual_review_prompt", "Созданная сцена") ?: "Созданная сцена"
                         }
                         previous.isBlank() -> prompt
                         previous.contains(prompt, ignoreCase = true) -> previous
                         else -> (previous + " " + prompt).takeLast(1600)
-                    }
-                    val explicitColor = requestedLampShadeColor(prompt)
-                    for (i in 0 until sceneActions.length()) {
-                        val action = sceneActions.optJSONObject(i) ?: continue
-                        when (action.optString("type")) {
-                            "create_room_demo" -> if (explicitColor != null) action.put("shade_color", explicitColor)
-                                else if (!action.has("shade_color")) action.put("shade_color", "green")
-                            "redesign_lamp" -> if (explicitColor != null) action.put("shade_color", explicitColor)
-                        }
                     }
                     val editor = scenePrefs.edit()
                         .putBoolean("pending_visual_review", true)
@@ -1786,29 +1758,14 @@ class MainActivity : Activity() {
                     else editor.remove("visual_review_reference")
                     editor.apply()
                 }
-                val forcedRoomAction = (0 until sceneActions.length()).any {
-                    sceneActions.optJSONObject(it)?.optString("type") == "create_room_demo"
-                }
-                val forcedLampAction = (0 until sceneActions.length()).any {
-                    sceneActions.optJSONObject(it)?.optString("type") == "redesign_lamp"
-                }
-                if ((forcedRoomAction || forcedLampAction) &&
-                    (reply.contains("?") || Regex("(?iu)(хотите|какой цвет|какого цвета)").containsMatchIn(reply))) {
-                    reply = if (forcedRoomAction) "Собираю комнату сразу с цветом лампы из твоего запроса."
-                        else "Меняю только лампу; цвет беру из запроса или текущей сцены."
-                    historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
-                }
-runOnUiThread {
-                    AgentAccessibilityService.instance?.onCaptureConsumed()
-                    endScan()
-                    finishLiveActivity(true, if (sceneActions.length() > 0) "Ответ подготовлен. Передаю команды в ASHEN ENGINE." else "Ответ готов и показан ниже.")
-                    appendLiveActivityLog("ГОТОВО", "Ответ модели разобран и проверен.")
+                finishLiveActivity(true, if (sceneActions.length() > 0) "План передан движку. Ожидаю фактический отчёт применения." else "Ответ готов и показан ниже.", if (sceneActions.length() > 0) "SENT" else "DONE")
+                    appendLiveActivityLog("ПЛАН ГОТОВ", "Ответ модели разобран; применение в движке ещё не подтверждено.")
                     pending = actions
                     saveConversationTurn(prompt, historyReply)
-                    addAshenMessage(reply, details, important, watch, imageForRequest)
+                    addEllaMessage(reply, details, important, watch, imageForRequest)
                     if (sceneActions.length() > 0) {
-                        status.text = "ASHEN ENGINE · применяю изменения сцены"
-                        startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java).putExtra("ashen_scene_actions", sceneActions.toString()))
+                        status.text = "ELLA ENGINE · применяю изменения сцены"
+                        startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java).putExtra("ella_scene_actions", sceneActions.toString()))
                     }
                     if (pending.length() > 0) showPlanActions() else if (sceneActions.length() == 0) status.text = "Ожидаю следующую команду"
                 }
@@ -1821,7 +1778,7 @@ runOnUiThread {
                     finishLiveActivity(false, "Ответ не получен. Подробность ошибки приведена ниже.")
                     appendLiveActivityLog("ОШИБКА", "${e.javaClass.simpleName}: $reason", true)
                     status.text = "Ошибка запроса к ИИ"
-                    addMessage("Ashen AI", "Не удалось получить ответ (${e.javaClass.simpleName}). Причина: $reason")
+                    addMessage("Ella", "Не удалось получить ответ (${e.javaClass.simpleName}). Причина: $reason")
                 }
             } finally {
                 requestInFlight.set(false)
@@ -1833,7 +1790,7 @@ runOnUiThread {
         val token = prefs.getString("github_token", "") ?: ""
         if (token.isBlank()) {
             runOnUiThread {
-                addMessage("Ashen AI", "Для запуска агента кода добавь GitHub fine-grained token в Настройки. Нужен доступ только к этому репозиторию с разрешением Actions: Read and write.")
+                addMessage("Ella", "Для запуска агента кода добавь GitHub fine-grained token в Настройки. Нужен доступ только к этому репозиторию с разрешением Actions: Read and write.")
                 status.text = "GitHub не подключён"
             }
             return
@@ -1861,16 +1818,16 @@ runOnUiThread {
             } catch (_: Exception) { "" }
             runOnUiThread {
                 if (code == 204) {
-                    addMessage("Ashen AI", "Задача принята GitHub Actions. Агент проанализирует код, выполнит проверки и при успешном результате создаст Draft PR. Он ничего не объединяет и не публикует автоматически.")
+                    addMessage("Ella", "Задача принята GitHub Actions. Агент проанализирует код, выполнит проверки и при успешном результате создаст Draft PR. Он ничего не объединяет и не публикует автоматически.")
                     status.text = "Агент кода запущен"
                 } else {
-                    addMessage("Ashen AI", "GitHub не принял задачу (HTTP $code). Проверь токен и разрешение Actions: Read and write. " + detail.take(500))
+                    addMessage("Ella", "GitHub не принял задачу (HTTP $code). Проверь токен и разрешение Actions: Read and write. " + detail.take(500))
                     status.text = "Ошибка запуска GitHub-агента"
                 }
             }
         } catch (e: Exception) {
             runOnUiThread {
-                addMessage("Ashen AI", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
+                addMessage("Ella", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
                 status.text = "Ошибка подключения к GitHub"
             }
         } finally {
@@ -1889,7 +1846,7 @@ runOnUiThread {
                 runOnUiThread {
                     finishLiveActivity(false, "GitHub не подключён. Добавь токен с разрешениями Actions и Contents.")
                     appendLiveActivityLog("НАСТРОЙКИ", "Отсутствует GitHub fine-grained token.", true)
-                    addMessage("Ashen AI", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужны Actions: Read and write и Contents: Read and write только для Miclassic/AshenReach3D.")
+                    addMessage("Ella", "Для автономного режима добавь GitHub fine-grained token в Настройки. Нужны Actions: Read and write и Contents: Read and write только для Miclassic/AshenReach3D.")
                     status.text = "GitHub не подключён"
                 }
                 return
@@ -1951,7 +1908,7 @@ runOnUiThread {
                     200, 204 -> {
                         prefs.edit().putLong("autonomous_dispatch_since", dispatchStartedAt)
                             .putLong("autonomous_run_id", -1L).apply()
-                        addMessage("Ashen AI", if (usedRepositoryDispatch) "Основной запуск workflow_dispatch получил HTTP 422, поэтому автономная сессия принята через резервный repository_dispatch. Координатор выберет до $maxTasks задач; результат появится только в Draft PR, без автоматического слияния и релиза." else "Автономная сессия принята GitHub Actions. Координатор выберет до $maxTasks задач; после реализации запустятся сборка, unit-тесты и независимая проверка. Принятые изменения попадут только в Draft PR — автоматического слияния и релиза нет. Здесь появятся этапы GitHub Actions по мере их выполнения.")
+                        addMessage("Ella", if (usedRepositoryDispatch) "Основной запуск workflow_dispatch получил HTTP 422, поэтому автономная сессия принята через резервный repository_dispatch. Координатор выберет до $maxTasks задач; результат появится только в Draft PR, без автоматического слияния и релиза." else "Автономная сессия принята GitHub Actions. Координатор выберет до $maxTasks задач; после реализации запустятся сборка, unit-тесты и независимая проверка. Принятые изменения попадут только в Draft PR — автоматического слияния и релиза нет. Здесь появятся этапы GitHub Actions по мере их выполнения.")
                         playEventSound("start")
                         updateLiveActivity("Агент запущен", "GitHub Actions выполняет задачи. События и ошибки появятся ниже без перезапуска чата.")
                         appendLiveActivityLog("GITHUB ACTIONS", "Автономный запуск принят.")
@@ -1962,13 +1919,13 @@ runOnUiThread {
                         prefs.edit().remove("autonomous_dispatch_since").remove("autonomous_run_id").apply()
                         finishLiveActivity(false, "GitHub не нашёл dispatch bridge в основной ветке.")
                         appendLiveActivityLog("GITHUB HTTP 404", "Проверь workflow и доступ к репозиторию.", true)
-                        addMessage("Ashen AI", "GitHub не нашёл dispatch bridge в основной ветке main. Проверь, что .github/workflows/ashen-agent-dispatch.yml присутствует в Miclassic/AshenReach3D и токен имеет доступ к репозиторию.")
+                        addMessage("Ella", "GitHub не нашёл dispatch bridge в основной ветке main. Проверь, что .github/workflows/ashen-agent-dispatch.yml присутствует в Miclassic/AshenReach3D и токен имеет доступ к репозиторию.")
                         status.text = "Автономный режим ещё не активирован"
                     }
                     403 -> {
                         finishLiveActivity(false, "GitHub отклонил запуск из-за недостаточных прав.")
                         appendLiveActivityLog("GITHUB HTTP 403", detail.take(420), true)
-                        addMessage("Ashen AI", "GitHub отклонил запуск (HTTP 403). Проверь, что fine-grained token имеет Actions: Read and write и Contents: Read and write для этого репозитория. " + detail.take(400))
+                        addMessage("Ella", "GitHub отклонил запуск (HTTP 403). Проверь, что fine-grained token имеет Actions: Read and write и Contents: Read and write для этого репозитория. " + detail.take(400))
                         status.text = "Недостаточно прав GitHub"
                     }
                     422 -> {
@@ -1976,7 +1933,7 @@ runOnUiThread {
                         finishLiveActivity(false, "GitHub отклонил запуск workflow (HTTP 422).")
                         appendLiveActivityLog("GITHUB HTTP 422", detail.take(420), true)
                         playEventSound("error")
-                        addMessage("Ashen AI", "GitHub отклонил основной workflow_dispatch и резервный repository_dispatch (HTTP 422). Ответ резервного запроса: " + detail.take(500) + " Проверь регистрацию bridge в main и разрешение Contents: Read and write у fine-grained token.")
+                        addMessage("Ella", "GitHub отклонил основной workflow_dispatch и резервный repository_dispatch (HTTP 422). Ответ резервного запроса: " + detail.take(500) + " Проверь регистрацию bridge в main и разрешение Contents: Read and write у fine-grained token.")
                         status.text = "GitHub отклонил запуск workflow"
                     }
                     else -> {
@@ -1984,7 +1941,7 @@ runOnUiThread {
                         playEventSound("error")
                         finishLiveActivity(false, "GitHub не принял запуск (HTTP $code).")
                         appendLiveActivityLog("GITHUB HTTP $code", detail.take(420), true)
-                        addMessage("Ashen AI", "GitHub не принял автономную сессию (HTTP $code). " + detail.take(500))
+                        addMessage("Ella", "GitHub не принял автономную сессию (HTTP $code). " + detail.take(500))
                         status.text = "Ошибка запуска автономного режима"
                     }
                 }
@@ -1995,7 +1952,7 @@ runOnUiThread {
                 finishLiveActivity(false, "Не удалось связаться с GitHub.")
                 appendLiveActivityLog("ОШИБКА GITHUB", "${e.javaClass.simpleName}: ${e.message ?: "без подробностей"}", true)
                 playEventSound("error")
-                addMessage("Ashen AI", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
+                addMessage("Ella", "Не удалось связаться с GitHub: " + e.javaClass.simpleName)
                 status.text = "Ошибка подключения к GitHub"
             }
         } finally {
@@ -2011,7 +1968,7 @@ runOnUiThread {
         }
         if (startedAt > 0L) prefs.edit().putLong("autonomous_dispatch_since", startedAt).apply()
         if (liveActivityCard == null) {
-            startLiveActivity("Аша продолжает автономную задачу", "Восстанавливаю мониторинг GitHub Actions в текущем чате.")
+            startLiveActivity("Элла продолжает автономную задачу", "Восстанавливаю мониторинг GitHub Actions в текущем чате.")
             appendLiveActivityLog("МОНИТОРИНГ", "Подключено обновление статуса каждые 5 секунд.")
         }
         if (!activityResumed) return
@@ -2070,7 +2027,7 @@ runOnUiThread {
             connectTimeout = 10000
             readTimeout = 12000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "ASHEN-AI-Progress/1.0")
+            setRequestProperty("User-Agent", "ELLA-AI-Progress/1.0")
         }
         try {
             if (connection.responseCode != 200) return emptyList()
@@ -2150,7 +2107,7 @@ runOnUiThread {
                                     }
                                     appendLiveActivityLog(label, consoleLine, role == "ERROR")
                                     if (role == "ERROR") {
-                                        updateLiveActivity("В автономной задаче обнаружена ошибка", "Аша фиксирует причину отказа и результат выполнения.")
+                                        updateLiveActivity("В автономной задаче обнаружена ошибка", "Элла фиксирует причину отказа и результат выполнения.")
                                         playEventSound("error")
                                     }
                                     else if (role == "DONE") playEventSound("success")
@@ -2198,7 +2155,7 @@ runOnUiThread {
                             updateLiveActivity(
                                 if (failedStep.isNotBlank() || failedJob.isNotBlank()) "Ошибка на этапе выполнения"
                                 else if (allJobsComplete) "Проверки GitHub Actions завершены"
-                                else "Аша выполняет автономную задачу",
+                                else "Элла выполняет автономную задачу",
                                 buildString {
                                     append("Сессия #$runId · завершено этапов: $completedSteps")
                                     if (currentStep.isNotBlank()) append(" · Сейчас: ").append(currentStep)
@@ -2285,7 +2242,7 @@ runOnUiThread {
     private fun executePending() {
         val service = AgentAccessibilityService.instance
         if (service == null && (0 until pending.length()).any { pending.optJSONObject(it)?.optString("type") !in setOf("run_code_agent", "run_autonomous_agent") }) {
-            addMessage("Ashen AI", "Сначала включи «Ashen AI» в настройках специальных возможностей Android, затем вернись сюда.")
+            addMessage("Ella", "Сначала включи «Ella» в настройках специальных возможностей Android, затем вернись сюда.")
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return
         }
         val actions = pending
@@ -2316,7 +2273,7 @@ runOnUiThread {
                     val textToEnter = a.optString("text")
                     android.os.Handler(mainLooper).postDelayed({
                         val entered = AgentAccessibilityService.instance?.inputText(textToEnter) ?: false
-                        addMessage("Ashen AI", (if (entered) "Текст вставлен в поле ввода: " else "Не удалось найти активное поле ввода для текста: ") + a.optString("label", "ввод текста"))
+                        addMessage("Ella", (if (entered) "Текст вставлен в поле ввода: " else "Не удалось найти активное поле ввода для текста: ") + a.optString("label", "ввод текста"))
                     }, 1800)
                     true
                 }
@@ -2324,7 +2281,7 @@ runOnUiThread {
                 "scroll" -> service?.scroll(a.optString("direction", "down")) ?: false
                 else -> false
             }
-            addMessage("Ashen AI", (if (ok) "Выполнено: " else "Не удалось выполнить: ") + a.optString("label", type))
+            addMessage("Ella", (if (ok) "Выполнено: " else "Не удалось выполнить: ") + a.optString("label", type))
         }
         status.text = "Команды обработаны"
     }
@@ -2333,7 +2290,7 @@ runOnUiThread {
     private fun showAgentMemory() {
         val memory = AgentMemory(this)
         val candidates = memory.candidates()
-        val summary = "Проверенные знания: ${memory.verifiedCount()}\nОжидают проверки: ${memory.candidateCount()}\n\nАша сохраняет не переписки, а короткие повторно используемые знания. Веб-факты автоматически становятся проверенными только при наличии двух независимых источников; остальные остаются кандидатами."
+        val summary = "Проверенные знания: ${memory.verifiedCount()}\nОжидают проверки: ${memory.candidateCount()}\n\nЭлла сохраняет не переписки, а короткие повторно используемые знания. Веб-факты автоматически становятся проверенными только при наличии двух независимых источников; остальные остаются кандидатами."
         if (candidates.isEmpty()) {
             android.app.AlertDialog.Builder(this).setTitle("Память и обучение")
                 .setMessage(summary + "\n\nСейчас нет новых кандидатов на проверку.")
@@ -2341,7 +2298,7 @@ runOnUiThread {
             return
         }
         val labels = candidates.map { "[${it.category}] ${it.content.take(110)}" }.toTypedArray()
-        android.app.AlertDialog.Builder(this).setTitle("Память Аши")
+        android.app.AlertDialog.Builder(this).setTitle("Память Эллы")
             .setMessage(summary + "\n\nВыбери кандидат, чтобы подтвердить или отклонить его.")
             .setItems(labels) { _, which ->
                 val item = candidates[which]
@@ -2350,7 +2307,7 @@ runOnUiThread {
                     .setMessage(item.content + "\n\nИсточники: " + item.sources + "\nУверенность модели: " + String.format(Locale.US, "%.0f%%", item.confidence * 100))
                     .setPositiveButton("Подтвердить") { _, _ ->
                         memory.approve(item.id)
-                        addMessage("Ashen AI", "Знание добавлено в проверенную долговременную память.")
+                        addMessage("Ella", "Знание добавлено в проверенную долговременную память.")
                     }
                     .setNegativeButton("Отклонить") { _, _ -> memory.reject(item.id) }
                     .setNeutralButton("Назад", null).show()
@@ -2378,7 +2335,7 @@ runOnUiThread {
             isChecked = prefs.getBoolean("event_sounds", true)
         }
         box.addView(groqKey); box.addView(openRouterKey); box.addView(modelInfo); box.addView(githubToken); box.addView(eventSounds)
-        android.app.AlertDialog.Builder(this).setTitle("Настройки Ashen AI").setView(box)
+        android.app.AlertDialog.Builder(this).setTitle("Настройки Ella").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
                 val groqValue = groqKey.text.toString().trim()
                 val openRouterValue = openRouterKey.text.toString().trim()
