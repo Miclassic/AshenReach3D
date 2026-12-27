@@ -45,6 +45,52 @@ object ProviderDiagnosticsFormatter {
     fun shouldRetryIncompleteReview(attempts: List<ProviderAttemptRecord>): Boolean =
         attempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }
 
+    /**
+     * Recovers complete procedural_mesh objects from a creation response truncated by the
+     * output-token limit (finish_reason=length). Scans the scene_actions array prefix with
+     * string-aware brace matching and keeps only fully closed, parseable geometry objects,
+     * so a truncated plan still builds something instead of nothing. Returns a minimal valid
+     * JSON payload, or null when nothing complete can be recovered.
+     */
+    fun salvageTruncatedSceneActions(content: String): String? {
+        val key = content.indexOf("\"scene_actions\"")
+        if (key < 0) return null
+        val start = content.indexOf('[', key)
+        if (start < 0) return null
+        val items = mutableListOf<org.json.JSONObject>()
+        var i = start + 1
+        while (i < content.length) {
+            while (i < content.length && (content[i].isWhitespace() || content[i] == ',')) i++
+            if (i >= content.length || content[i] == ']') break
+            if (content[i] != '{') break
+            var depth = 0; var inStr = false; var esc = false; var j = i
+            while (j < content.length) {
+                val c = content[j]
+                if (inStr) {
+                    if (esc) esc = false
+                    else if (c == '\\') esc = true
+                    else if (c == '"') inStr = false
+                } else {
+                    when (c) {
+                        '"' -> inStr = true
+                        '{' -> depth++
+                        '}' -> { depth--; if (depth == 0) { j++; break } }
+                    }
+                }
+                j++
+            }
+            if (depth != 0) break
+            val obj = try { org.json.JSONObject(content.substring(i, j)) } catch (_: Exception) { null }
+            if (obj != null && obj.optString("type") == "procedural_mesh") items.add(obj)
+            i = j
+        }
+        if (items.isEmpty()) return null
+        return org.json.JSONObject()
+            .put("reply", "Создание продолжено: часть деталей восстановлена из обрезанного ответа.")
+            .put("scene_actions", org.json.JSONArray(items))
+            .toString()
+    }
+
     const val SYSTEM_ANDROID_MARKER = "Разрешённые Android-действия:"
     const val SYSTEM_SCENE_MARKER = "Для ELLA ENGINE, если пользователь явно просит создать"
     const val SYSTEM_MEMORY_MARKER = "У тебя есть собственная долговременная память"
