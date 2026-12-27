@@ -94,6 +94,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var gizmoOverlay: TransformGizmoView? = null
     private val gizmoModeButtons = mutableListOf<TextView>()
+    private val diagnosticTransformSnapshots = mutableMapOf<Int, String>()
+    private val diagnosticTransformTimes = mutableMapOf<Int, Long>()
+    private val diagnosticTransformScales = mutableMapOf<Int, Float>()
 
     private inner class CameraJoystick(context: android.content.Context) : View(context) {
         private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x553f4854 }
@@ -167,6 +170,54 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             cornerRadius = dp(radius).toFloat()
         }
 
+    private fun showDiagnosticsDialog() {
+        val content = TextView(this).apply {
+            textSize = 11f
+            setTextColor(0xffe0e0e0.toInt())
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            text = "Сохраняются последние 120 событий Studio и Java/Kotlin-сбоев.\n" +
+                "При нативном SIGSEGV журнал покажет последние действия, но Android не гарантирует передачу приложению native stack trace.\n\n" +
+                StudioDiagnostics.read(this@EngineStudioActivity)
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(content, android.widget.ScrollView.LayoutParams(-1, -2))
+            minimumHeight = dp(320)
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Журнал диагностики")
+            .setView(scroll)
+            .setNegativeButton("Очистить", null)
+            .setNeutralButton("Копировать", null)
+            .setPositiveButton("Закрыть", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                    "ASHEN ENGINE diagnostics", StudioDiagnostics.read(this)
+                ))
+                android.widget.Toast.makeText(this, "Журнал скопирован", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Очистить журнал?")
+                    .setMessage("Все сохранённые диагностические события будут удалены.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Очистить") { _, _ ->
+                        StudioDiagnostics.clear(this)
+                        StudioDiagnostics.record(this, "INFO", "Журнал очищен")
+                        content.text = "Сохраняются последние 120 событий Studio и Java/Kotlin-сбоев.\n" +
+                            "При нативном SIGSEGV журнал покажет последние действия, но Android не гарантирует передачу приложению native stack trace.\n\n" +
+                            StudioDiagnostics.read(this)
+                    }
+                    .show()
+            }
+        }
+        dialog.show()
+    }
+
     private fun label(value: String, size: Float, color: Int) = TextView(this).apply {
         text = value
         textSize = size
@@ -175,8 +226,16 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StudioDiagnostics.record(this, "STUDIO", "Открытие Studio · Android " + android.os.Build.VERSION.RELEASE +
+            " · SDK " + android.os.Build.VERSION.SDK_INT + " · " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
         restoreScene()
         syncSceneToNative()
+        val meshObjects = sceneObjects.filter { it.meshData != null }
+        StudioDiagnostics.record(this, "SCENE", "Загружено объектов: " + sceneObjects.size +
+            " · custom mesh: " + meshObjects.size +
+            " · вершин: " + meshObjects.sumOf { it.meshData?.positions?.size?.div(3) ?: 0 } +
+            " · треугольников: " + meshObjects.sumOf { it.meshData?.indices?.size?.div(3) ?: 0 } +
+            " · выбран ID: " + (activeObjectId ?: -1))
         window.statusBarColor = Color.rgb(33, 33, 33)
         window.navigationBarColor = Color.rgb(33, 33, 33)
         window.decorView.systemUiVisibility = 0
@@ -238,16 +297,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         header.addView(save, LinearLayout.LayoutParams(dp(42), dp(44)).apply { marginEnd = dp(6) })
-        val more = label("⋯", 25f, 0xffe6e6e6.toInt()).apply {
+        val more = label("LOG", 10f, 0xffe6e6e6.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff303030.toInt(), 14)
-            contentDescription = "Информация о Studio"
-            setOnClickListener {
-                android.app.AlertDialog.Builder(this@EngineStudioActivity)
-                    .setTitle("ASHEN ENGINE Studio")
-                    .setMessage(status.text.toString())
-                    .setPositiveButton("ОК", null)                    .show()
-            }
+            contentDescription = "Открыть журнал диагностики"
+            setOnClickListener { showDiagnosticsDialog() }
         }
         header.addView(more, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
@@ -1608,16 +1662,23 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        StudioDiagnostics.record(this, "VULKAN", "Surface уничтожена")
         surfaceReady = false
         stopRenderer()
     }
 
     private fun startRenderer(holder: SurfaceHolder) {
         stopRenderer()
+        StudioDiagnostics.record(this, "VULKAN", "Запуск render thread")
         running = true
         val surface = holder.surface
         renderThread = Thread({
-            val created = try { NativeEngineBridge.nativeCreateSurface(surface) } catch (_: Throwable) { false }
+            val created = try { NativeEngineBridge.nativeCreateSurface(surface) } catch (error: Throwable) {
+                StudioDiagnostics.record(applicationContext, "VULKAN ERROR", "nativeCreateSurface: " + error.javaClass.simpleName + ": " + (error.message ?: "без подробностей"))
+                false
+            }
+            StudioDiagnostics.record(applicationContext, if (created) "VULKAN" else "VULKAN ERROR",
+                "nativeCreateSurface=" + created + " · " + (try { NativeEngineBridge.nativeGetStatus() } catch (_: Throwable) { "status недоступен" }))
             runOnUiThread {
                 status.text = try { NativeEngineBridge.nativeGetStatus() }
                     catch (_: Throwable) { if (created) "Vulkan renderer создан" else "Ошибка инициализации Vulkan" }
@@ -1628,6 +1689,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 var metricsFrameCount = 0
                 var metricsCpuNanos = 0L
                 var lastStatusUpdate = 0L
+                var lastLoggedNativeStatus = ""
+                var frameFailureLogged = false
                 while (running && surfaceReady && surface.isValid) {
                     val frameStart = System.nanoTime()
                     val motionNow = frameStart
@@ -1652,7 +1715,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
                         } catch (_:Throwable) {}
                     }
-                    val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (_: Throwable) { false }
+                    val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (error: Throwable) {
+                        if (!frameFailureLogged) StudioDiagnostics.record(applicationContext, "VULKAN ERROR",
+                            "nativeRenderFrame exception: " + error.javaClass.simpleName + ": " + (error.message ?: "без подробностей"))
+                        false
+                    }
+                    if (!frameOk && !frameFailureLogged) {
+                        StudioDiagnostics.record(applicationContext, "VULKAN ERROR", "nativeRenderFrame вернул false; дальнейшие повторы будут объединены")
+                        frameFailureLogged = true
+                    } else if (frameOk) frameFailureLogged = false
                     val renderNanos = System.nanoTime() - frameStart
                     val nowMillis = System.currentTimeMillis()
                     if (frameOk) {
@@ -1663,6 +1734,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         lastStatusUpdate = nowMillis
                         val nativeStatus = try { NativeEngineBridge.nativeGetStatus() }
                             catch (_: Throwable) { "Не удалось получить Vulkan status" }
+                        if (nativeStatus != lastLoggedNativeStatus) {
+                            StudioDiagnostics.record(applicationContext, "VULKAN STATUS", nativeStatus)
+                            lastLoggedNativeStatus = nativeStatus
+                        }
                         runOnUiThread { status.text = nativeStatus }
                     }
                     val metricsNow = System.nanoTime()
@@ -2241,6 +2316,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         gizmoOverlay?.visibility = if (cameraControlMode) View.GONE else View.VISIBLE
         gizmoOverlay?.invalidate()
         val selected = selectedSceneObject()
+        StudioDiagnostics.record(this, "SELECT", "Выбран объект #" + selected.id + " · " + selected.name + " · scale=" + inspectorNumber(selected.scale))
         refreshInspector()
         transformSliders.forEach { it.isEnabled = true }
         try { NativeEngineBridge.nativeSetActiveObject(objectId) } catch (_: Throwable) {}
@@ -2392,11 +2468,30 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val selected = sceneObjects.firstOrNull { it.id==activeObjectId } ?: return
         resolveSceneCollisions(selected)
         refreshInspector()
+        val now = System.currentTimeMillis()
+        val snapshot = String.format(java.util.Locale.US,
+            "#%d %s · pos=(%.3f, %.3f, %.3f) · rot=(%.1f, %.1f, %.1f)° · scale=%.3f",
+            selected.id, selected.name, selected.x, selected.y, selected.z,
+            Math.toDegrees(selected.rotationX.toDouble()), Math.toDegrees(selected.rotationY.toDouble()),
+            Math.toDegrees(selected.rotationZ.toDouble()), selected.scale)
+        val previousSnapshot = diagnosticTransformSnapshots[selected.id]
+        val previousScale = diagnosticTransformScales[selected.id]
+        val lastLoggedAt = diagnosticTransformTimes[selected.id] ?: 0L
+        val scaleDelta = if (previousScale == null) Float.POSITIVE_INFINITY else kotlin.math.abs(selected.scale - previousScale)
+        if (snapshot != previousSnapshot && (previousSnapshot == null || scaleDelta >= 0.025f || now - lastLoggedAt >= 900L)) {
+            StudioDiagnostics.record(this, "TRANSFORM", snapshot)
+            diagnosticTransformSnapshots[selected.id] = snapshot
+            diagnosticTransformScales[selected.id] = selected.scale
+            diagnosticTransformTimes[selected.id] = now
+        }
         try {
             NativeEngineBridge.nativeSetObjectTransform(
                 selected.id, selected.x, selected.y, selected.z, selected.rotationX, selected.rotationY, selected.rotationZ, selected.scale
             )
-        } catch (_: Throwable) {}
+        } catch (error: Throwable) {
+            StudioDiagnostics.record(this, "JNI ERROR", "nativeSetObjectTransform для #" + selected.id + ": " +
+                error.javaClass.simpleName + ": " + (error.message ?: "без подробностей"))
+        }
         try { NativeEngineBridge.nativeSetContactObject(if (showContactHighlight) contactObjectId(selected) else -1) } catch (_:Throwable) {}
         gizmoOverlay?.invalidate()
         if (transformSliders.size == 4 && activeObjectId!=null) {
@@ -2418,6 +2513,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
+        StudioDiagnostics.record(this, "LIFECYCLE", "Studio onPause · объектов: " + sceneObjects.size)
         saveScene()
         stopRenderer()
         super.onPause()
@@ -2430,6 +2526,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        StudioDiagnostics.record(this, "LIFECYCLE", "Studio onDestroy · объектов: " + sceneObjects.size)
         saveScene()
         stopRenderer()
         super.onDestroy()
