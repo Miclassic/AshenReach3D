@@ -1556,6 +1556,12 @@ class MainActivity : Activity() {
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))
                 runOnUiThread { appendLiveActivityLog("МОДЕЛЬ", "Запрос передан диспетчеру Groq/OpenRouter.") }
+                if (isViewportReview) {
+                    // A vision review must attempt both providers even if a recent rate-limit
+                    // put them in cooldown; otherwise the review silently becomes unavailable.
+                    providerCooldownUntil.remove(ProviderDiagnosticsFormatter.cooldownKey("Groq", "qwen/qwen3.8-27b"))
+                    providerCooldownUntil.remove(ProviderDiagnosticsFormatter.cooldownKey("OpenRouter", "openrouter/free"))
+                }
                 var (code, raw, activeProvider) = executeProviderRequest(body, allowReducedPayloadRetry = true, salvageTruncated = true)
                 runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "$activeProvider · HTTP $code", code !in 200..299) }
                 if (code == 413 && imageForModel == null) {
@@ -1896,7 +1902,7 @@ class MainActivity : Activity() {
                     val replanMessages = JSONArray(messages.toString())
                         .put(JSONObject().put("role", "assistant").put("content", parsed.toString()))
                         .put(JSONObject().put("role", "user").put("content",
-                            "Предыдущий ответ не дал достаточной геометрии. Верни СЕЙЧАС только JSON с непустым scene_actions: полная конструкция запрошенного предмета (все необходимые детали; для составных предметов не менее 12 деталей) через поддерживаемые типы procedural_mesh/set_mesh/add_object с координатами и assembly_id. Не выдумывай типы операций и не описывай план словами."))
+                            "Предыдущий ответ не дал достаточной геометрии. Верни СЕЙЧАС только JSON с непустым scene_actions: полная конструкция запрошенного предмета (все необходимые детали; для составных предметов не менее 12 деталей) через поддерживаемые типы procedural_mesh/set_mesh/add_object с координатами и assembly_id. Не выдумывай типы операций и не описывай план словами. Пример формата (клавиатура): {\"scene_actions\":[{\"type\":\"procedural_mesh\",\"shape\":\"rounded_box\",\"name\":\"corpus\",\"width\":0.44,\"height\":0.03,\"depth\":0.15,\"x\":0,\"y\":0.015,\"z\":0,\"material\":\"black\",\"assembly_id\":\"kb\"},{\"type\":\"procedural_mesh\",\"shape\":\"beveled_box\",\"width\":0.018,\"height\":0.012,\"depth\":0.018,\"x\":-0.19,\"y\":0.036,\"z\":-0.05,\"material\":\"gold\",\"assembly_id\":\"kb\",\"segments\":1}, ...повторяй кейкапы сеткой 3 ряда x 8 колонок, шаг 0.024 по x и 0.024 по z, пробел шире...]}. Материал клавиш=gold если просят золото, корпус=black/gray если тёмный; НЕ выбирай green/wood произвольно. Для бежевой двери полотно=cream или ivory, не wood."))
                     val replanBody = JSONObject(body.toString()).put("messages", replanMessages)
                     try {
                         val (recode, reraw, _) = executeProviderRequest(replanBody, allowReducedPayloadRetry = true, salvageTruncated = true, excludedProvider = activeProvider)
