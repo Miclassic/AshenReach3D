@@ -1,33 +1,33 @@
-name: Build Ashen AI APK
+name: Build Ella Engine APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, ashen-engine-foundation, 'ashen/**']
+    branches: [main, ella-engine-foundation, 'ella/**']
     paths:
       - 'app/**'
       - '*.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/**'
-      - '.github/ashen_agent/**'
+      - '.github/ella_agent/**'
   push:
-    branches: [main, ashen-engine-foundation, 'ashen/**']
+    branches: [main, ella-engine-foundation, 'ella/**']
     paths:
       - 'app/**'
       - '*.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/**'
-      - '.github/ashen_agent/**'
+      - '.github/ella_agent/**'
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Validate autonomous agent Python syntax
-        run: python3 -m py_compile .github/ashen_agent/repair.py .github/ashen_agent/autonomous.py
+        run: python3 -m py_compile .github/ella_agent/repair.py .github/ella_agent/autonomous.py
       - name: Test autonomous planner response parsing
-        run: python3 -m unittest discover -s .github/ashen_agent -p 'test_*.py' -v
+        run: python3 -m unittest discover -s .github/ella_agent -p 'test_*.py' -v
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -38,20 +38,20 @@ jobs:
       - name: Restore permanent signing key
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
-          KEYSTORE_BASE64: ${{ secrets.ASHEN_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ASHEN_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ASHEN_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ASHEN_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ELLA_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ELLA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ELLA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ELLA_KEY_PASSWORD }}
         run: |
-          test -n "$KEYSTORE_BASE64" || (echo "Missing ASHEN_KEYSTORE_BASE64 secret" && exit 1)
-          test -n "$KEYSTORE_PASSWORD" || (echo "Missing ASHEN_KEYSTORE_PASSWORD secret" && exit 1)
-          test -n "$KEY_ALIAS" || (echo "Missing ASHEN_KEY_ALIAS secret" && exit 1)
-          test -n "$KEY_PASSWORD" || (echo "Missing ASHEN_KEY_PASSWORD secret" && exit 1)
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ashen-release.jks"
-          echo "ASHEN_KEYSTORE_PATH=$RUNNER_TEMP/ashen-release.jks" >> "$GITHUB_ENV"
-          echo "ASHEN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "ASHEN_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "ASHEN_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::warning::Permanent signing secrets are not configured. The APK will use the temporary Android debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ella-release.jks"
+          echo "ELLA_KEYSTORE_PATH=$RUNNER_TEMP/ella-release.jks" >> "$GITHUB_ENV"
+          echo "ELLA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ELLA_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ELLA_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Install GLSL compiler and SPIR-V validator
         run: sudo apt-get update && sudo apt-get install -y glslang-tools
       - name: Compile and validate Vulkan shaders
@@ -71,13 +71,13 @@ jobs:
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           unzip -l "$APK" > "$RUNNER_TEMP/apk-contents.txt"
-          grep -q 'lib/arm64-v8a/libashen_engine.so' "$RUNNER_TEMP/apk-contents.txt"
-          grep -q 'lib/armeabi-v7a/libashen_engine.so' "$RUNNER_TEMP/apk-contents.txt"
+          grep -q 'lib/arm64-v8a/libella_engine.so' "$RUNNER_TEMP/apk-contents.txt"
+          grep -q 'lib/armeabi-v7a/libella_engine.so' "$RUNNER_TEMP/apk-contents.txt"
           echo "Verified native engine libraries for arm64-v8a and armeabi-v7a"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
-          name: AshenAI-debug
+          name: EllaEngine-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

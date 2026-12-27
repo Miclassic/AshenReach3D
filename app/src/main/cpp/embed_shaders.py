@@ -24,7 +24,7 @@ def emit(name, values):
 vertex = words(vertex_path)
 fragment = words(fragment_path)
 output_path.write_text(
-    "#pragma once\n#include <cstdint>\nnamespace ashen::shaders {\n"
+    "#pragma once\n#include <cstdint>\nnamespace ella::shaders {\n"
     + emit("kVertex", vertex) + "\n"
     + emit("kFragment", fragment) + "\n"
     + "}\n",

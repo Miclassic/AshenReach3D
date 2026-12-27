@@ -8,21 +8,23 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+val stableKeystorePath = System.getenv("ELLA_KEYSTORE_PATH")
+val stableKeystorePassword = System.getenv("ELLA_KEYSTORE_PASSWORD")
+val stableKeyAlias = System.getenv("ELLA_KEY_ALIAS")
+val stableKeyPassword = System.getenv("ELLA_KEY_PASSWORD")
+
 val hasStableSigning = listOf(
-    System.getenv("ASHEN_KEYSTORE_PATH"),
-    System.getenv("ASHEN_KEYSTORE_PASSWORD"),
-    System.getenv("ASHEN_KEY_ALIAS"),
-    System.getenv("ASHEN_KEY_PASSWORD")
+    stableKeystorePath, stableKeystorePassword, stableKeyAlias, stableKeyPassword
 ).all { !it.isNullOrBlank() }
 
 android {
-    namespace = "com.ashen.ai"
+    namespace = "com.ella.ai"
     compileSdk = 35
 
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.ashen.ai"
+        applicationId = "com.ella.ai"
         minSdk = 26
         targetSdk = 35
         versionCode = 2
@@ -45,10 +47,10 @@ android {
     signingConfigs {
         if (hasStableSigning) {
             create("stable") {
-                storeFile = file(System.getenv("ASHEN_KEYSTORE_PATH")!!)
-                storePassword = System.getenv("ASHEN_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ASHEN_KEY_ALIAS")
-                keyPassword = System.getenv("ASHEN_KEY_PASSWORD")
+                storeFile = file(stableKeystorePath!!)
+                storePassword = stableKeystorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPassword
             }
         }
     }

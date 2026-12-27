@@ -75,7 +75,7 @@ void setStatus(const std::string& value) {
     std::lock_guard<std::mutex> lock(g_statusMutex);
     if (g_status != value) {
         g_status = value;
-        __android_log_print(ANDROID_LOG_INFO, "AshenVulkan", "%s", value.c_str());
+        __android_log_print(ANDROID_LOG_INFO, "EllaVulkan", "%s", value.c_str());
     }
 }
 
@@ -169,6 +169,7 @@ std::vector<SceneObject> g_sceneObjects = {
     {103, {1.65f,0.0f,0.0f,0.0f,5.78f,0.0f,0.48f}}
 };
 int g_selectedObjectId = 102;
+std::vector<int> g_selectedObjectIds = {102};
 int g_contactObjectId = -1;
 // One local lamp light for the room demo. Access is protected by g_sceneMutex.
 bool g_pointLightEnabled = false;
@@ -224,51 +225,70 @@ void transformObjectPoint(const float point[3], const ObjectTransform& transform
 }
 std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
     std::vector<MeshTriangle> triangles;
-    auto add=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c){
+    auto addUv=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c,
+                   std::array<float,2> uva,std::array<float,2> uvb,std::array<float,2> uvc){
         const std::array<float,3> ab{b[0]-a[0],b[1]-a[1],b[2]-a[2]};
         const std::array<float,3> ac{c[0]-a[0],c[1]-a[1],c[2]-a[2]};
         std::array<float,3> n{ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]};
         const float length=std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
         if(length>1e-8f) for(float& component:n) component/=length;
-        triangles.push_back({MeshCorner{a,n},MeshCorner{b,n},MeshCorner{c,n}});
+        triangles.push_back({MeshCorner{a,n,uva},MeshCorner{b,n,uvb},MeshCorner{c,n,uvc}});
     };
     if(meshType==1) {
         constexpr int rings=12,segments=20; constexpr float pi=3.14159265358979323846f;
-        for(int r=0;r<rings;++r) for(int s=0;s<segments;++s) {
+        for(int r=0;r<rings;++r) for(int segment=0;segment<segments;++segment) {
             const float p0=-pi*0.5f+pi*static_cast<float>(r)/rings,p1=-pi*0.5f+pi*static_cast<float>(r+1)/rings;
-            const float t0=2*pi*static_cast<float>(s)/segments,t1=2*pi*static_cast<float>(s+1)/segments;
+            const float t0=2*pi*static_cast<float>(segment)/segments,t1=2*pi*static_cast<float>(segment+1)/segments;
+            const float u0=static_cast<float>(segment)/segments,u1=static_cast<float>(segment+1)/segments;
+            const float v0=static_cast<float>(r)/rings,v1=static_cast<float>(r+1)/rings;
             auto point=[](float p,float t){return std::array<float,3>{std::cos(p)*std::cos(t),std::sin(p),std::cos(p)*std::sin(t)};};
             auto a=point(p0,t0),b=point(p0,t1),c=point(p1,t1),d=point(p1,t0);
-            if(r>0)add(a,b,d); if(r<rings-1)add(b,c,d);
+            if(r>0) addUv(a,b,d,{u0,v0},{u1,v0},{u0,v1});
+            if(r<rings-1) addUv(b,c,d,{u1,v0},{u1,v1},{u0,v1});
         }
     } else if(meshType==2) {
         constexpr int segments=24; constexpr float tau=6.28318530717958647692f;
         for(int i=0;i<segments;++i) {
             const float a=tau*static_cast<float>(i)/segments,b=tau*static_cast<float>(i+1)/segments;
+            const float u0=static_cast<float>(i)/segments,u1=static_cast<float>(i+1)/segments;
             std::array<float,3> ba{std::cos(a),-1,std::sin(a)},bb{std::cos(b),-1,std::sin(b)};
             std::array<float,3> ta{std::cos(a),1,std::sin(a)},tb{std::cos(b),1,std::sin(b)};
-            add(ba,bb,tb);add(ba,tb,ta);add({0,-1,0},bb,ba);add({0,1,0},ta,tb);
+            addUv(ba,bb,tb,{u0,0},{u1,0},{u1,1});
+            addUv(ba,tb,ta,{u0,0},{u1,1},{u0,1});
+            const std::array<float,2> center{0.5f,0.5f};
+            const std::array<float,2> uvBa{0.5f+0.5f*std::cos(a),0.5f+0.5f*std::sin(a)};
+            const std::array<float,2> uvBb{0.5f+0.5f*std::cos(b),0.5f+0.5f*std::sin(b)};
+            addUv({0,-1,0},bb,ba,center,uvBb,uvBa);
+            addUv({0,1,0},ta,tb,center,uvBa,uvBb);
         }
     } else if(meshType==3) {
-        add({-10,0,-10},{10,0,10},{10,0,-10});add({-10,0,-10},{-10,0,10},{10,0,10});
+        addUv({-10,0,-10},{10,0,10},{10,0,-10},{0,0},{1,1},{1,0});
+        addUv({-10,0,-10},{-10,0,10},{10,0,10},{0,0},{0,1},{1,1});
     } else {
         const float f[6][4][3]={
           {{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}},{{1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1}},
           {{1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1}},{{-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1}},
           {{-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1}},{{-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1}}};
-        for(const auto& q:f){std::array<float,3>a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]},c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};add(a,b,c);add(a,c,d);}    }
+        const std::array<float,2> uv0{0,0},uv1{1,0},uv2{1,1},uv3{0,1};
+        for(const auto& q:f){
+            std::array<float,3> a{q[0][0],q[0][1],q[0][2]},b{q[1][0],q[1][1],q[1][2]};
+            std::array<float,3> c{q[2][0],q[2][1],q[2][2]},d{q[3][0],q[3][1],q[3][2]};
+            addUv(a,b,c,uv0,uv1,uv2);addUv(a,c,d,uv0,uv2,uv3);
+        }
+    }
     return triangles;
 }
 std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* drawBatches = nullptr) {
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
     struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;std::array<float,3> normal{0.0f,1.0f,0.0f};float localLamp=0.0f;};
-    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
-    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;zoom=g_zoom;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
+    float yaw,pitch,cameraX,cameraY,cameraZ;
+    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
     // Keep scene objects in place while building this frame. Copying SceneObject here
     // deep-copied every custom triangle mesh on every frame, causing avoidable CPU spikes.
     std::lock_guard<std::mutex> sceneLock(g_sceneMutex);
     const auto& objects = g_sceneObjects;
     const int selectedId = g_selectedObjectId;
+    const std::vector<int> selectedIds = g_selectedObjectIds;
     const int contactId = g_contactObjectId;
     std::vector<Vertex> out;out.reserve(objects.size()*144);
     static const std::array<std::vector<MeshTriangle>,4> primitiveMeshes = [] {
@@ -315,10 +335,12 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                         lampContribution=g_pointLightIntensity*lambert*attenuation*attenuation;
                     }
                 }
-                polygon.push_back({rx,ry,4.2f/zoom-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution});
+                polygon.push_back({rx,ry,-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution});
             }
             polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
-            const bool contact=object.id==contactId;const float boost=object.id==selectedId?1.04f:0.90f;
+            const bool contact=object.id==contactId;
+            const bool selected=object.id==selectedId || std::find(selectedIds.begin(),selectedIds.end(),object.id)!=selectedIds.end();
+            const float boost=selected?1.04f:0.90f;
             const float groundColor[3]={0.20f,0.48f,0.25f};
             const float sunColor[3]={1.0f,0.78f,0.20f};
             const float customColor[3]={0.78f,0.78f,0.78f};
@@ -385,21 +407,21 @@ bool createTriangleResources(Renderer& r) {
     vkUnmapMemory(r.device, r.vertexMemory);
 
     VkShaderModuleCreateInfo vertexInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    vertexInfo.codeSize = sizeof(ashen::shaders::kVertex);
-    vertexInfo.pCode = ashen::shaders::kVertex;
+    vertexInfo.codeSize = sizeof(ella::shaders::kVertex);
+    vertexInfo.pCode = ella::shaders::kVertex;
     VkShaderModule vertexShader = VK_NULL_HANDLE;
     VkResult vertexModuleResult = vkCreateShaderModule(r.device, &vertexInfo, nullptr, &vertexShader);
     if (!ok(vertexModuleResult)) {
-        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Vertex shader module creation failed: %d", vertexModuleResult);
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Vertex shader module creation failed: %d", vertexModuleResult);
         return false;
     }
     VkShaderModuleCreateInfo fragmentInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    fragmentInfo.codeSize = sizeof(ashen::shaders::kFragment);
-    fragmentInfo.pCode = ashen::shaders::kFragment;
+    fragmentInfo.codeSize = sizeof(ella::shaders::kFragment);
+    fragmentInfo.pCode = ella::shaders::kFragment;
     VkShaderModule fragmentShader = VK_NULL_HANDLE;
     VkResult fragmentModuleResult = vkCreateShaderModule(r.device, &fragmentInfo, nullptr, &fragmentShader);
     if (!ok(fragmentModuleResult)) {
-        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Fragment shader module creation failed: %d", fragmentModuleResult);
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Fragment shader module creation failed: %d", fragmentModuleResult);
         vkDestroyShaderModule(r.device, vertexShader, nullptr);
         return false;
     }
@@ -473,7 +495,7 @@ bool createTriangleResources(Renderer& r) {
         : VK_ERROR_INITIALIZATION_FAILED;
     const bool pipelineOk = layoutOk && ok(pipelineResult);
     if (!pipelineOk) {
-        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Graphics pipeline creation failed: %d", pipelineResult);
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Graphics pipeline creation failed: %d", pipelineResult);
     }
     vkDestroyShaderModule(r.device, vertexShader, nullptr);
     vkDestroyShaderModule(r.device, fragmentShader, nullptr);
@@ -618,7 +640,7 @@ bool createSwapchain(Renderer& r) {
     if (!ok(vkCreateSampler(r.device, &samplerInfo, nullptr, &r.textureSampler))) return false;
     setStatus("Swapchain и render pass созданы; создание vertex buffer и graphics pipeline...");
     if (!createTriangleResources(r)) {
-        __android_log_print(ANDROID_LOG_ERROR, "AshenVulkan", "Triangle resources or graphics pipeline creation failed");
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Triangle resources or graphics pipeline creation failed");
         return false;
     }
 
@@ -651,7 +673,7 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
     setStatus("Создание Vulkan instance...");
     const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "ASHEN ENGINE Studio"; app.apiVersion = VK_API_VERSION_1_0;
+    app.pApplicationName = "ELLA ENGINE Studio"; app.apiVersion = VK_API_VERSION_1_0;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app; ici.enabledExtensionCount = 2; ici.ppEnabledExtensionNames = extensions;
     VkResult instanceResult = vkCreateInstance(&ici, nullptr, &r.instance);
@@ -889,7 +911,7 @@ void destroyRenderer(Renderer& r) {
 } // namespace
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jobject surface) {
+Java_com_ella_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jobject surface) {
     auto* window = ANativeWindow_fromSurface(env, surface);
     if (!window) { setStatus("ОШИБКА: Android не предоставил ANativeWindow"); return JNI_FALSE; }
     destroyRenderer(g_renderer);
@@ -905,7 +927,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, j
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     Renderer& renderer = g_renderer;
     if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
     VkResult waitResult = vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL);
@@ -986,7 +1008,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat yaw, jfloat pitch, jfloat zoom) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat yaw, jfloat pitch, jfloat zoom) {
     std::lock_guard<std::mutex> lock(g_cameraMutex);
     g_yaw = yaw;
     g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
@@ -994,7 +1016,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat ya
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, jfloat x, jfloat y, jfloat z) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, jfloat x, jfloat y, jfloat z) {
     std::lock_guard<std::mutex> lock(g_cameraMutex);
     g_cameraX=std::clamp(static_cast<float>(x),-100.0f,100.0f);
     g_cameraY=std::clamp(static_cast<float>(y),-100.0f,100.0f);
@@ -1003,74 +1025,119 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, j
 
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat ndcX, jfloat ndcY) {
-    float yaw,pitch,zoom,cameraX,cameraY,cameraZ;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; zoom=g_zoom; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
+Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat ndcX, jfloat ndcY) {
+    float yaw,pitch,cameraX,cameraY,cameraZ;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
-    const float viewOriginZ=4.2f/zoom;
     float viewportAspect;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect=g_viewportAspect; }
     const float viewDirX=ndcX*viewportAspect/1.55f,viewDirY=-ndcY/1.55f,viewDirZ=-1.0f;
     auto inverseCamera=[&](float vx,float vy,float vz,float& wx,float& wy,float& wz) {
         const float rz=-vy*sp+vz*cp;
         wx=vx*cy+rz*sy; wy=vy*cp+vz*sp; wz=-vx*sy+rz*cy;
     };
-    float ox,oy,oz,dx,dy,dz;
-    inverseCamera(0.0f,0.0f,viewOriginZ,ox,oy,oz);
-    ox+=cameraX;oy+=cameraY;oz+=cameraZ;
+    float dx,dy,dz;
     inverseCamera(viewDirX,viewDirY,viewDirZ,dx,dy,dz);
     std::vector<SceneObject> objects;
     { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    static const std::array<std::vector<MeshTriangle>,4> primitiveMeshes=[] {
+        std::array<std::vector<MeshTriangle>,4> meshes;
+        for(int type=0;type<4;++type) meshes[static_cast<size_t>(type)]=buildPrimitiveMesh(type);
+        return meshes;
+    }();
     float closest=1.0e30f; int pickedId=-1;
     for(const auto& object:objects) {
         const auto& t=object.transform;
-        const float cx=std::cos(t.rotationX),sx=std::sin(t.rotationX),cy=std::cos(t.rotationY),sy=std::sin(t.rotationY),cz=std::cos(t.rotationZ),sz=std::sin(t.rotationZ);
+        const float cx=std::cos(t.rotationX),sx=std::sin(t.rotationX);
+        const float oy=std::cos(t.rotationY),syObj=std::sin(t.rotationY);
+        const float cz=std::cos(t.rotationZ),sz=std::sin(t.rotationZ);
         const float inv=1.0f/t.scale;
         auto inverseObject=[&](float wx,float wy,float wz,bool point,float out[3]){
-            float px=point?wx-t.x:wx,py=point?wy-t.y:wy,pz=point?wz-t.z:wz;
+            const float px=point?wx-t.x:wx,py=point?wy-t.y:wy,pz=point?wz-t.z:wz;
             const float x1=px*cz+py*sz,y1=-px*sz+py*cz;
-            const float x2=x1*cy-pz*sy,z2=x1*sy+pz*cy;
+            const float x2=x1*oy-pz*syObj,z2=x1*syObj+pz*oy;
             out[0]=x2*inv;out[1]=(y1*cx+z2*sx)*inv;out[2]=(-y1*sx+z2*cx)*inv;
         };
-        float lo[3],ld[3];inverseObject(ox,oy,oz,true,lo);inverseObject(dx,dy,dz,false,ld);
-        float nearT=0.0f,farT=1.0e30f; bool hit=true;
-        for(int axis=0;axis<3;++axis) {
-            if(std::abs(ld[axis])<1.0e-7f) { if(lo[axis]<-1.0f||lo[axis]>1.0f) hit=false; continue; }
-            float t1=(-1.0f-lo[axis])/ld[axis],t2=(1.0f-lo[axis])/ld[axis];
-            if(t1>t2) std::swap(t1,t2);
-            nearT=std::max(nearT,t1); farT=std::min(farT,t2);
-            if(nearT>farT) { hit=false; break; }
+        float lo[3],ld[3];
+        inverseObject(cameraX,cameraY,cameraZ,true,lo);
+        inverseObject(dx,dy,dz,false,ld);
+        const auto& mesh=object.customMesh.empty()
+            ? primitiveMeshes[static_cast<size_t>(std::clamp(object.meshType,0,3))]
+            : object.customMesh;
+        for(const auto& triangle:mesh) {
+            const auto& a=triangle[0].position;
+            const auto& b=triangle[1].position;
+            const auto& c=triangle[2].position;
+            const float e1x=b[0]-a[0],e1y=b[1]-a[1],e1z=b[2]-a[2];
+            const float e2x=c[0]-a[0],e2y=c[1]-a[1],e2z=c[2]-a[2];
+            const float px=ld[1]*e2z-ld[2]*e2y;
+            const float py=ld[2]*e2x-ld[0]*e2z;
+            const float pz=ld[0]*e2y-ld[1]*e2x;
+            const float determinant=e1x*px+e1y*py+e1z*pz;
+            if(std::fabs(determinant)<1.0e-8f) continue;
+            const float invDet=1.0f/determinant;
+            const float tx=lo[0]-a[0],ty=lo[1]-a[1],tz=lo[2]-a[2];
+            const float u=(tx*px+ty*py+tz*pz)*invDet;
+            if(u<0.0f||u>1.0f) continue;
+            const float qx=ty*e1z-tz*e1y,qy=tz*e1x-tx*e1z,qz=tx*e1y-ty*e1x;
+            const float v=(ld[0]*qx+ld[1]*qy+ld[2]*qz)*invDet;
+            if(v<0.0f||u+v>1.0f) continue;
+            const float distance=(e2x*qx+e2y*qy+e2z*qz)*invDet;
+            if(distance>1.0e-5f&&distance<closest) { closest=distance; pickedId=object.id; }
         }
-        if(hit&&farT>=0.0f&&nearT<closest) { closest=nearT; pickedId=object.id; }
     }
-    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; }    return pickedId;
+    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; g_selectedObjectIds={pickedId}; }
+    return pickedId;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jint objectId) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jint objectId) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
         [objectId](const SceneObject& object) { return object.id == objectId; });
-    if (objectId == -1 || found != g_sceneObjects.end()) g_selectedObjectId = objectId;
+    if (objectId == -1 || found != g_sceneObjects.end()) {
+        g_selectedObjectId = objectId;
+        g_selectedObjectIds.clear();
+        if (objectId >= 0) g_selectedObjectIds.push_back(objectId);
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetContactObject(JNIEnv*, jobject, jint objectId) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetActiveObjects(JNIEnv* env, jobject, jintArray objectIds) {
+    if (objectIds == nullptr) return;
+    const jsize count = env->GetArrayLength(objectIds);
+    if (count < 0 || count > 256) return;
+    std::vector<jint> requested(static_cast<size_t>(count));
+    if (count > 0) env->GetIntArrayRegion(objectIds, 0, count, requested.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    g_selectedObjectIds.clear();
+    for (jint id : requested) {
+        const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(), [id](const SceneObject& object) { return object.id == id; });
+        if (found != g_sceneObjects.end() && std::find(g_selectedObjectIds.begin(), g_selectedObjectIds.end(), id) == g_selectedObjectIds.end())
+            g_selectedObjectIds.push_back(id);
+    }
+    g_selectedObjectId = g_selectedObjectIds.empty() ? -1 : g_selectedObjectIds.front();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ella_ai_NativeEngineBridge_nativeSetContactObject(JNIEnv*, jobject, jint objectId) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
     g_contactObjectId=(found!=g_sceneObjects.end())?objectId:-1;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     g_sceneObjects.clear();
     g_selectedObjectId = -1;
+    g_selectedObjectIds.clear();
     g_contactObjectId = -1;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint objectId,
+Java_com_ella_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint objectId,
         jfloat x, jfloat y, jfloat z, jfloat scale, jint meshType) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     if (objectId < 0 || g_sceneObjects.size() >= 256) return JNI_FALSE;
@@ -1084,11 +1151,12 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
     transform.scale = std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
     g_sceneObjects.push_back({objectId, transform, std::clamp(static_cast<int>(meshType), 0, 3)});
     g_selectedObjectId = objectId;
+    g_selectedObjectIds = {objectId};
     return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, jint objectId,
+Java_com_ella_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, jint objectId,
         jfloatArray positionArray, jintArray indexArray, jfloatArray normalArray, jfloatArray uvArray) {
     if (positionArray == nullptr || indexArray == nullptr) return JNI_FALSE;
     const jsize positionCount = env->GetArrayLength(positionArray);
@@ -1158,7 +1226,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, j
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject, jint objectId, jint width, jint height, jbyteArray rgbaArray) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject, jint objectId, jint width, jint height, jbyteArray rgbaArray) {
     if (rgbaArray == nullptr || width < 1 || height < 1 || width > 128 || height > 128) return JNI_FALSE;
     const jsize byteCount = env->GetArrayLength(rgbaArray);
     const int64_t expected = static_cast<int64_t>(width) * static_cast<int64_t>(height) * 4;
@@ -1176,7 +1244,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, jint objectId,
+Java_com_ella_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, jint objectId,
         jfloat red, jfloat green, jfloat blue, jfloat intensity) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
@@ -1191,7 +1259,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, j
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
+Java_com_ella_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
         jfloat x, jfloat y, jfloat z, jfloat red, jfloat green, jfloat blue,
         jfloat intensity, jboolean enabled) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
@@ -1208,18 +1276,19 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint objectId) {
+Java_com_ella_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint objectId) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
         [objectId](const SceneObject& object) { return object.id == objectId; });
     if (found == g_sceneObjects.end()) return;
     g_sceneObjects.erase(found);
     if (g_selectedObjectId == objectId) g_selectedObjectId = -1;
+    g_selectedObjectIds.erase(std::remove(g_selectedObjectIds.begin(), g_selectedObjectIds.end(), objectId), g_selectedObjectIds.end());
     if (g_contactObjectId == objectId) g_contactObjectId = -1;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,jint objectId,jfloat x,jfloat y,jfloat z,jfloat rotationX,jfloat rotationY,jfloat rotationZ,jfloat scale){
+Java_com_ella_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,jint objectId,jfloat x,jfloat y,jfloat z,jfloat rotationX,jfloat rotationY,jfloat rotationZ,jfloat scale){
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
     if(found==g_sceneObjects.end())return;
@@ -1231,22 +1300,22 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,ji
     found->transform.scale=std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
 }
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(g_statusMutex);
     return env->NewStringUTF(g_status.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeDestroySurface(JNIEnv*, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeDestroySurface(JNIEnv*, jobject) {
     destroyRenderer(g_renderer);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     VkApplicationInfo app{};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    app.pApplicationName = "ASHEN ENGINE";
-    app.pEngineName = "ASHEN ENGINE";
+    app.pApplicationName = "ELLA ENGINE";
+    app.pEngineName = "ELLA ENGINE";
     app.apiVersion = VK_API_VERSION_1_0;
     VkInstanceCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -1254,13 +1323,13 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     VkInstance instance = VK_NULL_HANDLE;
     const VkResult created = vkCreateInstance(&ci, nullptr, &instance);
     if (created != VK_SUCCESS) {
-        const std::string json = "{\"engine\":\"ASHEN ENGINE\",\"vulkan\":false,\"deviceCount\":0}";
+        const std::string json = "{\"engine\":\"ELLA ENGINE\",\"vulkan\":false,\"deviceCount\":0}";
         return env->NewStringUTF(json.c_str());
     }
     uint32_t count = 0;
     const VkResult enumerated = vkEnumeratePhysicalDevices(instance, &count, nullptr);
     std::ostringstream out;
-    out << "{\"engine\":\"ASHEN ENGINE\",\"vulkan\":"
+    out << "{\"engine\":\"ELLA ENGINE\",\"vulkan\":"
         << (enumerated == VK_SUCCESS ? "true" : "false")
         << ",\"deviceCount\":" << (enumerated == VK_SUCCESS ? count : 0) << ",\"devices\":[";
     if (enumerated == VK_SUCCESS && count > 0) {
