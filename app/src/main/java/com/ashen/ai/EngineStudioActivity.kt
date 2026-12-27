@@ -38,9 +38,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var cameraYaw = 0.55f
     private var cameraPitch = 0.35f
     private var cameraZoom = 1.0f
-    @Volatile private var cameraX = 0f
-    @Volatile private var cameraY = 0f
-    @Volatile private var cameraZ = 0f
+    @Volatile private var cameraX = 4.2f * kotlin.math.cos(0.35f) * kotlin.math.sin(0.55f)
+    @Volatile private var cameraY = 4.2f * kotlin.math.sin(0.35f)
+    @Volatile private var cameraZ = 4.2f * kotlin.math.cos(0.35f) * kotlin.math.cos(0.55f)
     @Volatile private var joystickX = 0f
     @Volatile private var joystickY = 0f
     @Volatile private var cameraZoomInput = 0f
@@ -136,6 +136,29 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** Places the camera behind a world-space target; cameraX/Y/Z always store the eye position. */
+    private fun setCameraLookAt(targetX: Float, targetY: Float, targetZ: Float, distance: Float) {
+        val cp = kotlin.math.cos(cameraPitch)
+        cameraX = targetX + kotlin.math.sin(cameraYaw) * cp * distance
+        cameraY = targetY + kotlin.math.sin(cameraPitch) * distance
+        cameraZ = targetZ + kotlin.math.cos(cameraYaw) * cp * distance
+    }
+
+    /** Dolly along the current view direction while keeping camera rotation independent of scene origin. */
+    private fun setCameraZoom(nextZoom: Float) {
+        val safeZoom = nextZoom.coerceIn(0.15f, 8.0f)
+        val oldDistance = 4.2f / cameraZoom
+        val newDistance = 4.2f / safeZoom
+        val travel = oldDistance - newDistance
+        val cp = kotlin.math.cos(cameraPitch)
+        cameraX += -kotlin.math.sin(cameraYaw) * cp * travel
+        cameraY += -kotlin.math.sin(cameraPitch) * travel
+        cameraZ += -kotlin.math.cos(cameraYaw) * cp * travel
+        cameraZoom = safeZoom
+        try { NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ) } catch (_: Throwable) {}
+    }
+
     private fun rounded(color: Int, radius: Int) =
         android.graphics.drawable.GradientDrawable().apply {
             setColor(color)
@@ -314,7 +337,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val distance=sqrt(dx*dx+dy*dy).coerceAtLeast(1f)
                             if(lastPinchDistance>0f){
                                 if(cameraControlMode || !touchStartedOnObject){
-                                    cameraZoom=(cameraZoom*distance/lastPinchDistance).coerceIn(0.15f,8.0f)
+                                    setCameraZoom(cameraZoom*distance/lastPinchDistance)
                                     try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
                                     gizmoOverlay?.invalidate()
                                 }else if(activeObjectId!=null){
@@ -343,8 +366,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 if(kotlin.math.hypot((x-tapDownX).toDouble(),(y-tapDownY).toDouble())>dp(8)){
                                     touchDragged=true
                                     if(cameraControlMode || !touchStartedOnObject){
-                                        cameraYaw+=dx*0.008f
-                                        cameraPitch=(cameraPitch+dy*0.008f).coerceIn(-1.35f,1.35f)
+                                        val sensitivity = 0.0025f / resources.displayMetrics.density.coerceAtLeast(1f)
+                                        cameraYaw += dx * sensitivity
+                                        cameraPitch = (cameraPitch + dy * sensitivity).coerceIn(-1.35f, 1.35f)
                                         try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
                                         gizmoOverlay?.invalidate()
                                     }else if(touchStartedOnObject&&activeObjectId!=null){
@@ -881,9 +905,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         if (!hasBounds) return
 
-        cameraX = (worldMinX + worldMaxX) * 0.5f
-        cameraY = (worldMinY + worldMaxY) * 0.5f
-        cameraZ = (worldMinZ + worldMaxZ) * 0.5f
+        val targetX = (worldMinX + worldMaxX) * 0.5f
+        val targetY = (worldMinY + worldMaxY) * 0.5f
+        val targetZ = (worldMinZ + worldMaxZ) * 0.5f
         val radius = maxOf(0.12f, sqrt(
             (worldMaxX - worldMinX) * (worldMaxX - worldMinX) +
             (worldMaxY - worldMinY) * (worldMaxY - worldMinY) +
@@ -895,6 +919,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val requiredDepth = radius + (1.55f * radius) / (0.72f * limitingAspect)
         // Keep a generous framing margin so the QA capture includes peripheral room objects.
         cameraZoom = (4.2f / (requiredDepth * 1.30f)).coerceIn(0.15f, 8f)
+        setCameraLookAt(targetX, targetY, targetZ, 4.2f / cameraZoom)
         NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
         NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
     }
@@ -1045,7 +1070,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     "set_camera" -> {
                         if (action.has("yaw")) cameraYaw = action.optDouble("yaw",cameraYaw.toDouble()).toFloat()
                         if (action.has("pitch")) cameraPitch = action.optDouble("pitch",cameraPitch.toDouble()).toFloat().coerceIn(-1.35f,1.35f)
-                        if (action.has("zoom")) cameraZoom = action.optDouble("zoom",cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8f)
+                        if (action.has("zoom")) setCameraZoom(action.optDouble("zoom",cameraZoom.toDouble()).toFloat())
                         applied++; appliedActionIndexes.add(i)
                     }
                 }
@@ -1201,9 +1226,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         cameraYaw = 0.55f
         cameraPitch = 0.28f
         cameraZoom = 1.35f
-        cameraX = 0f
-        cameraY = 0f
-        cameraZ = 0f
+        setCameraLookAt(0f, 0f, 0f, 4.2f / cameraZoom)
         NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
         NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
         refreshObjectPicker()
@@ -1562,7 +1585,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         val dt=((motionNow-previousMotion)/1_000_000_000f).coerceIn(0f,0.05f)
                         val speed=2.8f
                         val zoomSpeed=1.35f
-                        cameraZoom=(cameraZoom*kotlin.math.exp(cameraZoomInput*zoomSpeed*dt)).coerceIn(0.15f,8.0f)
+                        if (cameraZoomInput != 0f) {
+                            setCameraZoom(cameraZoom*kotlin.math.exp(cameraZoomInput*zoomSpeed*dt))
+                        }
                         val forward=joystickY*speed*dt
                         val strafe=joystickX*speed*dt
                         val cy=kotlin.math.cos(cameraYaw);val sy=kotlin.math.sin(cameraYaw)
@@ -1787,13 +1812,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null) ?: return
         try {
             val root = JSONObject(raw)
-            if (root.optInt("version", 0) !in 1..2) return
+            val savedVersion = root.optInt("version", 0)
+            if (savedVersion !in 1..3) return
             cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
             cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
             cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8.0f).coerceIn(0.15f, 8.0f)
             cameraX=root.optDouble("cameraX",0.0).toFloat().coerceIn(-100f,100f)
             cameraY=root.optDouble("cameraY",0.0).toFloat().coerceIn(-100f,100f)
             cameraZ=root.optDouble("cameraZ",0.0).toFloat().coerceIn(-100f,100f)
+            if (savedVersion < 3) setCameraLookAt(cameraX, cameraY, cameraZ, 4.2f / cameraZoom)
             val storedObjects = root.optJSONArray("objects") ?: JSONArray()
             if (root.has("objects")) {
                 sceneObjects.clear()
@@ -1834,7 +1861,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun saveScene() {
         try {
             val root = JSONObject()
-                .put("version", 2)
+                .put("version", 3)
                 .put("savedAtEpochMs", System.currentTimeMillis())
                 .put("cameraYaw", cameraYaw.toDouble())
                 .put("cameraPitch", cameraPitch.toDouble())
@@ -1958,6 +1985,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
             cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat()
             cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8.0f)
+            cameraX = root.optDouble("cameraX", cameraX.toDouble()).toFloat().coerceIn(-100f,100f)
+            cameraY = root.optDouble("cameraY", cameraY.toDouble()).toFloat().coerceIn(-100f,100f)
+            cameraZ = root.optDouble("cameraZ", cameraZ.toDouble()).toFloat().coerceIn(-100f,100f)
             val objects = root.optJSONArray("objects") ?: JSONArray()
             val restored = mutableListOf<StudioObject>()
             for (index in 0 until objects.length()) {
@@ -2020,9 +2050,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         cameraYaw = 0.55f
         cameraPitch = 0.35f
         cameraZoom = 1.0f
-        cameraX = 0f
-        cameraY = 0f
-        cameraZ = 0f
+        setCameraLookAt(0f, 0f, 0f, 4.2f / cameraZoom)
         transformAxis = 0
         syncSceneToNative()
         toolsDrawer?.visibility = View.VISIBLE
