@@ -64,6 +64,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     )
     private var nextObjectId = 104
     private var objectPicker: LinearLayout? = null
+    private var hierarchyCount: TextView? = null
     private var toolsDrawer: android.widget.ScrollView? = null
     private var toolsToggle: TextView? = null
     private var activeObjectId: Int? = 102
@@ -480,26 +481,32 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setPadding(0, dp(9), 0, dp(2))
         })
 
-        val objectPicker = LinearLayout(this).apply {
+        val hierarchyHeader = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(5), 0, dp(3))
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        hierarchyHeader.addView(label("ИЕРАРХИЯ СЦЕНЫ", 10f, 0xff80cbc4.toInt()).apply {
+            letterSpacing = 0.08f
+        }, LinearLayout.LayoutParams(0, dp(24), 1f))
+        hierarchyCount = label("", 10f, 0xffaaaaaa.toInt()).apply {
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        hierarchyHeader.addView(hierarchyCount)
+        toolsPanel.addView(hierarchyHeader)
+
+        val objectPicker = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(3), 0, dp(3))
         }
         this.objectPicker = objectPicker
-        for (sceneObject in sceneObjects) {
-            val objectButton = label(sceneObject.name, 11f, 0xffeeeeee.toInt()).apply {
-                gravity = Gravity.CENTER
-                background = rounded(
-                    if (sceneObject.id == activeObjectId) 0xff356b70.toInt() else 0xff414141.toInt(), 10
-                )
-                setPadding(dp(10), dp(9), dp(10), dp(9))
-                setOnClickListener { selectSceneObject(sceneObject.id) }
-            }
-            objectButtons[sceneObject.id] = objectButton
-            objectPicker.addView(objectButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
-                marginEnd = dp(6)
-            })
+        val hierarchyScroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
-        toolsPanel.addView(objectPicker)
+        hierarchyScroll.addView(objectPicker, android.widget.ScrollView.LayoutParams(-1, -2))
+        toolsPanel.addView(hierarchyScroll, LinearLayout.LayoutParams(-1, dp(176)))
+        refreshObjectPicker()
         val gizmoModeRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
         listOf("Перемещение", "Вращение", "Масштаб").forEachIndexed { index, title ->
             val mode = TransformGizmoView.Mode.values()[index]
@@ -1649,8 +1656,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         endEdit()
     }
 
-    private fun renameSelectedObject() {
-        val selectedId = activeObjectId ?: run {
+    private fun renameSelectedObject(objectId: Int? = activeObjectId) {
+        val selectedId = objectId ?: run {
             android.widget.Toast.makeText(this, "Сначала выбери объект", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
@@ -1692,8 +1699,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         dialog.show()
     }
 
-    private fun confirmDeleteSelectedObject() {
-        val selectedId = activeObjectId ?: run {
+    private fun confirmDeleteSelectedObject(objectId: Int? = activeObjectId) {
+        val selectedId = objectId ?: run {
             android.widget.Toast.makeText(this, "Сначала выбери объект", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
@@ -1732,15 +1739,47 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val picker = objectPicker ?: return
         picker.removeAllViews()
         objectButtons.clear()
-        sceneObjects.forEach { obj ->
-            val button = label(obj.name, 11f, 0xffeeeeee.toInt()).apply {
-                gravity = Gravity.CENTER
-                background = rounded(if (obj.id == activeObjectId) 0xff356b70.toInt() else 0xff414141.toInt(), 10)
-                setPadding(dp(10), dp(9), dp(10), dp(9))
+        hierarchyCount?.text = "${sceneObjects.size} объектов"
+        sceneObjects.forEachIndexed { index, obj ->
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(0xff252a31.toInt(), 9)
+                setPadding(dp(5), dp(3), dp(5), dp(3))
+            }
+            val button = label("${index + 1}.  ${obj.name}", 11f, 0xffeeeeee.toInt()).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                background = rounded(if (obj.id == activeObjectId) 0xff356b70.toInt() else 0xff414141.toInt(), 7)
+                setPadding(dp(10), dp(7), dp(8), dp(7))
+                contentDescription = "Выбрать объект ${obj.name}"
                 setOnClickListener { selectSceneObject(obj.id) }
             }
             objectButtons[obj.id] = button
-            picker.addView(button, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
+            row.addView(button, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(5) })
+
+            val rename = label("✎", 16f, 0xffd5e0e8.toInt()).apply {
+                gravity = Gravity.CENTER
+                background = rounded(0xff414a55.toInt(), 7)
+                contentDescription = "Переименовать ${obj.name}"
+                setOnClickListener {
+                    selectSceneObject(obj.id)
+                    renameSelectedObject(obj.id)
+                }
+            }
+            row.addView(rename, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(4) })
+
+            val delete = label("×", 19f, 0xffffb4a9.toInt()).apply {
+                gravity = Gravity.CENTER
+                background = rounded(0xff493331.toInt(), 7)
+                contentDescription = "Удалить ${obj.name}"
+                setOnClickListener {
+                    selectSceneObject(obj.id)
+                    confirmDeleteSelectedObject(obj.id)
+                }
+            }
+            row.addView(delete, LinearLayout.LayoutParams(dp(34), dp(34)))
+            picker.addView(row, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(4) })
         }
     }
 
