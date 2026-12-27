@@ -93,6 +93,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var deselectButton: TextView
     private var waterEnabled = false
     private var waterLevel = WaterSurface.DEFAULT_LEVEL
+    private var waterSea = WaterSurface.DEFAULT_SEA
+    private var waterTsunami = 0f
     private var waterButton: TextView? = null
     private var touchStartedOnObject = false
     private val transformSliders = mutableListOf<SeekBar>()
@@ -383,15 +385,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         waterButton=label("≈",20f,0xffeeeeee.toInt()).apply {
             gravity=Gravity.CENTER
-            contentDescription=if(waterEnabled) "Выключить воду" else "Включить воду"
+            contentDescription=(if(waterEnabled) "Выключить воду" else "Включить воду") + "; удержание — настройки воды"
             background=rounded(if(waterEnabled) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
             setOnClickListener {
                 waterEnabled=!waterEnabled
-                try { NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel) } catch (_:Throwable) {}
+                pushWaterToNative()
                 refreshWaterButton()
                 StudioDiagnostics.record(applicationContext, "WATER",
-                    if (waterEnabled) "Вода включена; level=$waterLevel" else "Вода выключена")
+                    if (waterEnabled) "Вода включена; level=$waterLevel sea=$waterSea tsunami=$waterTsunami" else "Вода выключена")
                 saveScene()
+            }
+            setOnLongClickListener {
+                showWaterSettingsDialog()
+                true
             }
         }
         viewportHeader.addView(cameraModeButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(6)})
@@ -1333,7 +1339,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     "set_water" -> {
                         waterEnabled = action.optBoolean("enabled", true)
                         waterLevel = WaterSurface.sanitizeLevel(action.optDouble("level", waterLevel.toDouble()).toFloat())
-                        try { NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel) } catch (_: Throwable) {}
+                        waterSea = WaterSurface.sanitizeSea(action.optDouble("sea", waterSea.toDouble()).toFloat())
+                        waterTsunami = WaterSurface.sanitizeTsunami(action.optDouble("tsunami", waterTsunami.toDouble()).toFloat())
+                        pushWaterToNative()
                         refreshWaterButton()
                         applied++; appliedActionIndexes.add(i)
                     }
@@ -1911,6 +1919,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
             waterEnabled = root.optBoolean("waterEnabled", false)
             waterLevel = WaterSurface.sanitizeLevel(root.optDouble("waterLevel", WaterSurface.DEFAULT_LEVEL.toDouble()).toFloat())
+            waterSea = WaterSurface.sanitizeSea(root.optDouble("waterSea", WaterSurface.DEFAULT_SEA.toDouble()).toFloat())
+            waterTsunami = WaterSurface.sanitizeTsunami(root.optDouble("waterTsunami", 0.0).toFloat())
             refreshWaterButton()
             StudioDiagnostics.record(this, "SCENE RESTORE", "Восстановлено объектов: ${sceneObjects.size}; safeMode=$safeMode; сохранённая сцена не изменялась.", commit = true)
         } catch (error: Throwable) {
@@ -1937,6 +1947,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("detailEditMode", detailEditMode)
                 .put("waterEnabled", waterEnabled)
                 .put("waterLevel", waterLevel.toDouble())
+                .put("waterSea", waterSea.toDouble())
+                .put("waterTsunami", waterTsunami.toDouble())
             val objects = JSONArray()
             sceneObjects.forEach { obj ->
                 objects.put(JSONObject()
@@ -1965,9 +1977,56 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun refreshWaterButton() {
         waterButton?.apply {
             text = if (waterEnabled) "≋" else "≈"
-            contentDescription = if (waterEnabled) "Выключить воду" else "Включить воду"
+            contentDescription = (if (waterEnabled) "Выключить воду" else "Включить воду") + "; удержание — настройки воды"
             background = rounded(if (waterEnabled) 0xff356b70.toInt() else 0xff3d454f.toInt(), 10)
         }
+    }
+
+    private fun pushWaterToNative() {
+        try { NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel, waterSea, waterTsunami) } catch (_: Throwable) {}
+    }
+
+    private fun showWaterSettingsDialog() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(6))
+        }
+        fun sliderRow(title: String, max: Int, progress: Int, format: (Int) -> String, onChange: (Int) -> Unit) {
+            val caption = label("$title · ${format(progress)}", 12f, 0xffcccccc.toInt())
+            val bar = SeekBar(this).apply {
+                this.max = max
+                this.progress = progress.coerceIn(0, max)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                        caption.text = "$title · ${format(value)}"
+                        onChange(value)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) { saveScene() }
+                })
+            }
+            layout.addView(caption)
+            layout.addView(bar)
+        }
+        sliderRow("Волны (штиль → шторм)", 100, (waterSea * 100f).toInt(), { v -> "$v%" }, { v ->
+            waterSea = WaterSurface.sanitizeSea(v / 100f)
+            pushWaterToNative()
+        })
+        sliderRow("Цунами, высота волны", 120, (waterTsunami * 10f).toInt(),
+            { v -> "%.1f м".format(java.util.Locale.US, v / 10f) }, { v ->
+                waterTsunami = WaterSurface.sanitizeTsunami(v / 10f)
+                pushWaterToNative()
+            })
+        sliderRow("Уровень воды", 400, ((waterLevel + 2f) * 100f).toInt(),
+            { v -> "%.2f м".format(java.util.Locale.US, v / 100f - 2f) }, { v ->
+                waterLevel = WaterSurface.sanitizeLevel(v / 100f - 2f)
+                pushWaterToNative()
+            })
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Настройки воды")
+            .setView(layout)
+            .setPositiveButton("Закрыть", null)
+            .show()
     }
 
     private fun syncSceneToNative() {
@@ -2001,7 +2060,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             } else {
                 NativeEngineBridge.nativeSetPointLight(0f, 0f, 0f, 1f, 1f, 1f, 0f, false)
             }
-            NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel)
+            pushWaterToNative()
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
             syncNativeSelection()
@@ -2023,6 +2082,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .put("detailEditMode", detailEditMode)
             .put("waterEnabled", waterEnabled)
             .put("waterLevel", waterLevel.toDouble())
+            .put("waterSea", waterSea.toDouble())
+            .put("waterTsunami", waterTsunami.toDouble())
         val objects = JSONArray()
         sceneObjects.forEach { obj ->
             objects.put(JSONObject()
@@ -2110,6 +2171,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
             waterEnabled = root.optBoolean("waterEnabled", waterEnabled)
             waterLevel = WaterSurface.sanitizeLevel(root.optDouble("waterLevel", waterLevel.toDouble()).toFloat())
+            waterSea = WaterSurface.sanitizeSea(root.optDouble("waterSea", waterSea.toDouble()).toFloat())
+            waterTsunami = WaterSurface.sanitizeTsunami(root.optDouble("waterTsunami", waterTsunami.toDouble()).toFloat())
             refreshWaterButton()
             syncSceneToNative()
             refreshObjectPicker()

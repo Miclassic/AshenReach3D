@@ -25,4 +25,18 @@ class WaterSurfaceTest {
     @Test fun defaultLevelStaysInsideBounds() {
         assertEquals(WaterSurface.DEFAULT_LEVEL, WaterSurface.sanitizeLevel(WaterSurface.DEFAULT_LEVEL), 0f)
     }
+
+    @Test fun clampsSeaStateToCalmStormRange() {
+        assertEquals(0f, WaterSurface.sanitizeSea(-1f), 0f)
+        assertEquals(1f, WaterSurface.sanitizeSea(3f), 0f)
+        assertEquals(0.5f, WaterSurface.sanitizeSea(0.5f), 0f)
+        assertEquals(WaterSurface.DEFAULT_SEA, WaterSurface.sanitizeSea(Float.NaN), 0f)
+    }
+
+    @Test fun clampsTsunamiHeightToTwelveMetres() {
+        assertEquals(0f, WaterSurface.sanitizeTsunami(-2f), 0f)
+        assertEquals(WaterSurface.MAX_TSUNAMI, WaterSurface.sanitizeTsunami(50f), 0f)
+        assertEquals(6f, WaterSurface.sanitizeTsunami(6f), 0f)
+        assertEquals(0f, WaterSurface.sanitizeTsunami(Float.NaN), 0f)
+    }
 }

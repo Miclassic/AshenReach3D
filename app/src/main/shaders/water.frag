@@ -12,6 +12,8 @@ layout(set = 0, binding = 0) uniform WaterUBO {
     float time;
     float level;
     vec2 gridOrigin;
+    float seaState;
+    float tsunami;
 } u;
 
 const vec3 HORIZON = vec3(0.62, 0.74, 0.74);
@@ -47,7 +49,7 @@ void main() {
     float fade0 = 1.0 - clamp((dist - 6.0) / 25.0, 0.0, 0.9);
     float crest = clamp((vCrest - 0.05) / 0.06, 0.0, 1.0) * fade0;
     float steep = clamp((0.80 - N.y) / 0.30, 0.0, 1.0);
-    float foam = clamp(crest * 0.5 + steep * 0.25, 0.0, 1.0);
+    float foam = clamp(crest * 0.5 + steep * 0.25, 0.0, 1.0) * mix(0.45, 1.0, u.seaState);
     vec3 col = mix(body, refl, F);
     col += SUNCOL * spec;
     col = mix(col, FOAM, foam * 0.5);

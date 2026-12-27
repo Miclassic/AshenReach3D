@@ -218,6 +218,8 @@ float g_pointLightIntensity=0.0f;
 // Access is protected by g_sceneMutex.
 bool g_waterEnabled = false;
 float g_waterLevel = -0.35f;
+float g_waterSea = 1.0f / 3.0f;
+float g_waterTsunami = 0.0f;
 std::chrono::steady_clock::time_point g_waterEpoch = std::chrono::steady_clock::now();
 struct WaterUniforms {
     float viewProj[16];
@@ -226,8 +228,11 @@ struct WaterUniforms {
     float time;
     float level;
     float gridOrigin[2];
+    float seaState;
+    float tsunami;
+    float pad0, pad1; // std140 rounds the block size up to a vec4 boundary
 };
-static_assert(sizeof(WaterUniforms) == 112, "WaterUniforms must match the std140 WaterUBO layout");
+static_assert(sizeof(WaterUniforms) == 128, "WaterUniforms must match the std140 WaterUBO layout");
 
 struct CachedObjectTransform {
     float cx, sx, cy, sy, cz, sz, scale;
@@ -1205,8 +1210,9 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     float viewportAspect;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
     bool waterEnabled = false;
-    float waterLevel = -0.35f;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); waterEnabled = g_waterEnabled; waterLevel = g_waterLevel; }
+    float waterLevel = -0.35f, waterSea = 1.0f / 3.0f, waterTsunami = 0.0f;
+    { std::lock_guard<std::mutex> lock(g_sceneMutex);
+      waterEnabled = g_waterEnabled; waterLevel = g_waterLevel; waterSea = g_waterSea; waterTsunami = g_waterTsunami; }
     std::vector<DrawBatch> drawBatches;
     const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
     if (updatedVertices.size() > 256u * 2048u) {
@@ -1295,6 +1301,8 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         uniforms.time = std::fmod(elapsed, 4.0f);
         uniforms.level = waterLevel;
         uniforms.gridOrigin[0] = cameraX; uniforms.gridOrigin[1] = cameraZ;
+        uniforms.seaState = waterSea;
+        uniforms.tsunami = waterTsunami;
         void* mappedUniforms = nullptr;
         if (ok(vkMapMemory(renderer.device, renderer.waterUniformMemory, 0, sizeof(WaterUniforms), 0, &mappedUniforms))) {
             std::memcpy(mappedUniforms, &uniforms, sizeof(WaterUniforms));
@@ -1599,11 +1607,16 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean enabled, jfloat level) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean enabled, jfloat level,
+        jfloat seaState, jfloat tsunami) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     g_waterEnabled = enabled == JNI_TRUE;
     const float value = static_cast<float>(level);
     g_waterLevel = std::isfinite(value) ? std::clamp(value, -5.0f, 5.0f) : -0.35f;
+    const float sea = static_cast<float>(seaState);
+    g_waterSea = std::isfinite(sea) ? std::clamp(sea, 0.0f, 1.0f) : 1.0f / 3.0f;
+    const float surge = static_cast<float>(tsunami);
+    g_waterTsunami = std::isfinite(surge) ? std::clamp(surge, 0.0f, 12.0f) : 0.0f;
 }
 
 extern "C" JNIEXPORT void JNICALL

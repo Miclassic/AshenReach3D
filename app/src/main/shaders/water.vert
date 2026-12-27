@@ -1,6 +1,7 @@
 #version 450
 // Ella Engine water vertex shader. Summed sine swells + analytic central-difference normal.
-// Dedicated water pipeline: static camera-centred XZ grid, world position from UBO origin.
+// seaState scales swell amplitude/speed from glassy calm to storm; tsunami adds a travelling
+// giant ridge with a leading trough (water recedes before the wave, Miller-planet style).
 layout(location = 0) in vec3 inPos;
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec3 vNormal;
@@ -12,6 +13,8 @@ layout(set = 0, binding = 0) uniform WaterUBO {
     float time;
     float level;      // water surface height in world metres
     vec2 gridOrigin;  // camera-centred grid offset in XZ
+    float seaState;   // 0 = calm glass, 1 = storm
+    float tsunami;    // travelling ridge height in metres, 0 = off
 } u;
 
 // (dir.x, dir.z, amplitude, wavelength); speeds are commensurate for a clean 4 s loop.
@@ -21,15 +24,30 @@ const vec4 W2 = vec4(-0.371, 0.928, 0.030, 0.55);
 const vec4 W3 = vec4(0.857, -0.514, 0.010, 0.32);
 const vec4 W4 = vec4(0.196, 0.981, 0.004, 0.18);
 
-float waveH(vec2 p, vec4 w, float t, float speed, float ampScale) {
+float waveH(vec2 p, vec4 w, float t, float speed, float amp) {
     float k = 6.2831853 / w.w;
     float th = k * dot(w.xy, p) - speed * t;
-    return w.z * ampScale * sin(th);
+    return w.z * amp * sin(th);
 }
 
-float sumH(vec2 p, float t, float fade) {
-    return waveH(p, W0, t, 4.712, 1.0) + waveH(p, W1, t, 6.283, 1.0) + waveH(p, W2, t, 7.854, 1.0)
-         + waveH(p, W3, t, 9.425, fade) + waveH(p, W4, t, 12.566, fade);
+float sumH(vec2 p, float t, float fade, float amp, float spd) {
+    return waveH(p, W0, t, 4.712 * spd, amp) + waveH(p, W1, t, 6.283 * spd, amp)
+         + waveH(p, W2, t, 7.854 * spd, amp) + waveH(p, W3, t, 9.425 * spd, amp * fade)
+         + waveH(p, W4, t, 12.566 * spd, amp * fade);
+}
+
+float tsunamiH(vec2 p, float t) {
+    if (u.tsunami <= 0.0) return 0.0;
+    vec2 dir = vec2(0.92, 0.39);
+    float s = dot(p, dir);
+    float center = -120.0 + mod(t * 14.0, 240.0);
+    float ridge = exp(-pow((s - center) / 26.0, 2.0));
+    float trough = exp(-pow((s - center + 45.0) / 30.0, 2.0));
+    return u.tsunami * (ridge - 0.25 * trough);
+}
+
+float totalH(vec2 p, float t, float fade, float amp, float spd) {
+    return sumH(p, t, fade, amp, spd) + tsunamiH(p, t);
 }
 
 void main() {
@@ -38,10 +56,12 @@ void main() {
     float dist = length(u.camPos.xyz - vec3(p.x, u.level, p.y));
     // Amplitude LOD: suppress sub-pixel detail waves with distance, as in the reference render.
     float fade = 1.0 - clamp((dist - 6.0) / 25.0, 0.0, 0.9);
-    float h = sumH(p, t, fade);
+    float amp = u.seaState * 3.0;
+    float spd = mix(0.6, 1.5, u.seaState);
+    float h = totalH(p, t, fade, amp, spd);
     float e = 0.02;
-    float hx = sumH(p + vec2(e, 0.0), t, fade) - sumH(p - vec2(e, 0.0), t, fade);
-    float hz = sumH(p + vec2(0.0, e), t, fade) - sumH(p - vec2(0.0, e), t, fade);
+    float hx = totalH(p + vec2(e, 0.0), t, fade, amp, spd) - totalH(p - vec2(e, 0.0), t, fade, amp, spd);
+    float hz = totalH(p + vec2(0.0, e), t, fade, amp, spd) - totalH(p - vec2(0.0, e), t, fade, amp, spd);
     vec3 n = normalize(vec3(-hx / (2.0 * e), 1.0, -hz / (2.0 * e)));
     vec3 world = vec3(p.x, h + u.level, p.y);
     vWorld = world;
