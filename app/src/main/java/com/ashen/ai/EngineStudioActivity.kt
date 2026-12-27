@@ -826,24 +826,20 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         addTransformSlider("Положение X", 1000, 500, { value ->
             "%+.2f".format(java.util.Locale.US, (value - 500) / 100f)
         }) { value ->
-            selectedSceneObject().x = (value - 500) / 100f
-            pushObjectTransform()
+            moveSelectionAxis(0, (value - 500) / 100f); pushObjectTransform()
         }
         addTransformSlider("Положение Y", 1000, 500, { value ->
             "%+.2f".format(java.util.Locale.US, (value - 500) / 100f)
         }) { value ->
-            selectedSceneObject().y = (value - 500) / 100f
-            pushObjectTransform()
+            moveSelectionAxis(1, (value - 500) / 100f); pushObjectTransform()
         }
         addTransformSlider("Вращение Y", 360, 0, { value -> "$value°" }) { value ->
-            selectedSceneObject().rotationY = Math.toRadians(value.toDouble()).toFloat()
-            pushObjectTransform()
+            rotateSelectionTo(1, Math.toRadians(value.toDouble()).toFloat()); pushObjectTransform()
         }
         addTransformSlider("Масштаб", 390, 40, { value ->
             "%.2f×".format(java.util.Locale.US, (value + 10) / 100f)
         }) { value ->
-            selectedSceneObject().scale = (value + 10).coerceIn(10, 400) / 100f
-            pushObjectTransform()
+            scaleSelectionTo((value + 10).coerceIn(10, 400) / 100f); pushObjectTransform()
         }
         activeObjectId?.let { selectSceneObject(it) }
 
@@ -2193,6 +2189,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .put("cameraZoom", cameraZoom.toDouble())
             .put("cameraX",cameraX.toDouble()).put("cameraY",cameraY.toDouble()).put("cameraZ",cameraZ.toDouble())
             .put("selectedObjectId", activeObjectId ?: -1)
+            .put("selectedAssemblyId", activeAssemblyId ?: "")
+            .put("detailEditMode", detailEditMode)
         val objects = JSONArray()
         sceneObjects.forEach { obj ->
             objects.put(JSONObject()
@@ -2203,6 +2201,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
                 .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
                 .put("materialName", obj.materialName)
+                .put("assemblyId", obj.assemblyId ?: "")
                 .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2501,13 +2500,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
                 beginEdit()
                 when (key) {
-                    "x" -> selected.x = value.coerceIn(-100f, 100f)
-                    "y" -> selected.y = value.coerceIn(-100f, 100f)
-                    "z" -> selected.z = value.coerceIn(-100f, 100f)
-                    "rotationX" -> selected.rotationX = Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat()
-                    "rotationY" -> selected.rotationY = Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat()
-                    "rotationZ" -> selected.rotationZ = Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat()
-                    "scale" -> selected.scale = value.coerceIn(0.01f, 10f)
+                    "x" -> moveSelectionAxis(0, value.coerceIn(-100f, 100f))
+                    "y" -> moveSelectionAxis(1, value.coerceIn(-100f, 100f))
+                    "z" -> moveSelectionAxis(2, value.coerceIn(-100f, 100f))
+                    "rotationX" -> rotateSelectionTo(0, Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat())
+                    "rotationY" -> rotateSelectionTo(1, Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat())
+                    "rotationZ" -> rotateSelectionTo(2, Math.toRadians(value.coerceIn(-3600f, 3600f).toDouble()).toFloat())
+                    "scale" -> scaleSelectionTo(value.coerceIn(0.01f, 10f))
                 }
                 pushObjectTransform()
                 selectSceneObject(selected.id)
