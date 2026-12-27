@@ -6,13 +6,11 @@ import org.junit.Test
 
 class SceneContextDiagnosticsTest {
     @Test fun creationContextListsExistingObjectsWithoutSendingMeshDiagnostics() {
-        val root = org.json.JSONObject().put(
-            "objects",
-            org.json.JSONArray()
-                .put(org.json.JSONObject().put("id", 1).put("name", "Designer chair").put("x", 0.0).put("y", 0.0).put("z", 0.0).put("assemblyId", "Chair"))
-                .put(org.json.JSONObject().put("id", 2).put("name", "Ground").put("x", 0.0).put("y", -0.58).put("z", 0.0))
+        val objects = listOf(
+            ScenePlanningObjectSnapshot(1, "Designer chair", 0.0, 0.0, 0.0, "Chair"),
+            ScenePlanningObjectSnapshot(2, "Ground", 0.0, -0.58, 0.0)
         )
-        val result = SceneContextDiagnostics.buildPlanningContext(root)
+        val result = SceneContextDiagnostics.formatPlanningContext(objects)
 
         assertTrue(result.contains("object_count=2"))
         assertTrue(result.contains("#1 Designer chair group=Chair"))
