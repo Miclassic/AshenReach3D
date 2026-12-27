@@ -182,7 +182,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 StudioDiagnostics.read(this@EngineStudioActivity)
         }
         val scroll = android.widget.ScrollView(this).apply {
-            addView(content, android.widget.ScrollView.LayoutParams(-1, -2))
+            addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
             minimumHeight = dp(320)
         }
         val dialog = android.app.AlertDialog.Builder(this)
