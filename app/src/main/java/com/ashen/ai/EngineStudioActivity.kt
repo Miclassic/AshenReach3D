@@ -2349,6 +2349,74 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun selectedSceneObject() = sceneObjects.first { it.id == activeObjectId }
 
+    private fun selectionMembers(): List<StudioObject> {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return emptyList()
+        return if (!detailEditMode && selected.assemblyId != null) sceneObjects.filter { it.assemblyId == selected.assemblyId } else listOf(selected)
+    }
+
+    private fun assemblyMembers(): List<StudioObject> = activeAssemblyId?.let { id -> sceneObjects.filter { it.assemblyId == id } }.orEmpty()
+
+    private fun moveSelectionBy(dx: Float, dy: Float, dz: Float) {
+        selectionMembers().forEach { it.x += dx; it.y += dy; it.z += dz }
+    }
+
+    private fun moveSelectionAxis(axis: Int, value: Float) {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
+        val current = when (axis) { 0 -> selected.x; 1 -> selected.y; else -> selected.z }
+        val delta = value - current
+        selectionMembers().forEach { member -> when (axis) { 0 -> member.x += delta; 1 -> member.y += delta; else -> member.z += delta } }
+    }
+
+    private fun rotateSelectionTo(axis: Int, value: Float) {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
+        val current = when (axis) { 0 -> selected.rotationX; 1 -> selected.rotationY; else -> selected.rotationZ }
+        val delta = value - current
+        rotateAndScaleSelection(if (axis == 0) delta else 0f, if (axis == 1) delta else 0f, if (axis == 2) delta else 0f, 1f)
+    }
+
+    private fun scaleSelectionTo(value: Float) {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
+        val factor = (value / selected.scale.coerceAtLeast(0.0001f)).coerceIn(0.01f, 100f)
+        rotateAndScaleSelection(0f, 0f, 0f, factor)
+    }
+
+    private fun rotateAndScaleSelection(dx: Float, dy: Float, dz: Float, scaleFactor: Float) {
+        val members = selectionMembers()
+        if (members.isEmpty()) return
+        val centerX = members.map { it.x }.average().toFloat()
+        val centerY = members.map { it.y }.average().toFloat()
+        val centerZ = members.map { it.z }.average().toFloat()
+        val sx = kotlin.math.sin(dx); val cx = kotlin.math.cos(dx)
+        val sy = kotlin.math.sin(dy); val cy = kotlin.math.cos(dy)
+        val sz = kotlin.math.sin(dz); val cz = kotlin.math.cos(dz)
+        val factor = scaleFactor.coerceIn(0.01f, 100f)
+        members.forEach { member ->
+            val px = (member.x - centerX) * factor
+            val py = (member.y - centerY) * factor
+            val pz = (member.z - centerZ) * factor
+            val y1 = py * cx - pz * sx; val z1 = py * sx + pz * cx
+            val x2 = px * cy + z1 * sy; val z2 = -px * sy + z1 * cy
+            member.x = centerX + x2 * cz - y1 * sz
+            member.y = centerY + x2 * sz + y1 * cz
+            member.z = centerZ + z2
+            member.rotationX += dx; member.rotationY += dy; member.rotationZ += dz
+            member.scale = (member.scale * factor).coerceIn(0.01f, 10f)
+        }
+    }
+
+    private fun inferAssemblyId(name: String): String? {
+        val prefix = name.substringBefore(" · ", "")
+        if (prefix in setOf("Кресло", "Стол", "Игровой стул", "Печатная машинка", "Настольная лампа", "Комната")) return prefix
+        if (name == "Корпус клавиатуры" || name == "Пробел" || name.startsWith("Клавиша ")) return "Клавиатура"
+        return null
+    }
+
+    private fun assemblyDisplayName(id: String?): String = when (id) {
+        "Кресло" -> "Кресло"; "Стол" -> "Стол"; "Игровой стул" -> "Игровой стул"
+        "Печатная машинка" -> "Печатная машинка"; "Настольная лампа" -> "Настольная лампа"
+        "Комната" -> "Комната"; "Клавиатура" -> "Клавиатура"; else -> id ?: "Объект"
+    }
+
     private fun inspectorNumber(value: Float): String =
         "%.2f".format(java.util.Locale.US, value)
 
@@ -2446,14 +2514,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         inspectorMaterialName?.alpha = if (selected != null) 1f else 0.45f
     }
 
-    private fun selectSceneObject(objectId: Int) {
+    private fun selectSceneObject(objectId: Int, detail: Boolean = false) {
+        val target = sceneObjects.firstOrNull { it.id == objectId } ?: return
+        if (activeObjectId != objectId) cancelMaterialPreview()
         activeObjectId = objectId
+        activeAssemblyId = target.assemblyId
+        detailEditMode = detail && target.assemblyId != null
         gizmoOverlay?.visibility = if (cameraControlMode) View.GONE else View.VISIBLE
         gizmoOverlay?.invalidate()
         val selected = selectedSceneObject()
         StudioDiagnostics.record(this, "SELECT", "Выбран объект #" + selected.id + " · " + selected.name + " · scale=" + inspectorNumber(selected.scale))
         refreshInspector()
         refreshMaterialInspector()
+        refreshSelectionPanel()
         transformSliders.forEach { it.isEnabled = true }
         try { NativeEngineBridge.nativeSetActiveObject(objectId) } catch (_: Throwable) {}
         objectButtons.forEach { (id, button) ->
@@ -2478,8 +2551,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun clearObjectSelection() {
+        cancelMaterialPreview()
         activeObjectId=null
+        activeAssemblyId=null
+        detailEditMode=false
         refreshInspector()
+        refreshMaterialInspector()
+        refreshSelectionPanel()
         gizmoOverlay?.visibility = View.GONE
         gizmoOverlay?.invalidate()
         touchStartedOnObject=false
@@ -2602,7 +2680,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun pushObjectTransform(showContactHighlight: Boolean = false) {
         val selected = sceneObjects.firstOrNull { it.id==activeObjectId } ?: return
-        resolveSceneCollisions(selected)
+        if (detailEditMode || activeAssemblyId == null) resolveSceneCollisions(selected)
         refreshInspector()
         val now = System.currentTimeMillis()
         val snapshot = String.format(java.util.Locale.US,
@@ -2620,14 +2698,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             diagnosticTransformScales[selected.id] = selected.scale
             diagnosticTransformTimes[selected.id] = now
         }
-        try {
-            NativeEngineBridge.nativeSetObjectTransform(
-                selected.id, selected.x, selected.y, selected.z, selected.rotationX, selected.rotationY, selected.rotationZ, selected.scale
-            )
-        } catch (error: Throwable) {
-            StudioDiagnostics.record(this, "JNI ERROR", "nativeSetObjectTransform для #" + selected.id + ": " +
-                error.javaClass.simpleName + ": " + (error.message ?: "без подробностей"))
+        selectionMembers().forEach { member ->
+            try {
+                NativeEngineBridge.nativeSetObjectTransform(
+                    member.id, member.x, member.y, member.z, member.rotationX, member.rotationY, member.rotationZ, member.scale
+                )
+            } catch (error: Throwable) {
+                StudioDiagnostics.record(this, "JNI ERROR", "nativeSetObjectTransform для #" + member.id + ": " +
+                    error.javaClass.simpleName + ": " + (error.message ?: "без подробностей"))
+            }
         }
+        refreshSelectionPanel()
         try { NativeEngineBridge.nativeSetContactObject(if (showContactHighlight) contactObjectId(selected) else -1) } catch (_:Throwable) {}
         gizmoOverlay?.invalidate()
         if (transformSliders.size == 4 && activeObjectId!=null) {
