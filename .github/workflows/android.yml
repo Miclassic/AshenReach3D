@@ -36,6 +36,7 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
       - name: Restore permanent signing key
+        id: signing
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           KEYSTORE_BASE64: ${{ secrets.ELLA_KEYSTORE_BASE64 }}
@@ -44,14 +45,19 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ELLA_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::warning::Permanent signing secrets are not configured. The APK will use the temporary Android debug key."
+            echo "::warning::Stable signing is not configured. Build may run, but no installable APK artifact will be published."
+            echo "stable_signing=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          set -euo pipefail
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ella-release.jks"
+          chmod 600 "$RUNNER_TEMP/ella-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/ella-release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           echo "ELLA_KEYSTORE_PATH=$RUNNER_TEMP/ella-release.jks" >> "$GITHUB_ENV"
           echo "ELLA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "ELLA_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "ELLA_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "stable_signing=true" >> "$GITHUB_OUTPUT"
       - name: Install GLSL compiler and SPIR-V validator
         run: sudo apt-get update && sudo apt-get install -y glslang-tools
       - name: Compile and validate Vulkan shaders
@@ -74,8 +80,21 @@ jobs:
           grep -q 'lib/arm64-v8a/libella_engine.so' "$RUNNER_TEMP/apk-contents.txt"
           grep -q 'lib/armeabi-v7a/libella_engine.so' "$RUNNER_TEMP/apk-contents.txt"
           echo "Verified native engine libraries for arm64-v8a and armeabi-v7a"
+      - name: Verify stable APK signature
+        if: steps.signing.outputs.stable_signing == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          apksigner verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apk-signature.txt"
+          grep -q 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/apk-signature.txt"
+          {
+            echo "## APK signing"
+            echo 'Stable keystore signing verified.'
+            grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/apk-signature.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.signing.outputs.stable_signing == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
           name: EllaEngine-debug
           path: app/build/outputs/apk/debug/app-debug.apk
