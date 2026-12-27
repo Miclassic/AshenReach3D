@@ -1362,9 +1362,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             val structuralCheckPassed = appliedProceduralCount == createdProceduralObjects.size &&
                 structurallyValidProceduralObjects == createdProceduralObjects.size
+            val creationRequested = intent.getBooleanExtra("ella_creation_requested", false)
             val executionState = SceneExecutionAssessment.afterApply(
                 actions.length(), applied, createdIds.size,
-                appliedProceduralCount == 0 || structuralCheckPassed
+                appliedProceduralCount == 0 || structuralCheckPassed,
+                creationRequested
             )
             val structuralSummary = if (appliedProceduralCount == 0) {
                 "Проверка процедурных мешей не применялась: новых procedural_mesh деталей нет."
@@ -1385,6 +1387,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val resultMessage = buildString {
                 when (executionState) {
                     "APPLIED" -> append("Операции применены: $applied из ${actions.length()}.")
+                    "NOT_CREATED" -> append("Операции применены: $applied из ${actions.length()}, но новые объекты не созданы. Запрос на создание не выполнен.")
                     "PARTIALLY_APPLIED" -> append("Применена только часть операций: $applied из ${actions.length()}. Не применено: $rejectedDetails")
                     "NEEDS_FIX" -> append("Операции применены, но внутренняя структурная проверка мешей не пройдена. Нужна корректировка.")
                     else -> append("Операции не применены: $applied из ${actions.length()}. Не применено: $rejectedDetails")
