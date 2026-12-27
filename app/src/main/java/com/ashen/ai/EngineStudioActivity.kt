@@ -501,8 +501,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val isDoubleTap = id>=0 && id==lastTapObjectId && now-lastTapTime in 1..350 &&
                                 kotlin.math.hypot((event.getX()-lastTapX).toDouble(),(event.getY()-lastTapY).toDouble())<=dp(36)
                             if(isDoubleTap && sceneObjects.firstOrNull { it.id==id }?.assemblyId!=null){
-                                selectSceneObject(id, detail=true)
-                                android.widget.Toast.makeText(this@EngineStudioActivity, "Режим деталей · " + selectedSceneObject().name, android.widget.Toast.LENGTH_SHORT).show()
+                                val enterDetail = !(detailEditMode && activeAssemblyId == sceneObjects.first { it.id == id }.assemblyId)
+                                selectSceneObject(id, detail=enterDetail)
+                                val modeLabel = if (enterDetail) "Режим деталей · " + selectedSceneObject().name else "Выбран целый объект · " + assemblyDisplayName(activeAssemblyId)
+                                android.widget.Toast.makeText(this@EngineStudioActivity, modeLabel, android.widget.Toast.LENGTH_SHORT).show()
                                 lastTapTime=0L;lastTapObjectId=-1
                             } else {
                                 if(id>=0 && detailEditMode && sceneObjects.firstOrNull { it.id==id }?.assemblyId==activeAssemblyId) selectSceneObject(id, detail=true)
@@ -2604,11 +2606,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         panel.visibility = View.VISIBLE
         val group = selected.assemblyId
         selectionPanelTitle?.text = if (group != null && !detailEditMode) assemblyDisplayName(group) else selected.name
-        selectionPanelSubtitle?.text = when {
+        val selectionDescription = when {
             detailEditMode && group != null -> "Деталь объекта · " + assemblyDisplayName(group)
             group != null -> "Целый объект · " + sceneObjects.count { it.assemblyId == group } + " деталей · двойной тап для редактирования части"
             else -> "Отдельный объект"
         }
+        selectionPanelSubtitle?.text = if (materialPreviewKey != null) selectionDescription + " · предпросмотр: " + materialDisplayName(materialPreviewKey!!) else selectionDescription
         selectionScaleSlider?.progress = ((selected.scale * 100f).toInt() - 10).coerceIn(0, 390)
         selectionRotationSlider?.progress = ((Math.toDegrees(selected.rotationY.toDouble()).toInt() % 360) + 360).rem(360)
         applyDetailMaterialButton?.text = if (detailEditMode) "Применить на «" + selected.name + "»" else "Применить на «" + assemblyDisplayName(group) + "»"
