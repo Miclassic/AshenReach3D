@@ -2243,6 +2243,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId = root.optInt("selectedObjectId", -1).takeIf { id -> sceneObjects.any { it.id == id } }
             syncSceneToNative()
             refreshObjectPicker()
+            refreshInspector()
+            refreshMaterialInspector()
             transformSliders.forEach { it.isEnabled = activeObjectId != null }
             activeObjectId?.let { id ->
                 val selected = sceneObjects.first { it.id == id }
