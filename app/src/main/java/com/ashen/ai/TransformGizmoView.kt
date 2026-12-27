@@ -86,9 +86,11 @@ internal class TransformGizmoView(
     private fun center(t: GizmoTransform, c: GizmoCamera) = project(t.x,t.y,t.z,c)
 
     private fun worldLength(t: GizmoTransform, c: GizmoCamera): Float {
-        val p = center(t,c) ?: return 0.8f
-        val depth = 4.2f / c.zoom
-        return (dp(82f) * depth / (1.55f * max(1,height) * 0.5f)).coerceIn(0.18f,2.4f)
+        if (center(t,c) == null) return 0.8f
+        val dx=t.x-c.x; val dy=t.y-c.y; val dz=t.z-c.z
+        val rz=dx*sin(c.yaw)+dz*cos(c.yaw)
+        val depth=4.2f/c.zoom-(dy*sin(c.pitch)+rz*cos(c.pitch))
+        return (dp(82f)*depth/(1.55f*max(1,height)*0.5f)).coerceIn(0.18f,2.4f)
     }
 
     private fun axisPoint(t: GizmoTransform, c: GizmoCamera, axis: Int, amount: Float): Point? {
@@ -248,7 +250,11 @@ internal class TransformGizmoView(
                         onChange(next)
                     }
                     Mode.SCALE -> {
-                        val distance=((event.x-downX)-(event.y-downY))*0.5f
+                        val handle=handles(initial,c).firstOrNull{it.axis==activeAxis} ?: return true
+                        val axisX=handle.end.x-handle.start.x
+                        val axisY=handle.end.y-handle.start.y
+                        val axisLength=hypot(axisX,axisY).coerceAtLeast(1f)
+                        val distance=((event.x-downX)*axisX+(event.y-downY)*axisY)/axisLength
                         val nextScale=(initial.scale*(1f+distance/dp(120f))).coerceIn(0.10f,4f)
                         onChange(initial.copy(scale=nextScale))
                     }
