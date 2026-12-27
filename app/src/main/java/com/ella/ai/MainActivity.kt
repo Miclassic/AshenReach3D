@@ -141,11 +141,11 @@ class MainActivity : Activity() {
     private fun recentConversationMessages(): JSONArray {
         val stored = try { JSONArray(getSharedPreferences(EllaStorageIds.chatPreferences, MODE_PRIVATE).getString("history", "[]")) } catch (_: Exception) { JSONArray() }
         val result = JSONArray()
-        val start = maxOf(0, stored.length() - 6)
+        val start = maxOf(0, stored.length() - 4)
         for (i in start until stored.length()) {
             val item = stored.optJSONObject(i) ?: continue
             val role = item.optString("role")
-            val content = item.optString("content").take(520)
+            val content = item.optString("content").take(360)
             if ((role == "user" || role == "assistant") && content.isNotBlank()) {
                 result.put(JSONObject().put("role", role).put("content", content))
             }
@@ -1049,8 +1049,8 @@ class MainActivity : Activity() {
         appendSection(prompt, 1000)
         appendSection(scene, if (hasExternalResearch) 2500 else 5500)
         appendSection(memory, 150)
-        appendSection(web, if (hasExternalResearch) 2000 else 0)
-        appendSection(references, if (hasExternalResearch) 1200 else 0)
+        appendSection(web, if (hasExternalResearch) 1200 else 0)
+        appendSection(references, if (hasExternalResearch) 800 else 0)
         appendSection(suffix, 100)
         return out.toString()
     }
@@ -1504,8 +1504,8 @@ class MainActivity : Activity() {
                 }
                 val model = "openrouter/free" // The selected provider overrides this model.
                 if (imageForModel != null) {
-                    val maxSide = if (isViewportReview) 768 else 1440
-                    val quality = if (isViewportReview) 55 else 82
+                    val maxSide = if (isViewportReview) 768 else 640
+                    val quality = if (isViewportReview) 55 else 60
                     val scaled = if (imageForModel.width > maxSide || imageForModel.height > maxSide) {
                         val factor = maxSide.toFloat() / maxOf(imageForModel.width, imageForModel.height)
                         Bitmap.createScaledBitmap(imageForModel, (imageForModel.width * factor).toInt().coerceAtLeast(1),
@@ -1530,7 +1530,7 @@ class MainActivity : Activity() {
                 } else userMessage.put("content", userContent)
                 val requestSystem = if (isViewportReview) {
                     "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни строго JSON с полями reply, details, important, watch, matches, mismatches, uncertain, actions, scene_actions. Поля matches, mismatches и uncertain — массивы коротких строк; mismatches содержит только явно видимые несоответствия. actions и scene_actions должны быть пустыми."
-                } else ProviderDiagnosticsFormatter.trimSystemPrompt(system, sceneIntent, androidIntent, webContext.isNotBlank())
+                } else ProviderDiagnosticsFormatter.trimSystemPrompt(system, sceneIntent, androidIntent, webContext.isNotBlank() && !sceneIntent)
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
                 if (!isViewportReview) {
                     val history = recentConversationMessages()
@@ -1540,7 +1540,7 @@ class MainActivity : Activity() {
                 // Keep completion budgets bounded for free OpenRouter routing.
                 // Creation needs room for a full multi-part layout (e.g. a keycap grid);
                 // a small budget truncates it into a few coincident slabs.
-                val outputTokenBudget = if (sceneIntent) 6000 else if (imageForModel != null) 1400 else 2000
+                val outputTokenBudget = if (isViewportReview) 1400 else if (sceneIntent) 6000 else if (imageForModel != null) 1400 else 2000
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))

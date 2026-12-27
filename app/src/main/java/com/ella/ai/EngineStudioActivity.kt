@@ -967,7 +967,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** Captures the rendered Vulkan SurfaceView for an honest visual review in the chat. */
-    private fun captureViewportForReview() {
+    private fun captureViewportForReview(blackFrameRetry: Int = 0) {
         if (android.os.Build.VERSION.SDK_INT < 24 || !::surfaceView.isInitialized ||
             !surfaceView.holder.surface.isValid || surfaceView.width < 2 || surfaceView.height < 2) {
             getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
@@ -988,6 +988,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
                                 (bitmap.height * scale).toInt().coerceAtLeast(1), true
                             ) else bitmap
+                            if (isNearlyBlack(scaled) && blackFrameRetry < 2) {
+                                // First frames after applying geometry can still be empty; retry
+                                // instead of sending a black viewport to the visual reviewer.
+                                if (scaled !== bitmap) scaled.recycle()
+                                surfaceView.postDelayed({ captureViewportForReview(blackFrameRetry + 1) }, 700L)
+                                return@request
+                            }
                             val bytes = java.io.ByteArrayOutputStream()
                             scaled.compress(Bitmap.CompressFormat.JPEG, 78, bytes)
                             val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
@@ -1011,6 +1018,16 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .putString("last_viewport_review_error", error.message ?: "Не удалось снять кадр viewport.")
                 .apply()
         }
+    }
+
+    /** Samples a grid of pixels; a uniformly dark frame means nothing was rendered yet. */
+    private fun isNearlyBlack(bitmap: Bitmap): Boolean {
+        var max = 0
+        for (i in 1..4) for (j in 1..4) {
+            val p = bitmap.getPixel(bitmap.width * i / 5, bitmap.height * j / 5)
+            max = maxOf(max, (p shr 16) and 0xff, (p shr 8) and 0xff, p and 0xff)
+        }
+        return max < 12
     }
 
     private fun uploadMesh(obj: StudioObject): Boolean {
@@ -1408,7 +1425,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .putBoolean("pending_visual_review", true)
                     .remove("last_viewport_review_image").remove("last_viewport_review_error")
                     .apply()
-                surfaceView.postDelayed({ captureViewportForReview() }, 1000L)
+                surfaceView.postDelayed({ captureViewportForReview() }, 1800L)
             } else if (actions.length() > 0) {
                 getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).edit()
                     .putBoolean("pending_visual_review", false)
