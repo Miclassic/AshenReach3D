@@ -1604,7 +1604,7 @@ class MainActivity : Activity() {
                         }
                         val lastReviewAttempt = providerAttempts.lastOrNull { it.purpose == "independent_review" }
                         val reviewProvider = lastReviewAttempt?.provider ?: if (activeProvider == "Groq") "OpenRouter" else "Groq"
-                        val reviewModel = lastReviewAttempt?.model ?: if (reviewProvider == "Groq") "openai/gpt-oss-120b" else reviewBody.optString("model")
+                        val reviewModel = lastReviewAttempt?.model ?: if (reviewProvider == "Groq") "openai/gpt-oss-120b" else ProviderDiagnosticsFormatter.INDEPENDENT_REVIEW_MODEL
                         providerAttempts.add(ProviderAttemptRecord(
                             reviewProvider, reviewModel, "independent_review", "review_failed", lastReviewAttempt?.httpCode, reason
                         ))
