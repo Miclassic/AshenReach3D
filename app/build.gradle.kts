@@ -8,14 +8,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-private fun stableSigningEnv(vararg codePoints: Int): String? =
-    System.getenv(codePoints.map { it.toChar() }.joinToString(""))
-
-val stableKeystorePath = stableSigningEnv(65, 83, 72, 69, 78, 95, 75, 69, 89, 83, 84, 79, 82, 69, 95, 80, 65, 84, 72)
-val stableKeystorePassword = stableSigningEnv(65, 83, 72, 69, 78, 95, 75, 69, 89, 83, 84, 79, 82, 69, 95, 80, 65, 83, 83, 87, 79, 82, 68)
-val stableKeyAlias = stableSigningEnv(65, 83, 72, 69, 78, 95, 75, 69, 89, 95, 65, 76, 73, 65, 83)
-val stableKeyPassword = stableSigningEnv(65, 83, 72, 69, 78, 95, 75, 69, 89, 95, 80, 65, 83, 83, 87, 79, 82, 68)
-val legacyApplicationId = listOf(99, 111, 109, 46, 97, 115, 104, 101, 110, 46, 97, 105).map { it.toChar() }.joinToString("")
+val stableKeystorePath = System.getenv("ELLA_KEYSTORE_PATH")
+val stableKeystorePassword = System.getenv("ELLA_KEYSTORE_PASSWORD")
+val stableKeyAlias = System.getenv("ELLA_KEY_ALIAS")
+val stableKeyPassword = System.getenv("ELLA_KEY_PASSWORD")
 
 val hasStableSigning = listOf(
     stableKeystorePath, stableKeystorePassword, stableKeyAlias, stableKeyPassword
@@ -28,7 +24,7 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = legacyApplicationId
+        applicationId = "com.ella.ai"
         minSdk = 26
         targetSdk = 35
         versionCode = 2

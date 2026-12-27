@@ -43,10 +43,10 @@ jobs:
           KEY_ALIAS: ${{ secrets.ELLA_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ELLA_KEY_PASSWORD }}
         run: |
-          test -n "$KEYSTORE_BASE64" || (echo "Missing ELLA_KEYSTORE_BASE64 secret" && exit 1)
-          test -n "$KEYSTORE_PASSWORD" || (echo "Missing ELLA_KEYSTORE_PASSWORD secret" && exit 1)
-          test -n "$KEY_ALIAS" || (echo "Missing ELLA_KEY_ALIAS secret" && exit 1)
-          test -n "$KEY_PASSWORD" || (echo "Missing ELLA_KEY_PASSWORD secret" && exit 1)
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::warning::Permanent signing secrets are not configured. The APK will use the temporary Android debug key."
+            exit 0
+          fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ella-release.jks"
           echo "ELLA_KEYSTORE_PATH=$RUNNER_TEMP/ella-release.jks" >> "$GITHUB_ENV"
           echo "ELLA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
