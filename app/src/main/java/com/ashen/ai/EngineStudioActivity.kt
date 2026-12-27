@@ -35,6 +35,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var renderThread: Thread? = null
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
+    private var recoveryMode = false
     private var cameraYaw = 0.55f
     private var cameraPitch = 0.35f
     private var cameraZoom = 1.0f
@@ -226,9 +227,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        StudioDiagnostics.record(this, "STUDIO", "Открытие Studio · Android " + android.os.Build.VERSION.RELEASE +
+        recoveryMode = intent.getBooleanExtra("studio_recovery_mode", false)
+        StudioDiagnostics.record(this, "STUDIO", "Открытие Studio" + (if (recoveryMode) " · SAFE RECOVERY" else "") + " · Android " + android.os.Build.VERSION.RELEASE +
             " · SDK " + android.os.Build.VERSION.SDK_INT + " · " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
-        restoreScene()
+        restoreScene(recoveryMode)
+        if (recoveryMode) StudioDiagnostics.record(this, "RECOVERY", "Безопасный запуск: пользовательская геометрия и текстуры временно отключены; сохранённая сцена не перезаписывается.", commit = true)
         syncSceneToNative()
         val meshObjects = sceneObjects.filter { it.meshData != null }
         StudioDiagnostics.record(this, "SCENE", "Загружено объектов: " + sceneObjects.size +
@@ -1936,40 +1939,45 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun restoreScene() {
+    private fun restoreScene(safeMode: Boolean = false) {
         val raw = getSharedPreferences("ashen_engine_scene", MODE_PRIVATE).getString("scene", null) ?: return
         try {
             val root = JSONObject(raw)
             val savedVersion = root.optInt("version", 0)
             if (savedVersion !in 1..3) return
-            cameraYaw = root.optDouble("cameraYaw", cameraYaw.toDouble()).toFloat()
-            cameraPitch = root.optDouble("cameraPitch", cameraPitch.toDouble()).toFloat().coerceIn(-1.35f, 1.35f)
-            cameraZoom = root.optDouble("cameraZoom", cameraZoom.toDouble()).toFloat().coerceIn(0.15f,8.0f).coerceIn(0.15f, 8.0f)
-            cameraX=root.optDouble("cameraX",0.0).toFloat().coerceIn(-100f,100f)
-            cameraY=root.optDouble("cameraY",0.0).toFloat().coerceIn(-100f,100f)
-            cameraZ=root.optDouble("cameraZ",0.0).toFloat().coerceIn(-100f,100f)
+            fun number(key: String, fallback: Float, min: Float, max: Float): Float {
+                val value = root.optDouble(key, fallback.toDouble()).toFloat()
+                return (if (value.isFinite()) value else fallback).coerceIn(min, max)
+            }
+            cameraYaw = number("cameraYaw", cameraYaw, -100f, 100f)
+            cameraPitch = number("cameraPitch", cameraPitch, -1.35f, 1.35f)
+            cameraZoom = number("cameraZoom", cameraZoom, 0.15f, 8.0f)
+            cameraX = number("cameraX", 0f, -100f, 100f)
+            cameraY = number("cameraY", 0f, -100f, 100f)
+            cameraZ = number("cameraZ", 0f, -100f, 100f)
             if (savedVersion < 3) setCameraLookAt(cameraX, cameraY, cameraZ, 4.2f / cameraZoom)
             val storedObjects = root.optJSONArray("objects") ?: JSONArray()
             if (root.has("objects")) {
                 sceneObjects.clear()
-                for (index in 0 until storedObjects.length()) {
+                val restoreLimit = if (safeMode) 128 else 200
+                for (index in 0 until minOf(storedObjects.length(), restoreLimit)) {
                     val item = storedObjects.optJSONObject(index) ?: continue
                     val id = item.optInt("id", -1)
                     if (id < 0) continue
                     sceneObjects.add(StudioObject(
                         id, item.optString("name", "Куб " + (id - 100)),
-                        item.optDouble("x", 0.0).toFloat().coerceIn(-5f, 5f),
-                        item.optDouble("y", 0.0).toFloat().coerceIn(-5f, 5f),
-                        item.optDouble("z", 0.0).toFloat().coerceIn(-5f, 5f),
-                        item.optDouble("rotationX", 0.0).toFloat(),
-                        item.optDouble("rotationY", 0.0).toFloat(),
-                        item.optDouble("rotationZ", 0.0).toFloat(),
-                        item.optDouble("scale", 0.5).toFloat().coerceIn(0.10f, 4.0f),
+                        item.optDouble("x", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-5f, 5f) else 0f },
+                        item.optDouble("y", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-5f, 5f) else 0f },
+                        item.optDouble("z", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-5f, 5f) else 0f },
+                        item.optDouble("rotationX", 0.0).toFloat().let { if (it.isFinite()) it else 0f },
+                        item.optDouble("rotationY", 0.0).toFloat().let { if (it.isFinite()) it else 0f },
+                        item.optDouble("rotationZ", 0.0).toFloat().let { if (it.isFinite()) it else 0f },
+                        item.optDouble("scale", 0.5).toFloat().let { if (it.isFinite()) it.coerceIn(0.10f, if (safeMode) 1.0f else 4.0f) else 0.5f },
                         item.optInt("meshType", 0).coerceIn(0, 3),
-                        parseMeshData(item),
-                        item.optInt("textureWidth", 0).coerceIn(0,128),
-                        item.optInt("textureHeight", 0).coerceIn(0,128),
-                        try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
+                        if (safeMode) null else parseMeshData(item),
+                        if (safeMode) 0 else item.optInt("textureWidth", 0).coerceIn(0,128),
+                        if (safeMode) 0 else item.optInt("textureHeight", 0).coerceIn(0,128),
+                        if (safeMode) ByteArray(0) else try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) }
                     ))
                 }
             }
@@ -1981,12 +1989,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             nextObjectId = (sceneObjects.maxOfOrNull { it.id } ?: 103) + 1
             activeObjectId = root.optInt("selectedObjectId", 102).takeIf { id -> sceneObjects.any { it.id == id } }
-        } catch (_: Throwable) {
+            StudioDiagnostics.record(this, "SCENE RESTORE", "Восстановлено объектов: ${sceneObjects.size}; safeMode=$safeMode; сохранённая сцена не изменялась.", commit = true)
+        } catch (error: Throwable) {
+            StudioDiagnostics.record(this, "SCENE RESTORE ERROR", error.javaClass.simpleName + ": " + (error.message ?: "ошибка") + "\n" + error.stackTraceToString().take(2400), commit = true)
             // Ignore a damaged or outdated local save and keep the default scene.
         }
     }
 
     private fun saveScene() {
+        if (recoveryMode) {
+            StudioDiagnostics.record(this, "RECOVERY", "Автосохранение пропущено: безопасный режим сохраняет исходную сцену без изменений.")
+            return
+        }
         try {
             val root = JSONObject()
                 .put("version", 3)
@@ -2021,8 +2035,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun syncSceneToNative() {
         try {
+            StudioDiagnostics.record(this, "NATIVE SYNC", "Начало передачи ${sceneObjects.size} объектов в Vulkan; safeMode=$recoveryMode", commit = true)
             NativeEngineBridge.nativeClearScene()
             sceneObjects.forEach { obj ->
+                StudioDiagnostics.record(this, "NATIVE OBJECT", "Передача #${obj.id} ${obj.name}; scale=${obj.scale}; mesh=${if (obj.meshData == null) "primitive" else obj.meshData!!.indices.size / 3}", commit = true)
                 NativeEngineBridge.nativeAddObject(obj.id, obj.x, obj.y, obj.z, obj.scale, obj.meshType)
                 NativeEngineBridge.nativeSetObjectTransform(
                     obj.id, obj.x, obj.y, obj.z, obj.rotationX, obj.rotationY, obj.rotationZ, obj.scale
@@ -2051,8 +2067,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
             NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1)
-        } catch (_: Throwable) {
-            // The native library may not be ready until the Activity is initialized.
+            StudioDiagnostics.record(this, "NATIVE SYNC", "Передача сцены завершена успешно.", commit = true)
+        } catch (error: Throwable) {
+            StudioDiagnostics.record(this, "NATIVE SYNC ERROR", error.javaClass.simpleName + ": " + (error.message ?: "ошибка") + "\n" + error.stackTraceToString().take(2400), commit = true)
+            // Keep the Activity usable if JNI setup reports a recoverable error.
         }
     }
 
@@ -2527,7 +2545,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         StudioDiagnostics.record(this, "LIFECYCLE", "Studio onDestroy · объектов: " + sceneObjects.size)
-        saveScene()
+        if (!recoveryMode) saveScene()
         stopRenderer()
         super.onDestroy()
     }
