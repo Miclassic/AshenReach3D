@@ -407,8 +407,8 @@ bool createTriangleResources(Renderer& r) {
     vkUnmapMemory(r.device, r.vertexMemory);
 
     VkShaderModuleCreateInfo vertexInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    vertexInfo.codeSize = sizeof(ashen::shaders::kVertex);
-    vertexInfo.pCode = ashen::shaders::kVertex;
+    vertexInfo.codeSize = sizeof(ella::shaders::kVertex);
+    vertexInfo.pCode = ella::shaders::kVertex;
     VkShaderModule vertexShader = VK_NULL_HANDLE;
     VkResult vertexModuleResult = vkCreateShaderModule(r.device, &vertexInfo, nullptr, &vertexShader);
     if (!ok(vertexModuleResult)) {
@@ -416,8 +416,8 @@ bool createTriangleResources(Renderer& r) {
         return false;
     }
     VkShaderModuleCreateInfo fragmentInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    fragmentInfo.codeSize = sizeof(ashen::shaders::kFragment);
-    fragmentInfo.pCode = ashen::shaders::kFragment;
+    fragmentInfo.codeSize = sizeof(ella::shaders::kFragment);
+    fragmentInfo.pCode = ella::shaders::kFragment;
     VkShaderModule fragmentShader = VK_NULL_HANDLE;
     VkResult fragmentModuleResult = vkCreateShaderModule(r.device, &fragmentInfo, nullptr, &fragmentShader);
     if (!ok(fragmentModuleResult)) {
@@ -911,7 +911,7 @@ void destroyRenderer(Renderer& r) {
 } // namespace
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jobject surface) {
+Java_com_ella_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jobject surface) {
     auto* window = ANativeWindow_fromSurface(env, surface);
     if (!window) { setStatus("ОШИБКА: Android не предоставил ANativeWindow"); return JNI_FALSE; }
     destroyRenderer(g_renderer);
@@ -927,7 +927,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, j
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     Renderer& renderer = g_renderer;
     if (!renderer.device || renderer.commands.empty()) return JNI_FALSE;
     VkResult waitResult = vkWaitForFences(renderer.device, 1, &renderer.fence, VK_TRUE, 100000000ULL);
@@ -1008,7 +1008,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat yaw, jfloat pitch, jfloat zoom) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat yaw, jfloat pitch, jfloat zoom) {
     std::lock_guard<std::mutex> lock(g_cameraMutex);
     g_yaw = yaw;
     g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
@@ -1016,7 +1016,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat ya
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, jfloat x, jfloat y, jfloat z) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, jfloat x, jfloat y, jfloat z) {
     std::lock_guard<std::mutex> lock(g_cameraMutex);
     g_cameraX=std::clamp(static_cast<float>(x),-100.0f,100.0f);
     g_cameraY=std::clamp(static_cast<float>(y),-100.0f,100.0f);
@@ -1025,7 +1025,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, j
 
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat ndcX, jfloat ndcY) {
+Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat ndcX, jfloat ndcY) {
     float yaw,pitch,cameraX,cameraY,cameraZ;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); yaw=g_yaw; pitch=g_pitch; cameraX=g_cameraX; cameraY=g_cameraY; cameraZ=g_cameraZ; }
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
@@ -1091,7 +1091,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat n
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jint objectId) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jint objectId) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
         [objectId](const SceneObject& object) { return object.id == objectId; });
@@ -1103,7 +1103,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jin
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObjects(JNIEnv* env, jobject, jintArray objectIds) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetActiveObjects(JNIEnv* env, jobject, jintArray objectIds) {
     if (objectIds == nullptr) return;
     const jsize count = env->GetArrayLength(objectIds);
     if (count < 0 || count > 256) return;
@@ -1121,14 +1121,14 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetActiveObjects(JNIEnv* env, jobject
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetContactObject(JNIEnv*, jobject, jint objectId) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetContactObject(JNIEnv*, jobject, jint objectId) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
     g_contactObjectId=(found!=g_sceneObjects.end())?objectId:-1;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     g_sceneObjects.clear();
     g_selectedObjectId = -1;
@@ -1137,7 +1137,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint objectId,
+Java_com_ella_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint objectId,
         jfloat x, jfloat y, jfloat z, jfloat scale, jint meshType) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     if (objectId < 0 || g_sceneObjects.size() >= 256) return JNI_FALSE;
@@ -1156,7 +1156,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint obje
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, jint objectId,
+Java_com_ella_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, jint objectId,
         jfloatArray positionArray, jintArray indexArray, jfloatArray normalArray, jfloatArray uvArray) {
     if (positionArray == nullptr || indexArray == nullptr) return JNI_FALSE;
     const jsize positionCount = env->GetArrayLength(positionArray);
@@ -1226,7 +1226,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, j
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject, jint objectId, jint width, jint height, jbyteArray rgbaArray) {
+Java_com_ella_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject, jint objectId, jint width, jint height, jbyteArray rgbaArray) {
     if (rgbaArray == nullptr || width < 1 || height < 1 || width > 128 || height > 128) return JNI_FALSE;
     const jsize byteCount = env->GetArrayLength(rgbaArray);
     const int64_t expected = static_cast<int64_t>(width) * static_cast<int64_t>(height) * 4;
@@ -1244,7 +1244,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, jint objectId,
+Java_com_ella_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, jint objectId,
         jfloat red, jfloat green, jfloat blue, jfloat intensity) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
@@ -1259,7 +1259,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, j
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
+Java_com_ella_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
         jfloat x, jfloat y, jfloat z, jfloat red, jfloat green, jfloat blue,
         jfloat intensity, jboolean enabled) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
@@ -1276,7 +1276,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint objectId) {
+Java_com_ella_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint objectId) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
         [objectId](const SceneObject& object) { return object.id == objectId; });
@@ -1288,7 +1288,7 @@ Java_com_ashen_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint o
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,jint objectId,jfloat x,jfloat y,jfloat z,jfloat rotationX,jfloat rotationY,jfloat rotationZ,jfloat scale){
+Java_com_ella_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,jint objectId,jfloat x,jfloat y,jfloat z,jfloat rotationX,jfloat rotationY,jfloat rotationZ,jfloat scale){
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
     if(found==g_sceneObjects.end())return;
@@ -1300,18 +1300,18 @@ Java_com_ashen_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,ji
     found->transform.scale=std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
 }
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(g_statusMutex);
     return env->NewStringUTF(g_status.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeDestroySurface(JNIEnv*, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeDestroySurface(JNIEnv*, jobject) {
     destroyRenderer(g_renderer);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_ashen_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
+Java_com_ella_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     VkApplicationInfo app{};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "ELLA ENGINE";
