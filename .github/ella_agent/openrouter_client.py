@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded dual-provider client for the ASHEN autonomous coding agent."""
+"""Bounded dual-provider client for the ELLA autonomous coding agent."""
 import json
 import os
 import urllib.error
@@ -11,15 +11,15 @@ PROVIDERS = {
     "groq": {
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "key_env": "GROQ_API_KEY",
-        "developer_model_env": "ASHEN_GROQ_DEVELOPER_MODEL",
-        "reviewer_model_env": "ASHEN_GROQ_REVIEWER_MODEL",
+        "developer_model_env": "ELLA_GROQ_DEVELOPER_MODEL",
+        "reviewer_model_env": "ELLA_GROQ_REVIEWER_MODEL",
         "default_model": "openai/gpt-oss-20b",
     },
     "openrouter": {
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "key_env": "OPENROUTER_API_KEY",
-        "developer_model_env": "ASHEN_OPENROUTER_DEVELOPER_MODEL",
-        "reviewer_model_env": "ASHEN_OPENROUTER_REVIEWER_MODEL",
+        "developer_model_env": "ELLA_OPENROUTER_DEVELOPER_MODEL",
+        "reviewer_model_env": "ELLA_OPENROUTER_REVIEWER_MODEL",
         "default_model": "google/gemma-4-26b-a4b-it:free",
         "default_reviewer_model": "google/gemma-4-31b-it:free",
     },
@@ -35,7 +35,7 @@ def _role(purpose):
 
 def _provider_chain(purpose="developer"):
     role = _role(purpose)
-    variable = "ASHEN_REVIEWER_PROVIDER_ORDER" if role == "reviewer" else "ASHEN_DEVELOPER_PROVIDER_ORDER"
+    variable = "ELLA_REVIEWER_PROVIDER_ORDER" if role == "reviewer" else "ELLA_DEVELOPER_PROVIDER_ORDER"
     default = "openrouter,groq" if role == "reviewer" else "groq,openrouter"
     requested = [p.strip().lower() for p in os.getenv(variable, default).split(",")]
     chain = []
@@ -200,11 +200,11 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer", _all
             "Authorization": "Bearer " + os.environ[config["key_env"]].strip(),
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "ASHEN-ENGINE-Dual-Provider-Agent/1.0",
+            "User-Agent": "ELLA-ENGINE-Dual-Provider-Agent/1.0",
         }
         if provider == "openrouter":
-            headers["HTTP-Referer"] = "https://github.com/Miclassic/AshenReach3D"
-            headers["X-Title"] = "ASHEN ENGINE"
+            headers["HTTP-Referer"] = "https://github.com/Miclassic/EllaEngine"
+            headers["X-Title"] = "ELLA ENGINE"
         request = urllib.request.Request(config["url"], data=payload, headers=headers)
 
         try:
@@ -225,8 +225,8 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer", _all
                 print("LLM_EMPTY_RESPONSE provider=" + provider + " model=" + model +
                       " " + diagnostic, flush=True)
                 continue
-            data["_ashen_provider"] = provider
-            data["_ashen_estimated_input_tokens"] = estimated_input
+            data["_ella_provider"] = provider
+            data["_ella_estimated_input_tokens"] = estimated_input
             print("LLM_PROVIDER_SELECTED provider=" + provider + " model=" + model +
                   " role=" + _role(purpose) + " estimated_total_tokens=" +
                   str(estimated_total) + " " + response_diagnostics(data), flush=True)

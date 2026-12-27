@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Deterministic, budgeted ASHEN coordinator with Groq/OpenRouter failover."""
+"""Deterministic, budgeted ELLA coordinator with Groq/OpenRouter failover."""
 import base64, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
 
-sys.path.insert(0, str(pathlib.Path('.github/ashen_agent').resolve()))
+sys.path.insert(0, str(pathlib.Path('.github/ella_agent').resolve()))
 from openrouter_client import chat_completion, response_text
 
 MAX_PLANNER_TASK_CHARS = 4096
@@ -22,37 +22,37 @@ def event(role, message):
         "updated_at": int(time.time()),
         "events": PROGRESS_EVENTS[-100:]
     }
-    print(f"ASHEN_EVENT|{clean_role}|{clean_message}", flush=True)
+    print(f"ELLA_EVENT|{clean_role}|{clean_message}", flush=True)
     # Keep console output immediate, but coalesce GitHub Contents API writes.
     now = time.monotonic()
     if now - PROGRESS_LAST_WRITE < 2.0 and clean_role not in {"ERROR", "DONE"}:
         return
     token = os.getenv("GITHUB_TOKEN", "")
-    repository = os.getenv("GITHUB_REPOSITORY", "Miclassic/AshenReach3D")
+    repository = os.getenv("GITHUB_REPOSITORY", "Miclassic/EllaEngine")
     if not token:
         return
     PROGRESS_LAST_WRITE = now
-    url = f"https://api.github.com/repos/{repository}/contents/.github/ashen_agent/progress.json"
+    url = f"https://api.github.com/repos/{repository}/contents/.github/ella_agent/progress.json"
     headers = {
         "Authorization": "Bearer " + token,
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "Content-Type": "application/json",
-        "User-Agent": "ASHEN-Autonomous-Progress/1.0"
+        "User-Agent": "ELLA-Autonomous-Progress/1.0"
     }
     try:
         if PROGRESS_SHA is None:
             try:
-                request = urllib.request.Request(url + "?ref=ashen-progress", headers=headers)
+                request = urllib.request.Request(url + "?ref=ella-progress", headers=headers)
                 with urllib.request.urlopen(request, timeout=15) as response:
                     PROGRESS_SHA = json.loads(response.read()).get("sha")
             except urllib.error.HTTPError as exc:
                 if exc.code != 404:
                     raise
         body = {
-            "message": "ASHEN live progress update",
+            "message": "ELLA live progress update",
             "content": base64.b64encode(json.dumps(payload, ensure_ascii=False).encode()).decode(),
-            "branch": "ashen-progress"
+            "branch": "ella-progress"
         }
         if PROGRESS_SHA:
             body["sha"] = PROGRESS_SHA
@@ -63,12 +63,12 @@ def event(role, message):
         PROGRESS_LAST_WRITE = now
     except Exception as exc:
         PROGRESS_SHA = None
-        print("ASHEN_PROGRESS_CHANNEL_WARNING: " + str(exc)[:240], flush=True)
+        print("ELLA_PROGRESS_CHANNEL_WARNING: " + str(exc)[:240], flush=True)
 
 def task_limit(value=None):
     """Parse the externally requested task count and clamp it to the supported range."""
     try:
-        return max(1, min(4, int(os.getenv("ASHEN_MAX_TASKS", "1") if value is None else value)))
+        return max(1, min(4, int(os.getenv("ELLA_MAX_TASKS", "1") if value is None else value)))
     except (TypeError, ValueError):
         return 1
 
@@ -293,7 +293,7 @@ def safe_planner_preview(answer, limit=360):
 
 def planner_system_prompt():
     """Policy for selecting user-goal-driven implementation work safely."""
-    return """You are ASHEN ENGINE's planning agent. Select ONE small, concrete implementation task that advances the user's explicit engineering goal. The user's requested feature is the primary source of scope; TODO/FIXME/stub markers and failing tests are useful evidence but are NOT prerequisites. Absence of TODO/FIXME markers is never a reason to return DONE.
+    return """You are ELLA ENGINE's planning agent. Select ONE small, concrete implementation task that advances the user's explicit engineering goal. The user's requested feature is the primary source of scope; TODO/FIXME/stub markers and failing tests are useful evidence but are NOT prerequisites. Absence of TODO/FIXME markers is never a reason to return DONE.
 
 Use only real tracked source files, APIs, data structures and dependencies shown in the repository snapshot. Never invent APIs, network access, image import, paid services or app capabilities. A task MUST name an exact existing source file and the exact existing function/type to extend, or a clearly named new function/type when one is genuinely needed. Existing functions are expected extension points: extend them when that is the smallest correct implementation; never duplicate an existing declaration or reimplement already working behavior.
 
@@ -308,7 +308,7 @@ def plan(goal, state, completed, skipped=None):
     text_goal = re.sub(r"\s+", " ", str(goal or "")).strip()
     normalized = text_goal.lower()
     generic_goal = (
-        "inspect the existing ashen engine code" in normalized
+        "inspect the existing ella engine code" in normalized
         and ("find small" in normalized or "evidence-based improvements" in normalized)
     )
     if not generic_goal:
@@ -368,7 +368,7 @@ def review(task, patch, build_log, test_log):
     # Never approve a diff the reviewer did not receive in full.
     if len(patch) > 13500:
         return "FIX: Diff exceeds the independent review context budget; split the change into smaller tasks."
-    system = """You are an independent ASHEN ENGINE code reviewer. Review the complete supplied diff and actual build/test output. Check for invented APIs, compile/runtime hazards, unsafe native resource handling, unrelated edits and regressions. Output exactly APPROVE only when the patch is plausibly safe and both build and tests passed. Otherwise output FIX: plus concise actionable findings. Do not request new dependencies, paid services, secrets, or edits outside app source."""
+    system = """You are an independent ELLA ENGINE code reviewer. Review the complete supplied diff and actual build/test output. Check for invented APIs, compile/runtime hazards, unsafe native resource handling, unrelated edits and regressions. Output exactly APPROVE only when the patch is plausibly safe and both build and tests passed. Otherwise output FIX: plus concise actionable findings. Do not request new dependencies, paid services, secrets, or edits outside app source."""
     prompt = ("TASK:\n"+task+"\n\nCOMPLETE PATCH:\n"+patch+
               "\n\nBUILD LOG:\n"+build_log[-3500:]+
               "\n\nUNIT TEST LOG:\n"+test_log[-4500:])
@@ -376,16 +376,16 @@ def review(task, patch, build_log, test_log):
 
 
 DIAGNOSTIC_SOURCE_FILES = (
-    "app/src/main/java/com/ashen/ai/MainActivity.kt",
-    "app/src/main/java/com/ashen/ai/EngineStudioActivity.kt",
-    "app/src/main/java/com/ashen/ai/NativeEngineBridge.kt",
+    "app/src/main/java/com/ella/ai/MainActivity.kt",
+    "app/src/main/java/com/ella/ai/EngineStudioActivity.kt",
+    "app/src/main/java/com/ella/ai/NativeEngineBridge.kt",
     "app/src/main/cpp/native_engine.cpp",
     "app/src/main/cpp/CMakeLists.txt",
     "app/src/main/cpp/shaders_spv.h",
-    "app/src/test/java/com/ashen/ai/SceneContextDiagnosticsTest.kt",
-    "app/src/test/java/com/ashen/ai/ProceduralModelingTest.kt",
-    "app/src/test/java/com/ashen/ai/ProceduralKeyboardTest.kt",
-    ".github/ashen_agent/repair.py",
+    "app/src/test/java/com/ella/ai/SceneContextDiagnosticsTest.kt",
+    "app/src/test/java/com/ella/ai/ProceduralModelingTest.kt",
+    "app/src/test/java/com/ella/ai/ProceduralKeyboardTest.kt",
+    ".github/ella_agent/repair.py",
 )
 
 
@@ -438,10 +438,10 @@ def run_diagnostics():
     loaded = {}
     missing_files = []
     active_coordinator = pathlib.Path(__file__)
-    source_paths = [(".github/ashen_agent/autonomous.py", active_coordinator)]
+    source_paths = [(".github/ella_agent/autonomous.py", active_coordinator)]
     source_paths.extend((path, pathlib.Path(path)) for path in DIAGNOSTIC_SOURCE_FILES)
     for label, path in source_paths:
-        if label != ".github/ashen_agent/autonomous.py" and label not in tracked:
+        if label != ".github/ella_agent/autonomous.py" and label not in tracked:
             missing_files.append(label)
             event("ERROR", "Ожидаемый диагностический файл отсутствует в git: " + label)
             continue
@@ -458,12 +458,12 @@ def run_diagnostics():
               str(len(content.encode("utf-8"))) + " · sha256: " + digest[:16])
 
     checks_failed = bool(missing_files)
-    bridge = loaded.get("app/src/main/java/com/ashen/ai/NativeEngineBridge.kt", "")
+    bridge = loaded.get("app/src/main/java/com/ella/ai/NativeEngineBridge.kt", "")
     native = loaded.get("app/src/main/cpp/native_engine.cpp", "")
     cmake = loaded.get("app/src/main/cpp/CMakeLists.txt", "")
     if bridge and native:
         kotlin_methods = set(re.findall(r"\bexternal\s+fun\s+(native\w+)\s*\(", bridge))
-        jni_methods = set(re.findall(r"Java_com_ashen_ai_NativeEngineBridge_(native\w+)\s*\(", native))
+        jni_methods = set(re.findall(r"Java_com_ella_ai_NativeEngineBridge_(native\w+)\s*\(", native))
         missing_jni = sorted(kotlin_methods - jni_methods)
         extra_jni = sorted(jni_methods - kotlin_methods)
         if missing_jni:
@@ -483,7 +483,7 @@ def run_diagnostics():
 
     event("TESTER", "Запускаю offline-тесты самого автономного агента.")
     agent_code, agent_log = run(
-        ["python3", "-m", "unittest", "discover", "-s", ".github/ashen_agent", "-p", "test_*.py"],
+        ["python3", "-m", "unittest", "discover", "-s", ".github/ella_agent", "-p", "test_*.py"],
         check=False, timeout=300)
     if agent_code != 0:
         checks_failed = True
@@ -517,13 +517,13 @@ def run_diagnostics():
           " · APK verified=" + ("YES" if apk_ok else "NO"))
     if checks_failed:
         event("ERROR", "Диагностика завершилась с подтверждёнными ошибками; результат не объявляется успешным.")
-        raise RuntimeError("ASHEN diagnostics found failures. See the command output and test logs above.")
+        raise RuntimeError("ELLA diagnostics found failures. See the command output and test logs above.")
     event("DONE", "Диагностика завершена: исходники прочитаны, проверки пройдены, APK собран и проверен.")
 
 def main():
-    goal = os.environ.get("ASHEN_GOAL","").strip()
+    goal = os.environ.get("ELLA_GOAL","").strip()
     if not goal:
-        raise RuntimeError("ASHEN_GOAL is empty.")
+        raise RuntimeError("ELLA_GOAL is empty.")
     if is_diagnostic_goal(goal):
         run_diagnostics()
         return
@@ -538,7 +538,7 @@ def main():
             state = snapshot(goal)
             normalized_goal = re.sub(r"\s+", " ", goal.lower())
             generic_goal = (
-                "inspect the existing ashen engine code" in normalized_goal
+                "inspect the existing ella engine code" in normalized_goal
                 and ("find small" in normalized_goal or "evidence-based improvements" in normalized_goal)
             )
             if generic_goal:
@@ -578,15 +578,15 @@ def main():
         # Duplicate/no-op work is rejected later by the source diff, tests and review.
         base = run(["git","rev-parse","HEAD"])[1].strip()
         env = os.environ.copy()
-        env["ASHEN_TASK"] = task
+        env["ELLA_TASK"] = task
         if target_file:
-            env["ASHEN_TARGET_FILES"] = target_file
+            env["ELLA_TARGET_FILES"] = target_file
         else:
-            env.pop("ASHEN_TARGET_FILES", None)
-        env["ASHEN_MAX_ROUNDS"] = "1"
+            env.pop("ELLA_TARGET_FILES", None)
+        env["ELLA_MAX_ROUNDS"] = "1"
         try:
             event("DEVELOPER", "Начинаю ограниченное изменение исходного кода.")
-            code, build = run([sys.executable,".github/ashen_agent/repair.py"],
+            code, build = run([sys.executable,".github/ella_agent/repair.py"],
                               check=False,timeout=1500,env=env)
             if code:
                 print("ENGINEER_STOPPED:\n"+build[-5000:])
@@ -636,9 +636,9 @@ def main():
                 print("NO_STAGED_CHANGES: stopping safely.")
                 run(["git","reset","--hard",base])
                 break
-            run(["git","-c","user.name=ashen-autonomous-agent","-c",
-                 "user.email=ashen-agent@users.noreply.github.com","commit","-m",
-                 "ASHEN autonomous: "+task[:60]])
+            run(["git","-c","user.name=ella-autonomous-agent","-c",
+                 "user.email=ella-agent@users.noreply.github.com","commit","-m",
+                 "ELLA autonomous: "+task[:60]])
             completed.append(task)
             accepted += 1
             print(f"TASK_ACCEPTED_{accepted}: build, unit tests and independent review passed.",flush=True)
@@ -654,5 +654,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print("ASHEN_AUTONOMOUS_FAILED: "+str(exc),file=sys.stderr)
+        print("ELLA_AUTONOMOUS_FAILED: "+str(exc),file=sys.stderr)
         sys.exit(1)
