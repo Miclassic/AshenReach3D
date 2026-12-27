@@ -41,6 +41,22 @@ class ProviderDiagnosticsFormatterTest {
     }
 
     @Test
+    fun recognizesDiagnosticsNamingBothProvidersWithoutUsingProviderKeyword() {
+        assertTrue(ProviderDiagnosticsFormatter.isProviderDiagnosticsPrompt(
+            "Проведи диагностику взаимодействия Groq и OpenRouter после последнего обновления. Проверь основной запрос и независимое ревью."
+        ))
+        assertTrue(ProviderDiagnosticsFormatter.isProviderDiagnosticsPrompt(
+            "Проверь доступность провайдеров Groq и OpenRouter."
+        ))
+        assertFalse(ProviderDiagnosticsFormatter.isProviderDiagnosticsPrompt(
+            "Создай сцену с воротами и башней."
+        ))
+        assertFalse(ProviderDiagnosticsFormatter.isProviderDiagnosticsPrompt(
+            "Расскажи, чем отличаются Groq и OpenRouter."
+        ))
+    }
+
+    @Test
     fun providerDiagnosticsForcesIndependentReviewEvenForShortPrompts() {
         assertTrue(ProviderDiagnosticsFormatter.shouldRunIndependentReview(false, false, true, true, 48, false, false, false))
         assertFalse(ProviderDiagnosticsFormatter.shouldRunIndependentReview(false, false, false, true, 48, false, false, false))
