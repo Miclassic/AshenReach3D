@@ -1255,7 +1255,7 @@ class MainActivity : Activity() {
                                     }
                                 }
                             }
-                            val imageCountForLog = Regex("\\"image_url\\"").findAll(serializedProviderBody).count()
+                            val imageCountForLog = Regex("\"image_url\"").findAll(serializedProviderBody).count()
                             val imageApproxBytes = (imageBase64Chars.toLong() * 3L) / 4L
                             runOnUiThread {
                                 appendLiveActivityLog(
