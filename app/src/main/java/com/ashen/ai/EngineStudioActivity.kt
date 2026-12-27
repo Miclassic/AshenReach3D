@@ -2611,8 +2611,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         selectionScaleSlider?.progress = ((selected.scale * 100f).toInt() - 10).coerceIn(0, 390)
         selectionRotationSlider?.progress = ((Math.toDegrees(selected.rotationY.toDouble()).toInt() % 360) + 360).rem(360)
-        applyDetailMaterialButton?.text = if (detailEditMode) "Применить на деталь" else "Применить на объект"
+        applyDetailMaterialButton?.text = if (detailEditMode) "Применить на «" + selected.name + "»" else "Применить на «" + assemblyDisplayName(group) + "»"
+        applyDetailMaterialButton?.isEnabled = materialPreviewKey != null
+        applyDetailMaterialButton?.alpha = if (materialPreviewKey != null) 1f else 0.45f
+        applyAssemblyMaterialButton?.text = "Применить на всё · " + assemblyDisplayName(group)
         applyAssemblyMaterialButton?.visibility = if (detailEditMode && group != null) View.VISIBLE else View.GONE
+        applyAssemblyMaterialButton?.isEnabled = materialPreviewKey != null
+        applyAssemblyMaterialButton?.alpha = if (materialPreviewKey != null) 1f else 0.45f
     }
 
     private fun previewSelectedMaterial(material: String) {
@@ -2634,12 +2639,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     MaterialSnapshot(target.textureWidth, target.textureHeight, target.textureRgba.copyOf(), target.materialName)
             }
         }
+        materialPreviewKey = material
         try {
             targets.forEach { target ->
                 applyProceduralMaterial(target, material)
                 if (!uploadTexture(target)) throw IllegalStateException("Native renderer отклонил материал")
             }
-            materialPreviewKey = material
             refreshMaterialInspector()
             refreshSelectionPanel()
         } catch (error: Throwable) {
@@ -2805,7 +2810,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         fun cross(a:FloatArray,b:FloatArray)=floatArrayOf(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
         var bestId=-1;var bestGap=Float.POSITIVE_INFINITY
         for(other in sceneObjects){
-            if(other.id==moving.id)continue
+            if(other.id==moving.id || (!detailEditMode && activeAssemblyId != null && other.assemblyId == activeAssemblyId))continue
             val a=axes(moving);val b=axes(other)
             val delta=floatArrayOf(moving.x-other.x,moving.y-other.y,moving.z-other.z)
             val tests=mutableListOf<FloatArray>();tests.addAll(a);tests.addAll(b)
