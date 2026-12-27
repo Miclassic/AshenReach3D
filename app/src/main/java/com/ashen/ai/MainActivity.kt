@@ -1461,24 +1461,9 @@ class MainActivity : Activity() {
                             .put("max_tokens", 500)
                             .put("reasoning", JSONObject().put("effort", "none"))
                             .put("response_format", JSONObject().put("type", "json_object"))
-                        var reviewResult: Triple<Int, String, String>
-                        try {
-                            reviewResult = executeProviderRequest(
-                                reviewBody, excludedProvider = activeProvider, purpose = "independent_review"
-                            )
-                        } catch (firstReviewError: Exception) {
-                            if (!ProviderDiagnosticsFormatter.shouldRetryIncompleteReview(providerAttempts)) throw firstReviewError
-                            runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Ответ обрезан лимитом генерации. Повторяю один раз с увеличенным лимитом 1200 токенов.", true) }
-                            val expandedReviewBody = JSONObject(reviewBody.toString()).put("max_tokens", 1200)
-                            reviewResult = executeProviderRequest(
-                                expandedReviewBody, excludedProvider = activeProvider,
-                                allowTransientRetry = false, purpose = "independent_review"
-                            )
-                        }
-                        if (reviewResult.first in 200..299) {
-                            val reviewRoot = JSONObject(reviewResult.second)
-                            val reviewMessage = reviewRoot.optJSONArray("choices")
-                                ?.optJSONObject(0)?.optJSONObject("message")
+                        fun parseReviewFindings(responseBody: String): List<String> {
+                            val reviewRoot = JSONObject(responseBody)
+                            val reviewMessage = reviewRoot.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                             val reviewValue = reviewMessage?.opt("content")
                             val reviewContent = when (reviewValue) {
                                 is String -> reviewValue
@@ -1492,36 +1477,106 @@ class MainActivity : Activity() {
                             val reviewJsonText = extractFirstJsonObject(reviewContent)
                                 ?: throw org.json.JSONException("No complete review JSON object")
                             val reviewJson = JSONObject(reviewJsonText)
-                            val issues = reviewJson.optJSONArray("issues") ?: JSONArray()
-                            val findings = (0 until issues.length()).mapNotNull { i ->
-                                issues.optString(i).takeIf { it.isNotBlank() }
+                            if (!reviewJson.has("issues") || reviewJson.optJSONArray("issues") == null) {
+                                throw org.json.JSONException("Review JSON must contain an issues array")
                             }
-                            val successfulReviewAttempt = providerAttempts.lastOrNull {
-                                it.purpose == "independent_review" && it.outcome == "success"
+                            val issues = reviewJson.getJSONArray("issues")
+                            return (0 until issues.length()).mapNotNull { i -> issues.optString(i).takeIf { it.isNotBlank() } }
+                        }
+
+                        val reviewProvider = if (activeProvider == "Groq") "OpenRouter" else "Groq"
+                        val reviewModels = ProviderDiagnosticsFormatter.independentReviewModels(reviewProvider, reviewBody.optString("model"))
+                        var validatedReview: Pair<Triple<Int, String, String>, List<String>>? = null
+                        var lastReviewError: Exception? = null
+                        var expandedRetryUsed = false
+                        for (reviewModel in reviewModels) {
+                            val candidateBody = JSONObject(reviewBody.toString()).put("model", reviewModel)
+                            val candidateStart = providerAttempts.size
+                            try {
+                                val candidateResult = executeProviderRequest(
+                                    candidateBody, excludedProvider = activeProvider,
+                                    allowTransientRetry = false, purpose = "independent_review"
+                                )
+                                val candidateFindings = try {
+                                    parseReviewFindings(candidateResult.second)
+                                } catch (parseError: Exception) {
+                                    val successfulAttempt = providerAttempts.lastOrNull {
+                                        it.purpose == "independent_review" && it.outcome == "success"
+                                    }
+                                    providerAttempts.add(ProviderAttemptRecord(
+                                        candidateResult.third, successfulAttempt?.model ?: reviewModel,
+                                        "independent_review", "invalid_completion", candidateResult.first,
+                                        "Review JSON schema/parse error: " + (parseError.message ?: parseError.javaClass.simpleName)
+                                    ))
+                                    runOnUiThread { appendLiveActivityLog("ОТВЕТ РЕВЬЮ", candidateResult.third + " · " + reviewModel + " · JSON ревью непригоден: " + parseError.message, true) }
+                                    throw parseError
+                                }
+                                validatedReview = candidateResult to candidateFindings
+                                break
+                            } catch (candidateError: Exception) {
+                                lastReviewError = candidateError
+                                val candidateAttempts = providerAttempts.drop(candidateStart)
+                                if (!expandedRetryUsed && candidateAttempts.any { it.purpose == "independent_review" && it.outcome == "incomplete_completion" }) {
+                                    expandedRetryUsed = true
+                                    runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Ответ модели " + reviewModel + " обрезан. Один раз повторяю ревью с лимитом 1200 токенов.", true) }
+                                    val expandedBody = JSONObject(candidateBody.toString()).put("max_tokens", 1200)
+                                    try {
+                                        val expandedResult = executeProviderRequest(
+                                            expandedBody, excludedProvider = activeProvider,
+                                            allowTransientRetry = false, purpose = "independent_review"
+                                        )
+                                        val expandedFindings = parseReviewFindings(expandedResult.second)
+                                        validatedReview = expandedResult to expandedFindings
+                                        break
+                                    } catch (expandedError: Exception) {
+                                        lastReviewError = expandedError
+                                    }
+                                }
+                                if (!ProviderDiagnosticsFormatter.shouldTryReviewFallback(candidateAttempts)) break
+                                if (reviewModel != reviewModels.last()) {
+                                    runOnUiThread { appendLiveActivityLog("РЕЗЕРВНАЯ МОДЕЛЬ РЕВЬЮ", reviewModel + " не завершила проверку. Перехожу к следующей закреплённой модели.", true) }
+                                }
                             }
-                            providerAttempts.add(ProviderAttemptRecord(
-                                reviewResult.third,
-                                successfulReviewAttempt?.model ?: if (reviewResult.third == "Groq") "openai/gpt-oss-120b" else "openrouter/free",
-                                "independent_review", "review_validated", reviewResult.first
-                            ))
-                            independentReviewDetails = if (findings.isNotEmpty()) {
-                                "Независимая проверка вторым провайдером обнаружила замечания: " +
-                                    findings.take(3).joinToString("; ")
-                            } else {
-                                "Независимая проверка вторым провайдером выполнена: существенных замечаний не найдено."
-                            }
+                        }
+                        val completedReview = validatedReview
+                            ?: throw (lastReviewError ?: Exception("Все закреплённые модели независимого ревью недоступны"))
+                        val reviewResult = completedReview.first
+                        val findings = completedReview.second
+                        val successfulReviewAttempt = providerAttempts.lastOrNull {
+                            it.purpose == "independent_review" && it.provider == reviewResult.third && it.outcome == "success"
+                        }
+                        providerAttempts.add(ProviderAttemptRecord(
+                            reviewResult.third,
+                            successfulReviewAttempt?.model ?: if (reviewResult.third == "Groq") "openai/gpt-oss-120b" else reviewBody.optString("model"),
+                            "independent_review", "review_validated", reviewResult.first,
+                            successfulReviewAttempt?.detail.orEmpty()
+                        ))
+                        independentReviewDetails = if (findings.isNotEmpty()) {
+                            "Независимая проверка вторым провайдером обнаружила замечания: " +
+                                findings.take(3).joinToString("; ")
+                        } else {
+                            "Независимая проверка вторым провайдером выполнена: существенных замечаний не найдено."
                         }
                     } catch (reviewError: Exception) {
                         // A failed optional review must not discard the primary valid answer.
-                        val reason = "${reviewError.javaClass.simpleName}: ${reviewError.message ?: "без подробностей"}".take(220)
+                        val reviewAttempts = providerAttempts.filter {
+                            it.purpose == "independent_review" && it.outcome !in setOf("started", "review_failed", "review_validated")
+                        }
+                        val reason = if (reviewAttempts.isNotEmpty()) {
+                            reviewAttempts.joinToString(" | ") { attempt ->
+                                attempt.provider + " " + attempt.model + " HTTP " + (attempt.httpCode ?: "—") + ": " + attempt.detail.ifBlank { attempt.outcome }
+                            }.take(650)
+                        } else {
+                            reviewError.javaClass.simpleName + ": " + (reviewError.message ?: "без подробностей")
+                        }
                         val lastReviewAttempt = providerAttempts.lastOrNull { it.purpose == "independent_review" }
                         val reviewProvider = lastReviewAttempt?.provider ?: if (activeProvider == "Groq") "OpenRouter" else "Groq"
-                        val reviewModel = lastReviewAttempt?.model ?: if (reviewProvider == "Groq") "openai/gpt-oss-120b" else "openrouter/free"
+                        val reviewModel = lastReviewAttempt?.model ?: if (reviewProvider == "Groq") "openai/gpt-oss-120b" else reviewBody.optString("model")
                         providerAttempts.add(ProviderAttemptRecord(
                             reviewProvider, reviewModel, "independent_review", "review_failed", lastReviewAttempt?.httpCode, reason
                         ))
-                        runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Не выполнена: $reason", true) }
-                        independentReviewDetails = "Независимая проверка вторым провайдером НЕ выполнена: $reason. Основной ответ сохранён."
+                        runOnUiThread { appendLiveActivityLog("НЕЗАВИСИМАЯ ПРОВЕРКА", "Не выполнена: " + reason, true) }
+                        independentReviewDetails = "Независимая проверка вторым провайдером НЕ выполнена: " + reason + ". Основной ответ сохранён."
                     }
                 }
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
