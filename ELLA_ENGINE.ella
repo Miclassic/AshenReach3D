@@ -3508,7 +3508,7 @@ print(
     f"particle_vertex={len(particle_vertex)} particle_fragment={len(particle_fragment)} words"
 )
 @@@END
-@@@FILE {"path":"app/src/main/cpp/native_engine.cpp","final_newline":true}
+@@@FILE {"path":"app/src/main/cpp/native_engine.cpp","final_newline":false}
 #include <jni.h>
 #include <android/native_window_jni.h>
 #include <android/log.h>
@@ -5460,6 +5460,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     vkDestroyInstance(instance, nullptr);
     const std::string json = out.str();
     return env->NewStringUTF(json.c_str());
+}
 @@@END
 @@@FILE {"path":"app/src/main/cpp/shaders_spv.h","final_newline":true}
 #pragma once
@@ -13095,7 +13096,7 @@ object ProviderDiagnosticsFormatter {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/ReferenceResearch.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/ReferenceResearch.kt","final_newline":false}
 package com.ella.ai
 
 import android.graphics.Bitmap
@@ -13258,6 +13259,7 @@ object ReferenceResearch {
     }
 
     private fun String.stripHtml(): String = replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " ").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
+}
 @@@END
 @@@FILE {"path":"app/src/main/java/com/ella/ai/SceneContextDiagnostics.kt","final_newline":true}
 package com.ella.ai
@@ -14394,7 +14396,7 @@ object WebResearch {
 }
 @@@END
 @@@FILE {"path":"app/src/main/res/values/strings.xml","final_newline":false}
-<resources><string name="app_name">Ella Engine</string><string name="accessibility_description">Позволяет Ella выполнять подтверждённые команды на экране.</string></resources
+<resources><string name="app_name">Ella Engine</string><string name="accessibility_description">Позволяет Ella выполнять подтверждённые команды на экране.</string></resources>
 @@@END
 @@@FILE {"path":"app/src/main/res/xml/accessibility_service_config.xml","final_newline":true}
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
@@ -17476,7 +17478,7 @@ ELLA ENGINE должен дать человеку три возможности
 
 **Мой совет: не менять эту концепцию дальше в сторону универсального редактора всего на свете.** Сильная идентичность ELLA — это мобильное создание красивых 3D-игр и кинематографических миров при помощи AI, с полноценным ручным контролем.
 
-Следующим шагом я бы подготовил единый технический документ `ELLA_ENGINE_MASTER_SPEC.md`: зафиксировал архитектуру, модули, форматы данных, интерфейсы между подсистемами, требования к производительности и последовательность разработки. Это станет нашей технической конституцией, по которой будем строить движок, не меняя фундамент на каждом новом этапе
+Следующим шагом я бы подготовил единый технический документ `ELLA_ENGINE_MASTER_SPEC.md`: зафиксировал архитектуру, модули, форматы данных, интерфейсы между подсистемами, требования к производительности и последовательность разработки. Это станет нашей технической конституцией, по которой будем строить движок, не меняя фундамент на каждом новом этапе.
 @@@END
 @@@FILE {"path":"docs/ELLA_ENGINE_ROADMAP.md","final_newline":true}
 # ELLA ENGINE — Implementation Roadmap
