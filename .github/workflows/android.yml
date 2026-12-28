@@ -31,6 +31,7 @@ jobs:
             python3 tools/ella_source.py pack
           fi
           python3 tools/ella_source.py verify
+          python3 tools/ella_source.py extract --prune
           python3 tools/ella_source.py check
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             BRANCH="${GITHUB_REF#refs/heads/}"

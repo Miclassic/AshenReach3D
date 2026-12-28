@@ -1,6 +1,8 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from ella_source import BundleError, parse_bundle, serialize_bundle, validate_path
+from ella_source import BundleError, command_extract, parse_bundle, serialize_bundle, validate_path
 
 
 class EllaSourceBundleTests(unittest.TestCase):
@@ -51,6 +53,21 @@ class EllaSourceBundleTests(unittest.TestCase):
         )
         with self.assertRaises(BundleError):
             parse_bundle(duplicate)
+
+    def test_extract_writes_nested_files_and_preserves_no_final_newline(self):
+        files = {
+            "app/src/main/Example.kt": "val greeting = \"Привет\"\n",
+            "README.md": "last line without newline",
+            "empty.txt": "",
+        }
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "ELLA_ENGINE.ella").write_text(
+                serialize_bundle(files), encoding="utf-8"
+            )
+            command_extract(root)
+            for relative, expected in files.items():
+                self.assertEqual((root / relative).read_text(encoding="utf-8"), expected)
 
     def test_rejects_unknown_format(self):
         with self.assertRaises(BundleError):
