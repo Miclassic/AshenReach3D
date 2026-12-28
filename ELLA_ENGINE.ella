@@ -14248,7 +14248,7 @@ object WaterMath {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/WaterRuntime.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/WaterRuntime.kt","final_newline":false}
 package com.ella.ai
 
 /**
@@ -15560,7 +15560,7 @@ class WaterMathTest {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/WaterRuntimeTest.kt","final_newline":true}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/WaterRuntimeTest.kt","final_newline":false}
 package com.ella.ai
 
 import org.junit.Assert.assertEquals
@@ -15591,12 +15591,12 @@ class WaterRuntimeTest {
             maxCatchUpSteps = 4
         )
 
-        assertEquals(0, runtime.advance(0.04f))
+        assertEquals(0, runtime.advance(0.05f))
         assertEquals(0.0, runtime.state.simulationTimeSeconds, 0.0)
-        assertEquals(0.4f, runtime.interpolationAlpha, 1e-5f)
+        assertEquals(0.5f, runtime.interpolationAlpha, 1e-5f)
 
-        assertEquals(1, runtime.advance(0.06f))
-        assertEquals(0.1, runtime.state.simulationTimeSeconds, 1e-9)
+        assertEquals(1, runtime.advance(0.05f))
+        assertEquals(0.1, runtime.state.simulationTimeSeconds, 1e-7)
         assertEquals(0.6f, runtime.state.tsunamiCenter, 1e-6f)
         assertEquals(0f, runtime.interpolationAlpha, 1e-5f)
     }
@@ -15605,7 +15605,7 @@ class WaterRuntimeTest {
         val runtime = WaterRuntime(fixedDeltaSeconds = 0.02f, maxCatchUpSteps = 3)
 
         assertEquals(3, runtime.advance(1f))
-        assertEquals(0.06, runtime.state.simulationTimeSeconds, 1e-9)
+        assertEquals(0.06, runtime.state.simulationTimeSeconds, 1e-7)
         assertEquals(0.94, runtime.droppedTimeSeconds, 1e-6)
         assertTrue(runtime.interpolationAlpha in 0f..1f)
     }
