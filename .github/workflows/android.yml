@@ -65,3 +65,16 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+
+  mesh-data-tests:
+    name: Native mesh data tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Configure host CMake tests
+        run: cmake -S app/src/main/cpp -B build/mesh-tests -DBUILD_TESTING=ON
+      - name: Build mesh data tests
+        run: cmake --build build/mesh-tests --parallel
+      - name: Run mesh data tests
+        run: ctest --test-dir build/mesh-tests --output-on-failure

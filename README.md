@@ -49,7 +49,7 @@
 | Этап | Содержание | Статус |
 |---|---|---|
 | 0. Android/Vulkan foundation | Приложение, native runtime, базовая сцена и сенсорный редактор | **Частично реализовано** |
-| 1. Scene & Mesh Data Model | Стабильные ID, вершины, индексы, нормали, UV, материалы, иерархия частей, сериализация | Запланировано |
+| 1. Scene & Mesh Data Model | Индексированные меши, вершины, нормали, UV, material slots, submeshes и базовая валидация | **Частично реализовано** |
 | 2. Procedural Modeling Core | Произвольная геометрия, extrude, bevel, subdivision, smoothing и mesh validation | Запланировано |
 | 3. Asha Command & Transaction Layer | Полный типизированный API редактора, планирование, транзакции, undo и проверка возможностей | **Частично реализовано** |
 | 4. Visual Research | Поиск референсов, извлечение изображений, анализ ракурсов, источники и лицензии | Запланировано |
@@ -80,6 +80,7 @@
 - [Implementation roadmap](docs/ASHEN_ENGINE_ROADMAP.md)
 - [Image-to-3D pipeline](docs/ASHI_IMAGE_TO_3D.md)
 - [Asha autonomous modeling and visual research plan](docs/ASHA_AUTONOMOUS_MODELING_PLAN.md)
+- [Indexed mesh data foundation](docs/MESH_DATA_FOUNDATION.md)
 - [Original project vision](docs/ASHEN_ENGINE_PLAN.md)
 
 ## Сборка и настройка
