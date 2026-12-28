@@ -2172,6 +2172,10 @@ name: Build Ella Engine APK
 permissions:
   contents: write
 
+concurrency:
+  group: ella-android-build-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   pull_request:
@@ -2191,9 +2195,18 @@ jobs:
           fetch-depth: 0
       - name: Materialize the single editable source
         shell: bash
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          CHANGED_FILES="$(git diff --name-only HEAD^ HEAD)"
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$EVENT_BEFORE" ] && [ "$EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            CHANGED_FILES="$(git diff --name-only "$EVENT_BEFORE" "$GITHUB_SHA")"
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+            CHANGED_FILES="$(git diff --name-only "$PR_BASE_SHA" "$GITHUB_SHA")"
+          else
+            CHANGED_FILES="$(git diff --name-only HEAD^ HEAD)"
+          fi
           if printf '%s\n' "$CHANGED_FILES" | grep -Fxq 'ELLA_ENGINE.ella'; then
             python3 tools/ella_source.py extract --prune
           else
