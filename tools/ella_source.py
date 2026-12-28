@@ -37,8 +37,10 @@ def validate_path(value: str) -> str:
     if "\\" in value:
         raise BundleError("backslashes are not allowed in bundle paths")
     path = PurePosixPath(value)
-    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+    if path.is_absolute() or path.as_posix() != value or any(part in ("", ".", "..") for part in path.parts):
         raise BundleError("bundle path must be a safe relative path: " + value)
+    if value == ".git" or value.startswith(".git/"):
+        raise BundleError("Git metadata paths are not allowed in the bundle")
     if value == BUNDLE_NAME:
         raise BundleError("the bundle cannot contain itself")
     return value

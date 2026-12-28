@@ -1,10 +1,16 @@
 name: Build Ella Engine APK
+
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   pull_request:
     branches: [main, ella-engine-foundation, 'ella/**']
     paths:
       - 'app/**'
+      - 'ELLA_ENGINE.ella'
+      - 'tools/**'
       - '*.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -24,6 +30,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Materialize the single editable source
+        shell: bash
+        run: |
+          set -euo pipefail
+          CHANGED_FILES="$(git diff --name-only HEAD^ HEAD)"
+          if printf '%s\n' "$CHANGED_FILES" | grep -Fxq 'ELLA_ENGINE.ella'; then
+            python3 tools/ella_source.py extract --prune
+          else
+            python3 tools/ella_source.py pack
+          fi
+          python3 tools/ella_source.py verify
+          python3 tools/ella_source.py check
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            BRANCH="${GITHUB_REF#refs/heads/}"
+            if [ -n "$BRANCH" ]; then
+              git add -A
+              if ! git diff --cached --quiet; then
+                git -c user.name="ella-source-sync" -c user.email="ella-source-sync@users.noreply.github.com" commit -m "Sync generated files with ELLA_ENGINE.ella"
+                git push origin "HEAD:refs/heads/$BRANCH"
+              fi
+            fi
+          fi
+
       - name: Validate autonomous agent Python syntax
         run: python3 -m py_compile .github/ella_agent/repair.py .github/ella_agent/autonomous.py
       - name: Test autonomous planner response parsing
