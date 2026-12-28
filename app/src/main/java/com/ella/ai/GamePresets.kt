@@ -103,28 +103,13 @@ object GamePresets {
     fun towerPlatform(): MeshData =
         merge("Вышка · настил", listOf(Part(box(2.3f, 0.14f, 2.3f, 0.03f), floatArrayOf(0f, 3.0f, 0f))))
 
-    fun humanShirt(): MeshData = merge("Игрок · лёгкая рубаха", listOf(
-        Part(box(0.34f, 0.42f, 0.2f, 0.07f), floatArrayOf(0f, 0.08f, 0f)),
-        Part(box(0.1f, 0.38f, 0.1f, 0.04f), floatArrayOf(0.23f, 0.06f, 0f)),
-        Part(box(0.1f, 0.38f, 0.1f, 0.04f), floatArrayOf(-0.23f, 0.06f, 0f))
-    ))
-
-    fun humanPants(): MeshData = merge("Игрок · штаны", listOf(
-        Part(box(0.3f, 0.14f, 0.18f, 0.04f), floatArrayOf(0f, -0.12f, 0f)),
-        Part(box(0.14f, 0.44f, 0.16f, 0.04f), floatArrayOf(0.1f, -0.32f, 0f)),
-        Part(box(0.14f, 0.44f, 0.16f, 0.04f), floatArrayOf(-0.1f, -0.32f, 0f))
-    ))
-
-    fun humanSkin(): MeshData = merge("Игрок · голова и кисти", listOf(
-        Part(ProceduralMeshFactory.ellipsoid("head", 0.11f, 0.13f, 0.11f, 12, 8), floatArrayOf(0f, 0.42f, 0f)),
-        Part(ProceduralMeshFactory.ellipsoid("hand", 0.05f, 0.06f, 0.05f, 8, 6), floatArrayOf(0.23f, -0.14f, 0f)),
-        Part(ProceduralMeshFactory.ellipsoid("hand", 0.05f, 0.06f, 0.05f, 8, 6), floatArrayOf(-0.23f, -0.14f, 0f))
-    ))
-
-    fun humanBoots(): MeshData = merge("Игрок · ботинки", listOf(
-        Part(box(0.15f, 0.1f, 0.24f, 0.03f), floatArrayOf(0.1f, -0.56f, 0.03f)),
-        Part(box(0.15f, 0.1f, 0.24f, 0.03f), floatArrayOf(-0.1f, -0.56f, 0.03f))
-    ))
-
     fun ropePlaceholder(): MeshData = box(0.05f, 0.05f, 0.05f, 0.01f)
+
+    fun hookClaw(): MeshData = merge("Крюк · клешня", listOf(
+        Part(ProceduralMeshFactory.lathe("shank", listOf(0.0f to 0.0f, 0.045f to 0.02f, 0.03f to 0.10f, 0.0f to 0.13f), 10), floatArrayOf(0f, 0f, 0f)),
+        Part(ProceduralMeshFactory.torus("ring", 0.05f, 0.012f, 10, 6), floatArrayOf(0f, 0.11f, 0f)),
+        Part(box(0.015f, 0.08f, 0.015f, 0.005f), floatArrayOf(0.05f, 0.14f, 0f), floatArrayOf(0f, 0f, -0.5f)),
+        Part(box(0.015f, 0.08f, 0.015f, 0.005f), floatArrayOf(-0.025f, 0.14f, 0.043f), floatArrayOf(0.5f, 0f, 0.25f)),
+        Part(box(0.015f, 0.08f, 0.015f, 0.005f), floatArrayOf(-0.025f, 0.14f, -0.043f), floatArrayOf(-0.5f, 0f, 0.25f))
+    ))
 }

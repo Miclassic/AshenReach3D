@@ -15,6 +15,7 @@ layout(set = 0, binding = 0) uniform WaterUBO {
     float seaState;
     float tsunami;
     float tsunamiCenter;
+    vec4 raftInfluence;
 } u;
 
 const vec3 HORIZON = vec3(0.62, 0.74, 0.74);

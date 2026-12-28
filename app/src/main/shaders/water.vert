@@ -16,6 +16,7 @@ layout(set = 0, binding = 0) uniform WaterUBO {
     float seaState;   // 0 = calm glass, 1 = storm
     float tsunami;    // travelling ridge height in metres, 0 = off
     float tsunamiCenter; // ridge position along the travel axis, driven by the tide cycle
+    vec4 raftInfluence;  // xy raft centre, z radius, w displacement strength
 } u;
 
 // (dir.x, dir.z, amplitude, wavelength); speeds are commensurate for a clean 4 s loop.
@@ -54,7 +55,11 @@ float tsunamiH(vec2 p) {
 }
 
 float totalH(vec2 p, float t, float fade, float amp, float spd) {
-    return sumH(p, t, fade, amp, spd) + tsunamiH(p);
+    float h = sumH(p, t, fade, amp, spd) + tsunamiH(p);
+    // Hull displacement: water dips around the raft so it sits in the surface, not on it.
+    float d = length(p - u.raftInfluence.xy);
+    h -= u.raftInfluence.w * exp(-pow(d / max(u.raftInfluence.z, 0.1), 2.0));
+    return h;
 }
 
 void main() {

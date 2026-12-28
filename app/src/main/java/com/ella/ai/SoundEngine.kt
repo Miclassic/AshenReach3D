@@ -3,12 +3,11 @@ package com.ella.ai
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
-import java.io.File
 
 /**
- * Event-driven game audio: presets are synthesised once into cache files and loaded into
- * a SoundPool. Volumes are set from camera proximity and physics state every frame, so
- * slaps, steps and clangs stay synchronised with the contacts that caused them.
+ * Event-driven game audio built from real recorded CC0 samples bundled in assets/sounds.
+ * Playback is triggered by physics contacts on the exact frame they happen; volumes follow
+ * camera proximity and the live wave phase, never a timer.
  */
 class SoundEngine(context: Context) {
     private val pool = SoundPool.Builder()
@@ -24,30 +23,26 @@ class SoundEngine(context: Context) {
     private var ambienceStream = 0
 
     init {
-        val presets = mapOf(
-            "clang" to SoundPresets.metalClang(),
-            "slap" to SoundPresets.waveSlap(),
-            "step" to SoundPresets.footstepMetal(),
-            "creak" to SoundPresets.ropeCreak(),
-            "ambience" to SoundPresets.ambienceLoop()
-        )
-        for ((name, samples) in presets) {
-            val file = File(context.cacheDir, "ella_sound_$name.wav")
-            if (!file.exists() || file.length() != (44 + samples.size * 2).toLong()) {
-                file.writeBytes(SoundPresets.wav(samples))
+        for (name in listOf("clang", "slap", "step", "creak", "ambience")) {
+            val file = if (name == "slap") "splash" else if (name == "ambience") "ocean" else name
+            ids[name] = try {
+                context.assets.openFd("sounds/$file.wav").use { pool.load(it, 1) }
+            } catch (_: Throwable) {
+                0
             }
-            ids[name] = pool.load(file.absolutePath, 1)
         }
     }
 
     fun play(name: String, volume: Float) {
         val id = ids[name] ?: return
+        if (id == 0) return
         val v = volume.coerceIn(0f, 1f)
         if (v > 0.01f) pool.play(id, v, v, 1, 0, 1f)
     }
 
     fun startAmbience() {
         val id = ids["ambience"] ?: return
+        if (id == 0) return
         if (ambienceStream == 0) ambienceStream = pool.play(id, 0f, 0f, 1, -1, 1f)
     }
 

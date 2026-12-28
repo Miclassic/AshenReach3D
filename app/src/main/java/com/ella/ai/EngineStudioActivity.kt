@@ -109,6 +109,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var sound: SoundEngine? = null
     private var followX = 0f; private var followY = 0f; private var followZ = 0f
     private var lastCreak = -1f
+    private var towerSwayX = 0f; private var towerSwayZ = 0f
+    private var towerSwayVX = 0f; private var towerSwayVZ = 0f
+    private val prevSurf = FloatArray(8)
+    private var lastFoam = -1f
     private var isoButton: TextView? = null
     private var gameButton: TextView? = null
     private var hookButton: TextView? = null
@@ -1728,7 +1732,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         val prox = (1f - raftDist / 30f).coerceIn(0f, 1f)
                         for (event in physics.events) {
                             when (event) {
-                                is PhysEvent.WaveImpact -> sound?.play("slap", prox * event.strength)
+                                is PhysEvent.WaveImpact -> {
+                                    sound?.play("slap", prox * event.strength)
+                                    for (off in arrayOf(floatArrayOf(0.95f, 0.65f), floatArrayOf(-0.95f, 0.65f),
+                                        floatArrayOf(0.95f, -0.65f), floatArrayOf(-0.95f, -0.65f))) {
+                                        val px = physics.raftX + off[0]; val pz = physics.raftZ + off[1]
+                                        val py = waterLevel + WaterMath.height(px, pz, elapsed, waterSea, waterTsunami, waterCenter)
+                                        try { NativeEngineBridge.nativeSpawnSplash(px, py, pz, event.strength, 5 + (event.strength * 8).toInt()) } catch (_: Throwable) {}
+                                    }
+                                }
                                 PhysEvent.Footstep -> sound?.play("step", prox * 0.55f)
                             }
                         }
@@ -1754,9 +1766,38 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         updateRopeVisual()
                         moveGameObject(900, physics.raftX, physics.raftY, physics.raftZ, physics.raftPitch, 0f, physics.raftRoll)
                         moveGameObject(901, physics.raftX, physics.raftY, physics.raftZ, physics.raftPitch, 0f, physics.raftRoll)
-                        for (id in intArrayOf(902, 906, 907, 908)) {
-                            moveGameObject(id, physics.avX, physics.avY, physics.avZ, 0f, 0f, 0f)
+                        val bob = kotlin.math.sin(elapsed * 2.2f) * 0.015f
+                        moveGameObject(902, physics.avX, physics.avY - FloatingBodyPhysics.AVATAR_HALF + bob, physics.avZ,
+                            inZ * 0.05f, 0f, -inX * 0.05f)
+                        if (hook.phase == GrappleHook.Phase.IDLE) {
+                            moveGameObject(909, 0f, -5f, 0f, 0f, 0f, 0f)
+                        } else {
+                            moveGameObject(909, hook.hookX, hook.hookY, hook.hookZ, 0f, 0f, 0f)
                         }
+                        // Continuous foam where the moving surface crosses hull edges and tower legs.
+                        val contactX = floatArrayOf(physics.raftX + 1.1f, physics.raftX - 1.1f, physics.raftX, physics.raftX,
+                            FloatingBodyPhysics.TOWER_X + 0.8f, FloatingBodyPhysics.TOWER_X - 0.8f,
+                            FloatingBodyPhysics.TOWER_X + 0.8f, FloatingBodyPhysics.TOWER_X - 0.8f)
+                        val contactZ = floatArrayOf(physics.raftZ, physics.raftZ, physics.raftZ + 0.8f, physics.raftZ - 0.8f,
+                            FloatingBodyPhysics.TOWER_Z + 0.8f, FloatingBodyPhysics.TOWER_Z + 0.8f,
+                            FloatingBodyPhysics.TOWER_Z - 0.8f, FloatingBodyPhysics.TOWER_Z - 0.8f)
+                        for (i in 0 until 8) {
+                            val surf = waterLevel + WaterMath.height(contactX[i], contactZ[i], elapsed, waterSea, waterTsunami, waterCenter)
+                            val vel = (surf - prevSurf[i]) / dt.coerceAtLeast(0.001f)
+                            prevSurf[i] = surf
+                            if (kotlin.math.abs(vel) > 0.5f && elapsed - lastFoam > 0.12f) {
+                                lastFoam = elapsed
+                                try { NativeEngineBridge.nativeSpawnSplash(contactX[i], surf, contactZ[i], (kotlin.math.abs(vel) / 2.5f).coerceAtMost(1f), 3) } catch (_: Throwable) {}
+                            }
+                        }
+                        val washTower = waterTsunami * WaterMath.ridgeFactor(FloatingBodyPhysics.TOWER_X, FloatingBodyPhysics.TOWER_Z, waterCenter)
+                        towerSwayVX += (washTower * 0.05f - towerSwayX * 10f - towerSwayVX * 4f) * dt
+                        towerSwayVZ += (washTower * 0.03f - towerSwayZ * 10f - towerSwayVZ * 4f) * dt
+                        towerSwayX = (towerSwayX + towerSwayVX * dt).coerceIn(-0.03f, 0.03f)
+                        towerSwayZ = (towerSwayZ + towerSwayVZ * dt).coerceIn(-0.03f, 0.03f)
+                        moveGameObject(903, FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, towerSwayX, 0f, towerSwayZ)
+                        moveGameObject(905, FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, towerSwayX, 0f, towerSwayZ)
+                        try { NativeEngineBridge.nativeSetRaftInfluence(physics.raftX, physics.raftZ, 2.3f, 0.22f) } catch (_: Throwable) {}
                         if (cameraZoomInput != 0f) {
                             setCameraZoom(cameraZoom * kotlin.math.exp(cameraZoomInput * 1.35f * dt))
                             cameraZoomInput = 0f
@@ -2167,10 +2208,16 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         gameObjectsCreated = true
         createGamePart(900, "Плот · дощатый настил", GamePresets.raftDeck(), "wood", 0f, -0.1f, 0f, "game-raft")
         createGamePart(901, "Плот · воздушные подушки", GamePresets.raftPontoons(), "white", 0f, -0.1f, 0f, "game-raft")
-        createGamePart(902, "Игрок · лёгкая рубаха", GamePresets.humanShirt(), "cream", 0f, 0.6f, 0f, "game-player")
-        createGamePart(906, "Игрок · штаны", GamePresets.humanPants(), "gray", 0f, 0.6f, 0f, "game-player")
-        createGamePart(907, "Игрок · голова и кисти", GamePresets.humanSkin(), "ivory", 0f, 0.6f, 0f, "game-player")
-        createGamePart(908, "Игрок · ботинки", GamePresets.humanBoots(), "black", 0f, 0.6f, 0f, "game-player")
+        val human = StudioObject(902, "Игрок", 0f, 0.6f, 0f, 0f, 0f, 0f, 1f, 0, HumanModel.mesh(this), assemblyId = "game-player")
+        human.textureWidth = 128
+        human.textureHeight = 128
+        human.textureRgba = HumanModel.texture(this)
+        sceneObjects.add(human)
+        NativeEngineBridge.nativeAddObject(902, 0f, 0.6f, 0f, 1f, 0)
+        uploadMesh(human)
+        uploadTexture(human)
+        NativeEngineBridge.nativeSetObjectTransform(902, 0f, 0.6f, 0f, 0f, 0f, 0f, 1f)
+        createGamePart(909, "Крюк · клешня", GamePresets.hookClaw(), "metal", 0f, -5f, 0f, "game-rope")
         createGamePart(903, "Вышка · ферма с раскосами", GamePresets.towerMetal(), "metal", FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, "game-tower")
         createGamePart(905, "Вышка · настил", GamePresets.towerPlatform(), "wood", FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, "game-tower")
         createGamePart(904, "Крюк · шнур", GamePresets.ropePlaceholder(), "cream", 0f, -5f, 0f, "game-rope")
@@ -2179,23 +2226,43 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun buildRopeMesh(rope: VerletRope): MeshData {
+        val sides = 6
+        val radius = 0.03f
         val positions = mutableListOf<Float>()
         val indices = mutableListOf<Int>()
         val normals = mutableListOf<Float>()
         val uvs = mutableListOf<Float>()
-        for (i in 0 until rope.segments) {
-            val ax = rope.x[i]; val ay = rope.y[i]; val az = rope.z[i]
-            val bx = rope.x[i + 1]; val by = rope.y[i + 1]; val bz = rope.z[i + 1]
-            var dx = bx - ax; var dy = by - ay; var dz = bz - az
+        var sideX = 1f; var sideY = 0f; var sideZ = 0f
+        for (i in 0 until rope.count) {
+            val j = if (i < rope.count - 1) i + 1 else i - 1
+            var dx = rope.x[j] - rope.x[i]; var dy = rope.y[j] - rope.y[i]; var dz = rope.z[j] - rope.z[i]
+            if (i == rope.count - 1) { dx = -dx; dy = -dy; dz = -dz }
             val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
             dx /= len; dy /= len; dz /= len
-            var sx = -dz; var sz = dx
-            val sl = kotlin.math.sqrt(sx * sx + sz * sz).coerceAtLeast(1e-5f)
-            sx = sx / sl * 0.02f; sz = sz / sl * 0.02f
+            // Parallel-transport-ish frame: keep the previous side vector orthogonal to the tangent.
+            val dot = sideX * dx + sideY * dy + sideZ * dz
+            sideX -= dx * dot; sideY -= dy * dot; sideZ -= dz * dot
+            val sl = kotlin.math.sqrt(sideX * sideX + sideY * sideY + sideZ * sideZ).coerceAtLeast(1e-5f)
+            sideX /= sl; sideY /= sl; sideZ /= sl
+            val binX = dy * sideZ - dz * sideY
+            val binY = dz * sideX - dx * sideZ
+            val binZ = dx * sideY - dy * sideX
             val base = positions.size / 3
-            positions.addAll(listOf(ax - sx, ay, az - sz, ax + sx, ay, az + sz, bx + sx, by, bz + sz, bx - sx, by, bz - sz))
-            repeat(4) { normals.addAll(listOf(0f, 1f, 0f)); uvs.addAll(listOf(0f, 0f)) }
-            indices.addAll(listOf(base, base + 1, base + 2, base, base + 2, base + 3))
+            for (s in 0 until sides) {
+                val ang = 2f * Math.PI.toFloat() * s / sides
+                val c = kotlin.math.cos(ang) * radius; val sn = kotlin.math.sin(ang) * radius
+                val ox = sideX * c + binX * sn; val oy = sideY * c + binY * sn; val oz = sideZ * c + binZ * sn
+                positions.addAll(listOf(rope.x[i] + ox, rope.y[i] + oy, rope.z[i] + oz))
+                normals.addAll(listOf(ox / radius, oy / radius, oz / radius))
+                uvs.addAll(listOf(s.toFloat() / sides, i.toFloat() / rope.segments))
+            }
+            if (i > 0) {
+                val prev = base - sides
+                for (s in 0 until sides) {
+                    val s2 = (s + 1) % sides
+                    indices.addAll(listOf(prev + s, prev + s2, base + s2, prev + s, base + s2, base + s))
+                }
+            }
         }
         return MeshData(name = "Шнур крюка", positions = positions, indices = indices, normals = normals, uvs = uvs)
     }
@@ -2220,6 +2287,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             ensureGameObjects()
             physics.reset()
             hook.cancel()
+            prevSurf.fill(0f)
+            lastFoam = -1f
+            towerSwayX = 0f; towerSwayZ = 0f; towerSwayVX = 0f; towerSwayVZ = 0f
+            for (id in intArrayOf(2, 101, 102, 103)) {
+                sceneObjects.firstOrNull { it.id == id }?.let {
+                    try { NativeEngineBridge.nativeSetObjectTransform(id, it.x, -5f, it.z, it.rotationX, it.rotationY, it.rotationZ, it.scale) } catch (_: Throwable) {}
+                }
+            }
             gameStartNanos = System.nanoTime()
             lastGameNanos = 0L
             followX = physics.avX; followY = physics.avY; followZ = physics.avZ
@@ -2239,6 +2314,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             tideInfo = null
             hook.cancel()
             updateRopeVisual()
+            moveGameObject(909, 0f, -5f, 0f, 0f, 0f, 0f)
+            try { NativeEngineBridge.nativeSetRaftInfluence(0f, 0f, 1f, 0f) } catch (_: Throwable) {}
+            syncSceneToNative()
             sound?.stopAmbience()
             cameraJoystick?.visibility = if (cameraControlMode) View.VISIBLE else View.GONE
             waterEnabled = false

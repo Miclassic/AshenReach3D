@@ -234,8 +234,29 @@ struct WaterUniforms {
     float tsunami;
     float tsunamiCenter;
     float pad1; // std140 rounds the block size up to a vec4 boundary
+    float raftInfluence[4];
 };
-static_assert(sizeof(WaterUniforms) == 128, "WaterUniforms must match the std140 WaterUBO layout");
+static_assert(sizeof(WaterUniforms) == 144, "WaterUniforms must match the std140 WaterUBO layout");
+
+struct SplashParticle {
+    float x, y, z, vx, vy, vz, life, maxLife, size;
+};
+std::mutex g_particleMutex;
+std::vector<SplashParticle> g_particles;
+float g_raftInfluence[4] = {0.0f, 0.0f, 1.0f, 0.0f};
+
+float painterlyChannel(float c) {
+    static const std::array<float, 256> table = [] {
+        std::array<float, 256> t{};
+        for (int i = 0; i < 256; ++i) {
+            const float b = std::floor((static_cast<float>(i) / 255.0f) * 22.0f) / 22.0f + 0.5f / 22.0f;
+            t[static_cast<size_t>(i)] = std::pow(std::clamp(b, 0.0f, 1.0f), 1.0f / 1.9f);
+        }
+        return t;
+    }();
+    const int idx = std::clamp(static_cast<int>(c * 255.0f), 0, 255);
+    return table[static_cast<size_t>(idx)];
+}
 
 struct CachedObjectTransform {
     float cx, sx, cy, sy, cz, sz, scale;
@@ -424,21 +445,11 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                             + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
                     }
                     // Painterly pass matching the water shader: horizon fog, banding, gamma.
-                    // Banding+gamma are a 256-entry LUT: per-vertex pow() cost too much CPU.
-                    static const std::array<float,256> painterlyLut=[]{
-                        std::array<float,256> table{};
-                        for(int i=0;i<256;++i){
-                            const float c=std::floor((static_cast<float>(i)/255.0f)*22.0f)/22.0f+0.5f/22.0f;
-                            table[static_cast<size_t>(i)]=std::pow(std::clamp(c,0.0f,1.0f),1.0f/1.9f);
-                        }
-                        return table;
-                    }();
                     const float fog=1.0f-std::exp(-point.depth*0.022f);
                     constexpr float fogHorizon[3]={0.62f,0.74f,0.74f};
                     for(int ch=0;ch<3;++ch){
                         const float c=v.color[ch]*(1.0f-fog)+fogHorizon[ch]*fog;
-                        const int idx=std::clamp(static_cast<int>(c*255.0f),0,255);
-                        v.color[ch]=painterlyLut[static_cast<size_t>(idx)];
+                        v.color[ch]=painterlyChannel(c);
                     }
                     out.push_back(v);
                 }
@@ -1236,11 +1247,85 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
     bool waterEnabled = false;
     float waterLevel = -0.35f, waterSea = 1.0f / 3.0f, waterTsunami = 0.0f, waterCenter = -160.0f;
+    float raftInfluence[4] = {0.0f, 0.0f, 1.0f, 0.0f};
     { std::lock_guard<std::mutex> lock(g_sceneMutex);
       waterEnabled = g_waterEnabled; waterLevel = g_waterLevel; waterSea = g_waterSea;
-      waterTsunami = g_waterTsunami; waterCenter = g_waterCenter; }
+      waterTsunami = g_waterTsunami; waterCenter = g_waterCenter;
+      for (int i = 0; i < 4; ++i) raftInfluence[i] = g_raftInfluence[i]; }
     std::vector<DrawBatch> drawBatches;
-    const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
+    auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
+    {
+        std::lock_guard<std::mutex> lock(g_particleMutex);
+        const float now = std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        static float lastParticleTime = now;
+        const float pdt = std::clamp(now - lastParticleTime, 0.0f, 0.05f);
+        lastParticleTime = now;
+        float pyaw, ppitch, pzoom, pcx, pcy, pcz, paspect; bool portho;
+        { std::lock_guard<std::mutex> lock(g_cameraMutex);
+          pyaw = g_yaw; ppitch = g_pitch; pzoom = g_zoom; portho = g_cameraOrtho;
+          pcx = g_cameraX; pcy = g_cameraY; pcz = g_cameraZ; paspect = g_viewportAspect; }
+        const float cy = std::cos(pyaw), sy = std::sin(pyaw), cp = std::cos(ppitch), sp = std::sin(ppitch);
+        const float rightX = cy, rightZ = -sy;
+        const float upX = -sp * sy, upY = cp, upZ = -sp * cy;
+        constexpr float nearPlane = 0.12f, farPlane = 500.0f;
+        const float orthoHalfH = 5.0f / pzoom;
+        auto project = [&](float wx, float wy, float wz, float out[3]) {
+            const float x = wx - pcx, y = wy - pcy, z = wz - pcz;
+            const float rx = x * cy - z * sy, rz = x * sy + z * cy;
+            const float ry = y * cp - rz * sp, rz2 = y * sp + rz * cp;
+            const float depth = -rz2;
+            if (depth < nearPlane || depth > farPlane) { out[0] = 0; out[1] = 0; out[2] = 2; return; }
+            if (portho) {
+                out[0] = rx / (orthoHalfH * paspect); out[1] = -ry / orthoHalfH;
+                out[2] = (depth - nearPlane) / (farPlane - nearPlane);
+            } else {
+                out[0] = rx * 1.55f / (depth * paspect); out[1] = -ry * 1.55f / depth;
+                out[2] = farPlane / (farPlane - nearPlane) - farPlane * nearPlane / ((farPlane - nearPlane) * depth);
+            }
+        };
+        for (auto it = g_particles.begin(); it != g_particles.end();) {
+            it->life -= pdt;
+            if (it->life <= 0.0f) { it = g_particles.erase(it); continue; }
+            it->vy -= 5.9f * pdt;
+            it->vx *= 1.0f - 1.6f * pdt; it->vz *= 1.0f - 1.6f * pdt;
+            it->x += it->vx * pdt; it->y += it->vy * pdt; it->z += it->vz * pdt;
+            ++it;
+        }
+        const uint32_t particleFirst = static_cast<uint32_t>(updatedVertices.size());
+        constexpr float foam[3] = {0.84f, 0.90f, 0.89f};
+        constexpr float fogHorizon[3] = {0.62f, 0.74f, 0.74f};
+        const float cornerX[4] = {-1, 1, 1, -1}, cornerY[4] = {-1, -1, 1, 1};
+        const int order[6] = {0, 1, 2, 0, 2, 3};
+        for (const auto& p : g_particles) {
+            if (updatedVertices.size() + 6u > 256u * 2048u) break;
+            const float depth = (p.x - pcx) * (-cp * sy) + (p.y - pcy) * (-sp) + (p.z - pcz) * (-cp * cy);
+            if (depth < nearPlane || depth > farPlane) continue;
+            const float u01 = p.life / p.maxLife;
+            const float size = p.size * (0.4f + 0.6f * u01);
+            const float fog = 1.0f - std::exp(-depth * 0.022f);
+            float col[3];
+            for (int ch = 0; ch < 3; ++ch)
+                col[ch] = painterlyChannel(foam[ch] * (0.5f + 0.5f * u01) * (1.0f - fog) + fogHorizon[ch] * fog);
+            float projected[4][3];
+            bool visible = true;
+            for (int c = 0; c < 4; ++c) {
+                project(p.x + rightX * size * cornerX[c] + upX * size * cornerY[c],
+                        p.y + upY * size * cornerY[c],
+                        p.z + rightZ * size * cornerX[c] + upZ * size * cornerY[c], projected[c]);
+                if (projected[c][2] > 1.5f) visible = false;
+            }
+            if (!visible) continue;
+            for (int k = 0; k < 6; ++k) {
+                Vertex v{};
+                const int c = order[k];
+                v.position[0] = projected[c][0]; v.position[1] = projected[c][1]; v.position[2] = projected[c][2];
+                for (int ch = 0; ch < 3; ++ch) v.color[ch] = col[ch];
+                updatedVertices.push_back(v);
+            }
+        }
+        if (updatedVertices.size() > particleFirst)
+            drawBatches.push_back({particleFirst, static_cast<uint32_t>(updatedVertices.size()) - particleFirst, -2, false});
+    }
     if (updatedVertices.size() > 256u * 2048u) {
         setStatus("ОШИБКА кадра: превышена ёмкость vertex buffer до acquire");
         return JNI_FALSE;
@@ -1340,6 +1425,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         uniforms.seaState = waterSea;
         uniforms.tsunami = waterTsunami;
         uniforms.tsunamiCenter = waterCenter;
+        for (int i = 0; i < 4; ++i) uniforms.raftInfluence[i] = raftInfluence[i];
         void* mappedUniforms = nullptr;
         if (ok(vkMapMemory(renderer.device, renderer.waterUniformMemory, 0, sizeof(WaterUniforms), 0, &mappedUniforms))) {
             std::memcpy(mappedUniforms, &uniforms, sizeof(WaterUniforms));
@@ -1656,6 +1742,37 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean en
     g_waterTsunami = std::isfinite(surge) ? std::clamp(surge, 0.0f, 12.0f) : 0.0f;
     const float center = static_cast<float>(tsunamiCenter);
     g_waterCenter = std::isfinite(center) ? std::clamp(center, -400.0f, 400.0f) : -160.0f;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ella_ai_NativeEngineBridge_nativeSpawnSplash(JNIEnv*, jobject, jfloat x, jfloat y, jfloat z,
+        jfloat strength, jint count) {
+    std::lock_guard<std::mutex> lock(g_particleMutex);
+    static uint32_t seed = 1234567u;
+    auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 16777216.0f; };
+    const float s = std::clamp(static_cast<float>(strength), 0.0f, 1.5f);
+    for (int i = 0; i < count; ++i) {
+        if (g_particles.size() >= 1500) break;
+        const float angle = rnd() * 6.2831853f;
+        const float horiz = (0.4f + rnd() * 1.2f) * s;
+        SplashParticle p{};
+        p.x = static_cast<float>(x); p.y = static_cast<float>(y); p.z = static_cast<float>(z);
+        p.vx = std::cos(angle) * horiz; p.vz = std::sin(angle) * horiz;
+        p.vy = (1.5f + rnd() * 1.5f) * s;
+        p.maxLife = 0.45f + 0.45f * rnd(); p.life = p.maxLife;
+        p.size = 0.05f + 0.09f * s;
+        g_particles.push_back(p);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ella_ai_NativeEngineBridge_nativeSetRaftInfluence(JNIEnv*, jobject, jfloat x, jfloat z,
+        jfloat radius, jfloat strength) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    g_raftInfluence[0] = static_cast<float>(x);
+    g_raftInfluence[1] = static_cast<float>(z);
+    g_raftInfluence[2] = std::max(0.1f, static_cast<float>(radius));
+    g_raftInfluence[3] = std::clamp(static_cast<float>(strength), 0.0f, 0.6f);
 }
 
 extern "C" JNIEXPORT void JNICALL

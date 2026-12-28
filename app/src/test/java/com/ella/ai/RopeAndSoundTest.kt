@@ -61,27 +61,3 @@ class GrappleHookTest {
         assertTrue(pull!![0] > 0f && pull!![2] > 0f)
     }
 }
-
-class SoundPresetsTest {
-    @Test fun wavHeaderIsRiffWave() {
-        val bytes = SoundPresets.wav(SoundPresets.metalClang())
-        assertEquals('R'.code.toByte(), bytes[0])
-        assertEquals('I'.code.toByte(), bytes[1])
-        assertEquals('F'.code.toByte(), bytes[2])
-        assertEquals('F'.code.toByte(), bytes[3])
-        assertEquals('W'.code.toByte(), bytes[8])
-        assertEquals(44 + SoundPresets.metalClang().size * 2, bytes.size)
-    }
-
-    @Test fun ambienceLoopHasNoSeamClick() {
-        val loop = SoundPresets.ambienceLoop()
-        assertTrue(kotlin.math.abs(loop.last() - loop.first()) < 0.05f)
-    }
-
-    @Test fun presetsStayInsideSampleRange() {
-        for (samples in listOf(SoundPresets.metalClang(), SoundPresets.waveSlap(),
-            SoundPresets.footstepMetal(), SoundPresets.ropeCreak(), SoundPresets.ambienceLoop())) {
-            assertTrue(samples.all { it >= -1f && it <= 1f })
-        }
-    }
-}
