@@ -108,7 +108,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private val hook = GrappleHook()
     private val gameIds = setOf(900, 901, 902, 903, 904, 905, 909, 910, 911)
     private var followX = 0f; private var followY = 0f; private var followZ = 0f
-    private var lastCreak = -1f
     private var towerSwayX = 0f; private var towerSwayZ = 0f
     private var towerSwayVX = 0f; private var towerSwayVZ = 0f
     private val prevSurf = FloatArray(8)
@@ -1735,11 +1734,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                         try { NativeEngineBridge.nativeSpawnSplash(px, py, pz, event.strength, 5 + (event.strength * 8).toInt()) } catch (_: Throwable) {}
                                     }
                                 }
+                                // Audio is silenced by owner decision; events stay for future accepted samples.
+                                PhysEvent.Footstep -> Unit
                             }
                         }
                         physics.events.clear()
                         for (event in hook.events) {
                             when (event) {
+                                GrappleHook.Event.Attached -> Unit
                                 GrappleHook.Event.Completed -> {
                                     physics.avX = FloatingBodyPhysics.TOWER_X
                                     physics.avY = FloatingBodyPhysics.TOWER_TOP + FloatingBodyPhysics.AVATAR_HALF
@@ -1748,9 +1750,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             }
                         }
                         hook.events.clear()
-                        if (hook.phase == GrappleHook.Phase.REELING && hook.rope.tension > 0.35f && elapsed - lastCreak > 0.4f) {
-                            lastCreak = elapsed
-                        }
                         updateRopeVisual()
                         moveGameObject(900, physics.raftX, physics.raftY, physics.raftZ, physics.raftPitch, 0f, physics.raftRoll)
                         moveGameObject(901, physics.raftX, physics.raftY, physics.raftZ, physics.raftPitch, 0f, physics.raftRoll)
