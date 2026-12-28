@@ -1,33 +1,68 @@
 name: Build Ella Engine APK
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ella-android-build-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   pull_request:
     branches: [main, ella-engine-foundation, 'ella/**']
     paths:
-      - 'app/**'
-      - '*.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/**'
-      - '.github/ella_agent/**'
+      - '**'
   push:
     branches: [main, ella-engine-foundation, 'ella/**']
     paths:
-      - 'app/**'
-      - '*.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/**'
-      - '.github/ella_agent/**'
+      - '**'
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Materialize the single editable source
+        shell: bash
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$EVENT_BEFORE" ] && [ "$EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            CHANGED_FILES="$(git diff --name-only "$EVENT_BEFORE" "$GITHUB_SHA")"
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+            CHANGED_FILES="$(git diff --name-only "$PR_BASE_SHA" "$GITHUB_SHA")"
+          else
+            CHANGED_FILES="$(git diff --name-only HEAD^ HEAD)"
+          fi
+          if printf '%s\n' "$CHANGED_FILES" | grep -Fxq 'ELLA_ENGINE.ella'; then
+            python3 tools/ella_source.py extract --prune
+          else
+            python3 tools/ella_source.py pack
+          fi
+          python3 tools/ella_source.py verify
+          python3 tools/ella_source.py extract --prune
+          python3 tools/ella_source.py check
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            BRANCH="${GITHUB_REF#refs/heads/}"
+            if [ -n "$BRANCH" ]; then
+              git add -A
+              if ! git diff --cached --quiet; then
+                git -c user.name="ella-source-sync" -c user.email="ella-source-sync@users.noreply.github.com" commit -m "Sync generated files with ELLA_ENGINE.ella"
+                git push origin "HEAD:refs/heads/$BRANCH"
+              fi
+            fi
+          fi
+
       - name: Validate autonomous agent Python syntax
         run: python3 -m py_compile .github/ella_agent/repair.py .github/ella_agent/autonomous.py
       - name: Test autonomous planner response parsing
         run: python3 -m unittest discover -s .github/ella_agent -p 'test_*.py' -v
+      - name: Test single-source bundle format
+        run: python3 -m unittest discover -s tools -p 'test_*.py' -v
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin

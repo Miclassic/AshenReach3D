@@ -8,8 +8,8 @@ internal object EllaGitHubConfig {
     const val autofixWorkflow = "ella-autofix.yml"
     const val agentDispatchWorkflow = "ella-agent-dispatch.yml"
     const val autonomousEvent = "ella-autonomous"
-    const val engineFoundationBranch = "ella-engine-foundation"
-    const val referenceBranch = "ella/reference-ingestion-and-model-quality"
+    const val engineFoundationBranch = "ella/single-source-master"
+    const val referenceBranch = "ella/single-source-master"
     const val progressBranch = "ella-progress"
     const val agentDirectory = ".github/ella_agent"
 }

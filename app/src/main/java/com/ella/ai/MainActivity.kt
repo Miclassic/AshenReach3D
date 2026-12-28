@@ -1849,7 +1849,7 @@ class MainActivity : Activity() {
                 setRequestProperty("Content-Type", "application/json")
             }
             val payload = JSONObject()
-                .put("ref", "main")
+                .put("ref", "ella/single-source-master")
                 .put("inputs", JSONObject()
                     .put("goal", goal.take(2500))
                     .put("target_branch", EllaGitHubConfig.referenceBranch)

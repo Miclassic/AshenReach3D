@@ -598,6 +598,25 @@ def main():
                     continue
                 event("ERROR", "Разработчик не смог завершить изменение; откатываю задачу.")
                 break
+            event("SYSTEM", "Синхронизирую изменения с единым исходником ELLA_ENGINE.ella.")
+            bundle_code, bundle_log = run(
+                [sys.executable, "tools/ella_source.py", "pack"],
+                check=False, timeout=180
+            )
+            if bundle_code:
+                print("SOURCE_BUNDLE_SYNC_FAILED:\n" + bundle_log[-2500:], flush=True)
+                event("ERROR", "Не удалось обновить единый исходник; изменения отменены.")
+                run(["git", "reset", "--hard", base])
+                break
+            bundle_test_code, bundle_test_log = run(
+                ["python3", "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"],
+                check=False, timeout=180
+            )
+            if bundle_test_code:
+                print("SOURCE_BUNDLE_TESTS_FAILED:\n" + bundle_test_log[-2500:], flush=True)
+                event("ERROR", "Тесты единого исходника не прошли; изменения отменены.")
+                run(["git", "reset", "--hard", base])
+                break
             event("TESTER", "Запускаю Android unit-тесты.")
             code, tests = run(["gradle","--no-daemon","testDebugUnitTest"],
                               check=False,timeout=1200)
@@ -616,7 +635,7 @@ def main():
                 run(["git","reset","--hard",base])
                 break
             build += "\nAPK build passed.\n" + build_log[-2500:]
-            _, patch = run(["git","diff","--"])
+            _, patch = run(["git","diff","--",".",":(exclude)ELLA_ENGINE.ella"])
             if not patch.strip():
                 print("NO_SOURCE_DIFF: stopping without recording success.")
                 run(["git","reset","--hard",base])
@@ -630,7 +649,8 @@ def main():
                 break
             event("REVIEWER", "Независимая проверка одобрила изменения.")
             run(["git","add","app/src/main/java","app/src/test/java","app/src/main/cpp","app/src/main/shaders",
-                 "app/build.gradle.kts","build.gradle.kts","settings.gradle.kts","gradle.properties"])
+                 "app/build.gradle.kts","build.gradle.kts","settings.gradle.kts","gradle.properties",
+                 "ELLA_ENGINE.ella","tools"])
             code, _ = run(["git","diff","--cached","--quiet"],check=False)
             if code == 0:
                 print("NO_STAGED_CHANGES: stopping safely.")

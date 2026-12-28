@@ -12,7 +12,7 @@ on:
       target_branch:
         description: "Existing ELLA development branch to work on"
         required: true
-        default: "ella/reference-ingestion-and-model-quality"
+        default: "ella/single-source-master"
         type: string
       max_tasks:
         description: "Maximum independently reviewed tasks in this run"
@@ -68,7 +68,7 @@ jobs:
           if not goal:
               goal = "Inspect the existing ELLA ENGINE code. Find small, evidence-based improvements to reliability, correctness, scene editing and rendering. Implement them one at a time, test each change and stop when no safe task remains."
           if not target:
-              target = "ella/reference-ingestion-and-model-quality"
+              target = "ella/single-source-master"
           if not re.fullmatch(r"ella/[A-Za-z0-9._/-]+", target) or ".." in target:
               raise SystemExit("Refusing an invalid ELLA target branch.")
           if maximum not in {"1", "2", "3", "4"}:
@@ -102,6 +102,10 @@ jobs:
           for file in autonomous.py repair.py openrouter_client.py test_autonomous.py test_repair_budget.py test_openrouter_client.py; do
             git show "$WORKFLOW_SHA:.github/ella_agent/$file" > ".github/ella_agent/$file"
           done
+          mkdir -p tools
+          git fetch --no-tags origin ella/single-source-master
+          git show origin/ella/single-source-master:tools/ella_source.py > tools/ella_source.py
+          git show origin/ella/single-source-master:tools/test_ella_source.py > tools/test_ella_source.py
           cp ".github/ella_agent/autonomous.py" "$RUNNER_TEMP/ella-autonomous.py"
           grep -q 'OPENROUTER_API_KEY' "$RUNNER_TEMP/ella-autonomous.py"
           grep -q 'GROQ_API_KEY' "$RUNNER_TEMP/ella-autonomous.py"
@@ -113,6 +117,7 @@ jobs:
         run: |
           python3 -m py_compile "$RUNNER_TEMP/ella-autonomous.py" .github/ella_agent/autonomous.py .github/ella_agent/repair.py .github/ella_agent/openrouter_client.py
           python3 -m unittest discover -s .github/ella_agent -p 'test_*.py'
+          python3 -m unittest discover -s tools -p 'test_*.py'
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:

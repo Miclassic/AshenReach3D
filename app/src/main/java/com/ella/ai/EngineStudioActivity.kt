@@ -58,19 +58,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var materialName: String = "default",
         var assemblyId: String? = null
     )
-    private val sceneObjects = mutableListOf(
-        StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
-        StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
-        StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
-        StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
-        StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
-    )
-    private var nextObjectId = 104
+    private val sceneObjects = mutableListOf<StudioObject>()
+    private var nextObjectId = 1
     private var objectPicker: LinearLayout? = null
     private var hierarchyCount: TextView? = null
     private var toolsDrawer: android.widget.ScrollView? = null
     private var toolsToggle: TextView? = null
-    private var activeObjectId: Int? = 102
+    private var activeObjectId: Int? = null
     private var activeAssemblyId: String? = null
     private var detailEditMode = false
     private var lastTapTime = 0L
@@ -91,30 +85,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var transformAxis = 0 // 0=free, 1=X, 2=Y, 3=Z
     private lateinit var cameraModeButton: TextView
     private lateinit var deselectButton: TextView
-    private var waterEnabled = false
+    private var waterEnabled = true
     private var waterLevel = WaterSurface.DEFAULT_LEVEL
     private var waterSea = WaterSurface.DEFAULT_SEA
     private var waterTsunami = 0f
     @Volatile private var waterCenter = -160f
     private var waterButton: TextView? = null
     private var orthoMode = false
-    private var gameMode = false
-    private var gameObjectsCreated = false
-    private var gameStartNanos = 0L
-    private var lastGameNanos = 0L
-    @Volatile private var hookRequested = false
-    @Volatile private var tideInfo: TideCycle.Snapshot? = null
-    private val physics = FloatingBodyPhysics()
-    private val hook = GrappleHook()
-    private val gameIds = setOf(900, 901, 902, 903, 904, 905, 909, 910, 911)
-    private var followX = 0f; private var followY = 0f; private var followZ = 0f
-    private var towerSwayX = 0f; private var towerSwayZ = 0f
-    private var towerSwayVX = 0f; private var towerSwayVZ = 0f
-    private val prevSurf = FloatArray(8)
-    private var lastFoam = -1f
     private var isoButton: TextView? = null
-    private var gameButton: TextView? = null
-    private var hookButton: TextView? = null
     private var touchStartedOnObject = false
     private val transformSliders = mutableListOf<SeekBar>()
     private val inspectorValueViews = mutableMapOf<String, TextView>()
@@ -441,28 +419,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         viewportHeader.addView(isoButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
-        gameButton=label("▶",16f,0xffeeeeee.toInt()).apply {
-            gravity=Gravity.CENTER
-            contentDescription="Начать вылазку на плоту"
-            background=rounded(0xff3d454f.toInt(),10)
-            setOnClickListener { toggleGameMode() }
-        }
-        viewportHeader.addView(gameButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
-        hookButton=label("⤒",18f,0xffeeeeee.toInt()).apply {
-            gravity=Gravity.CENTER
-            contentDescription="Крюк-кошка: бросить шнур на вышку"
-            background=rounded(0xff3d454f.toInt(),10)
-            visibility=View.GONE
-            setOnClickListener {
-                if (hook.phase == GrappleHook.Phase.IDLE) {
-                    hook.throwTo(physics.avX, physics.avY + 0.3f, physics.avZ,
-                        FloatingBodyPhysics.TOWER_X, FloatingBodyPhysics.TOWER_TOP + 0.15f, FloatingBodyPhysics.TOWER_Z)
-                } else {
-                    hook.cancel()
-                }
-            }
-        }
-        viewportHeader.addView(hookButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
+
         viewportCard.addView(viewportHeader)
 
         val viewportFrame = FrameLayout(this).apply {
@@ -478,18 +435,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        if(!gameMode) beginEdit()
+                        beginEdit()
                         activePointerId=event.getPointerId(0); lastTouchX=event.getX(0); lastTouchY=event.getY(0)
                         tapDownX=lastTouchX; tapDownY=lastTouchY; touchDragged=false; multiTouchGesture=false
                         lastPinchDistance=0f
-                        val picked=if(cameraControlMode || gameMode) -1 else try {
+                        val picked=if(cameraControlMode) -1 else try {
                             NativeEngineBridge.nativePickObject(
                                 lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,
                                 lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f
                             )
                         } catch (_:Throwable) { -1 }
-                        touchStartedOnObject=!cameraControlMode && !gameMode && picked>=0
-                        if(!cameraControlMode && !gameMode) {
+                        touchStartedOnObject=!cameraControlMode && picked>=0
+                        if(!cameraControlMode) {
                             if(picked>=0) {
                                 val keepDetail = detailEditMode && sceneObjects.firstOrNull { it.id == picked }?.assemblyId == activeAssemblyId
                                 selectSceneObject(picked, detail = keepDetail)
@@ -513,7 +470,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             val dx=event.getX(1)-event.getX(0); val dy=event.getY(1)-event.getY(0)
                             val distance=sqrt(dx*dx+dy*dy).coerceAtLeast(1f)
                             if(lastPinchDistance>0f){
-                                if(cameraControlMode || gameMode || !touchStartedOnObject){
+                                if(cameraControlMode || !touchStartedOnObject){
                                     setCameraZoom(cameraZoom*distance/lastPinchDistance)
                                     try{NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)}catch(_:Throwable){}
                                     gizmoOverlay?.invalidate()
@@ -543,7 +500,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 val dx=x-lastTouchX;val dy=y-lastTouchY
                                 if(kotlin.math.hypot((x-tapDownX).toDouble(),(y-tapDownY).toDouble())>dp(8)){
                                     touchDragged=true
-                                    if(cameraControlMode || gameMode || !touchStartedOnObject){
+                                    if(cameraControlMode || !touchStartedOnObject){
                                         val sensitivity = 0.0025f / resources.displayMetrics.density.coerceAtLeast(1f)
                                         cameraYaw -= dx * sensitivity
                                         cameraPitch = (cameraPitch + dy * sensitivity).coerceIn(-1.35f, 1.35f)
@@ -576,7 +533,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         lastPinchDistance=0f;true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if(!touchDragged&&!multiTouchGesture&&!cameraControlMode&&!gameMode){
+                        if(!touchDragged&&!multiTouchGesture&&!cameraControlMode){
                             val nx=event.getX()/surfaceView.width.coerceAtLeast(1)*2f-1f
                             val ny=event.getY()/surfaceView.height.coerceAtLeast(1)*2f-1f
                             val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
@@ -1703,119 +1660,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
                         } catch (_:Throwable) {}
                     }
-                    if (gameMode) {
-                        val dt = if (lastGameNanos == 0L) 0.016f
-                            else ((frameStart - lastGameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                        lastGameNanos = frameStart
-                        val elapsed = (frameStart - gameStartNanos) / 1_000_000_000f
-                        val tide = TideCycle.at(elapsed, WaterSurface.DEFAULT_SEA, WaterSurface.DEFAULT_LEVEL)
-                        tideInfo = tide
-                        waterEnabled = true
-                        waterSea = tide.sea
-                        waterLevel = tide.level
-                        waterTsunami = tide.tsunami
-                        waterCenter = tide.center
-                        pushWaterToNative()
-                        val cy = kotlin.math.cos(cameraYaw); val sy = kotlin.math.sin(cameraYaw)
-                        val inX = joystickX * cy - joystickY * sy
-                        val inZ = -joystickX * sy - joystickY * cy
-                        val pull = hook.step(dt, physics.avX, physics.avY, physics.avZ)
-                        physics.step(dt, inX, inZ,
-                            FloatingBodyPhysics.Water(waterLevel, waterSea, waterTsunami, waterCenter), elapsed,
-                            pull?.get(0) ?: 0f, pull?.get(1) ?: 0f, pull?.get(2) ?: 0f)
-                        hookRequested = false
-                        for (event in physics.events) {
-                            when (event) {
-                                is PhysEvent.WaveImpact -> {
-                                    for (off in arrayOf(floatArrayOf(0.95f, 0.65f), floatArrayOf(-0.95f, 0.65f),
-                                        floatArrayOf(0.95f, -0.65f), floatArrayOf(-0.95f, -0.65f))) {
-                                        val px = physics.raftX + off[0]; val pz = physics.raftZ + off[1]
-                                        val py = waterLevel + WaterMath.height(px, pz, elapsed, waterSea, waterTsunami, waterCenter)
-                                        try { NativeEngineBridge.nativeSpawnSplash(px, py, pz, event.strength, 5 + (event.strength * 8).toInt()) } catch (_: Throwable) {}
-                                    }
-                                }
-                                // Audio is silenced by owner decision; events stay for future accepted samples.
-                                PhysEvent.Footstep -> Unit
-                            }
-                        }
-                        physics.events.clear()
-                        for (event in hook.events) {
-                            when (event) {
-                                GrappleHook.Event.Attached -> Unit
-                                GrappleHook.Event.Completed -> {
-                                    physics.avX = FloatingBodyPhysics.TOWER_X
-                                    physics.avY = FloatingBodyPhysics.TOWER_TOP + FloatingBodyPhysics.AVATAR_HALF
-                                    physics.avZ = FloatingBodyPhysics.TOWER_Z
-                                }
-                            }
-                        }
-                        hook.events.clear()
-                        updateRopeVisual()
-                        moveGameObject(900, physics.raftX, physics.raftY, physics.raftZ, physics.raftPitch, 0f, physics.raftRoll)
-                        moveGameObject(901, physics.raftX, physics.raftY, physics.raftZ, physics.raftPitch, 0f, physics.raftRoll)
-                        val bob = kotlin.math.sin(elapsed * 2.2f) * 0.015f
-                        moveGameObject(902, physics.avX, physics.avY - FloatingBodyPhysics.AVATAR_HALF + bob, physics.avZ,
-                            inZ * 0.05f, 0f, -inX * 0.05f)
-                        if (hook.phase == GrappleHook.Phase.IDLE) {
-                            moveGameObject(909, 0f, -5f, 0f, 0f, 0f, 0f)
-                        } else {
-                            moveGameObject(909, hook.hookX, hook.hookY, hook.hookZ, 0f, 0f, 0f)
-                        }
-                        // Continuous foam where the moving surface crosses hull edges and tower legs.
-                        val contactX = floatArrayOf(physics.raftX + 1.1f, physics.raftX - 1.1f, physics.raftX, physics.raftX,
-                            FloatingBodyPhysics.TOWER_X + 0.8f, FloatingBodyPhysics.TOWER_X - 0.8f,
-                            FloatingBodyPhysics.TOWER_X + 0.8f, FloatingBodyPhysics.TOWER_X - 0.8f)
-                        val contactZ = floatArrayOf(physics.raftZ, physics.raftZ, physics.raftZ + 0.8f, physics.raftZ - 0.8f,
-                            FloatingBodyPhysics.TOWER_Z + 0.8f, FloatingBodyPhysics.TOWER_Z + 0.8f,
-                            FloatingBodyPhysics.TOWER_Z - 0.8f, FloatingBodyPhysics.TOWER_Z - 0.8f)
-                        for (i in 0 until 8) {
-                            val surf = waterLevel + WaterMath.height(contactX[i], contactZ[i], elapsed, waterSea, waterTsunami, waterCenter)
-                            val vel = (surf - prevSurf[i]) / dt.coerceAtLeast(0.001f)
-                            prevSurf[i] = surf
-                            if (kotlin.math.abs(vel) > 0.5f && elapsed - lastFoam > 0.12f) {
-                                lastFoam = elapsed
-                                try { NativeEngineBridge.nativeSpawnSplash(contactX[i], surf, contactZ[i], (kotlin.math.abs(vel) / 2.5f).coerceAtMost(1f), 3) } catch (_: Throwable) {}
-                            }
-                        }
-                        val washTower = waterTsunami * WaterMath.ridgeFactor(FloatingBodyPhysics.TOWER_X, FloatingBodyPhysics.TOWER_Z, waterCenter)
-                        towerSwayVX += (washTower * 0.05f - towerSwayX * 10f - towerSwayVX * 4f) * dt
-                        towerSwayVZ += (washTower * 0.03f - towerSwayZ * 10f - towerSwayVZ * 4f) * dt
-                        towerSwayX = (towerSwayX + towerSwayVX * dt).coerceIn(-0.03f, 0.03f)
-                        towerSwayZ = (towerSwayZ + towerSwayVZ * dt).coerceIn(-0.03f, 0.03f)
-                        moveGameObject(903, FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, towerSwayX, 0f, towerSwayZ)
-                        moveGameObject(905, FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, towerSwayX, 0f, towerSwayZ)
-                        try { NativeEngineBridge.nativeSetRaftInfluence(physics.raftX, physics.raftZ, 2.3f, 0.22f) } catch (_: Throwable) {}
-                        moveGameObject(911, physics.raftX + 0.8f, physics.raftY + 0.1f, physics.raftZ + 0.5f, physics.raftPitch, 0f, physics.raftRoll)
-                        // Warm projector accent against the cold fog: lantern on the tower platform.
-                        try {
-                            NativeEngineBridge.nativeSetPointLight(FloatingBodyPhysics.TOWER_X + 0.9f, 3.7f,
-                                FloatingBodyPhysics.TOWER_Z + 0.9f, 1f, 0.62f, 0.32f, 2.2f, true)
-                        } catch (_: Throwable) {}
-                        if (cameraZoomInput != 0f) {
-                            setCameraZoom(cameraZoom * kotlin.math.exp(cameraZoomInput * 1.35f * dt))
-                            cameraZoomInput = 0f
-                        }
-                        followX += (physics.avX - followX) * minOf(1f, 3f * dt)
-                        followY += (physics.avY - followY) * minOf(1f, 3f * dt)
-                        followZ += (physics.avZ - followZ) * minOf(1f, 3f * dt)
-                        val cp = kotlin.math.cos(cameraPitch); val sp = kotlin.math.sin(cameraPitch)
-                        cameraX = followX + 12f * cp * sy
-                        cameraY = followY + 12f * sp
-                        cameraZ = followZ + 12f * cp * cy
-                        try {
-                            NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
-                            NativeEngineBridge.nativeSetCameraPosition(cameraX, cameraY, cameraZ)
-                        } catch (_: Throwable) {}
-                        if (physics.washed) {
-                            physics.reset()
-                            hook.cancel()
-                            runOnUiThread {
-                                android.widget.Toast.makeText(this@EngineStudioActivity,
-                                    "Волна смыла игрока — вылазка провалена. Новая попытка.",
-                                    android.widget.Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    } else if (waterEnabled) {
+                    if (waterEnabled) {
                         val el = (frameStart - renderStartNanos) / 1_000_000_000f
                         waterCenter = -120f + (el * 14f) % 240f
                         pushWaterToNative()
@@ -1844,10 +1689,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             lastLoggedNativeStatus = nativeStatus
                         }
                         runOnUiThread {
-                            val tide = tideInfo
-                            status.text = if (gameMode && tide != null)
-                                "ПРИЛИВ · ${tide.phase} · гребень через ${tide.secondsToCrest.toInt()} с"
-                            else nativeStatus
+                            status.text = nativeStatus
                         }
                     }
                     val metricsNow = System.nanoTime()
@@ -2047,7 +1889,25 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun restoreScene(safeMode: Boolean = false) {
-        val raw = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE).getString("scene", null) ?: return
+        val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
+        if (!scenePrefs.getBoolean("water_only_scene_reset_v1", false)) {
+            val previous = scenePrefs.getString("scene", null)
+            if (!previous.isNullOrBlank()) {
+                val cleared = try { JSONObject(previous) } catch (_: Throwable) { JSONObject() }
+                cleared.put("version", 4)
+                    .put("objects", JSONArray())
+                    .put("selectedObjectId", -1)
+                    .put("selectedAssemblyId", "")
+                    .put("detailEditMode", false)
+                    .put("waterEnabled", true)
+                scenePrefs.edit().putString("scene", cleared.toString())
+                    .putBoolean("water_only_scene_reset_v1", true).commit()
+            } else {
+                scenePrefs.edit().putBoolean("water_only_scene_reset_v1", true).commit()
+            }
+            StudioDiagnostics.record(this, "SCENE RESET", "Удалены все ранее сохранённые объекты и модели; оставлена только вода.", commit = true)
+        }
+        val raw = scenePrefs.getString("scene", null) ?: return
         try {
             val root = JSONObject(raw)
             val savedVersion = root.optInt("version", 0)
@@ -2090,18 +1950,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     ))
                 }
             }
-            sceneObjects.removeAll { it.id in gameIds }
-            // Version 1 scenes predate the editable starter environment.
-            if (root.optInt("version", 1) < 2) {
-                if (sceneObjects.none { it.id == 1 }) sceneObjects.add(0,
-                    StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3))
-                if (sceneObjects.none { it.id == 2 }) sceneObjects.add(                    StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1))
-            }
-            nextObjectId = (sceneObjects.maxOfOrNull { it.id } ?: 103) + 1
-            activeObjectId = root.optInt("selectedObjectId", 102).takeIf { id -> sceneObjects.any { it.id == id } }
+            nextObjectId = (sceneObjects.maxOfOrNull { it.id } ?: 0) + 1
+            activeObjectId = root.optInt("selectedObjectId", -1).takeIf { id -> sceneObjects.any { it.id == id } }
             activeAssemblyId = sceneObjects.firstOrNull { it.id == activeObjectId }?.assemblyId
             detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
-            waterEnabled = root.optBoolean("waterEnabled", false)
+            waterEnabled = root.optBoolean("waterEnabled", true)
             waterLevel = WaterSurface.sanitizeLevel(root.optDouble("waterLevel", WaterSurface.DEFAULT_LEVEL.toDouble()).toFloat())
             waterSea = WaterSurface.sanitizeSea(root.optDouble("waterSea", WaterSurface.DEFAULT_SEA.toDouble()).toFloat())
             waterTsunami = WaterSurface.sanitizeTsunami(root.optDouble("waterTsunami", 0.0).toFloat())
@@ -2137,7 +1990,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("waterTsunami", waterTsunami.toDouble())
                 .put("orthoMode", orthoMode)
             val objects = JSONArray()
-            sceneObjects.filter { it.id !in gameIds }.forEach { obj ->
+            sceneObjects.forEach { obj ->
                 objects.put(JSONObject()
                     .put("id", obj.id).put("name", obj.name)
                     .put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
@@ -2178,159 +2031,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             background = rounded(if (orthoMode) 0xff356b70.toInt() else 0xff3d454f.toInt(), 10)
             contentDescription = if (orthoMode) "Выключить изометрию" else "Включить изометрию"
         }
-    }
-
-    private fun moveGameObject(id: Int, x: Float, y: Float, z: Float, rx: Float, ry: Float, rz: Float) {
-        sceneObjects.firstOrNull { it.id == id }?.let {
-            it.x = x; it.y = y; it.z = z; it.rotationX = rx; it.rotationY = ry; it.rotationZ = rz
-        }
-        try { NativeEngineBridge.nativeSetObjectTransform(id, x, y, z, rx, ry, rz, 1f) } catch (_: Throwable) {}
-    }
-
-    private fun createGamePart(id: Int, name: String, mesh: MeshData, material: String, x: Float, y: Float, z: Float, assembly: String) {
-        val obj = StudioObject(id, name, x, y, z, 0f, 0f, 0f, 1f, 0, mesh, assemblyId = assembly)
-        applyProceduralMaterial(obj, material)
-        sceneObjects.add(obj)
-        NativeEngineBridge.nativeAddObject(id, x, y, z, 1f, 0)
-        uploadMesh(obj)
-        uploadTexture(obj)
-        NativeEngineBridge.nativeSetObjectTransform(id, x, y, z, 0f, 0f, 0f, 1f)
-    }
-
-    private fun ensureGameObjects() {
-        // Purge stale copies (older saves persisted game props and duplicated them on restore).
-        for (id in gameIds) {
-            sceneObjects.removeAll { it.id == id }
-            try { NativeEngineBridge.nativeRemoveObject(id) } catch (_: Throwable) {}
-        }
-        if (gameObjectsCreated) return
-        gameObjectsCreated = true
-        createGamePart(900, "Плот · дощатый настил", GamePresets.raftDeck(), "wood", 0f, -0.1f, 0f, "game-raft")
-        createGamePart(901, "Плот · воздушные подушки", GamePresets.raftPontoons(), "white", 0f, -0.1f, 0f, "game-raft")
-        val human = StudioObject(902, "Игрок", 0f, 0.6f, 0f, 0f, 0f, 0f, 1f, 0, HumanModel.mesh(this), assemblyId = "game-player")
-        human.textureWidth = 128
-        human.textureHeight = 128
-        human.textureRgba = HumanModel.texture(this)
-        sceneObjects.add(human)
-        NativeEngineBridge.nativeAddObject(902, 0f, 0.6f, 0f, 1f, 0)
-        uploadMesh(human)
-        uploadTexture(human)
-        NativeEngineBridge.nativeSetObjectTransform(902, 0f, 0.6f, 0f, 0f, 0f, 0f, 1f)
-        createGamePart(909, "Крюк · клешня", GamePresets.hookClaw(), "metal", 0f, -5f, 0f, "game-rope")
-        createGamePart(910, "Фонарь вышки", GamePresets.lantern(), "brass",
-            FloatingBodyPhysics.TOWER_X + 0.9f, 3.1f, FloatingBodyPhysics.TOWER_Z + 0.9f, "game-tower")
-        NativeEngineBridge.nativeSetObjectEmission(910, 1f, 0.62f, 0.32f, 1.6f)
-        createGamePart(911, "Жаровня плота", GamePresets.brazier(), "metal", 0.8f, 0.1f, 0.5f, "game-raft")
-        NativeEngineBridge.nativeSetObjectEmission(911, 1f, 0.45f, 0.2f, 1.2f)
-        createGamePart(903, "Вышка · ферма с раскосами", GamePresets.towerMetal(), "metal", FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, "game-tower")
-        createGamePart(905, "Вышка · настил", GamePresets.towerPlatform(), "wood", FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, "game-tower")
-        createGamePart(904, "Крюк · шнур", GamePresets.ropePlaceholder(), "cream", 0f, -5f, 0f, "game-rope")
-        nextObjectId = maxOf(nextObjectId, 910)
-        refreshObjectPicker()
-    }
-
-    private fun buildRopeMesh(rope: VerletRope): MeshData {
-        val sides = 6
-        val radius = 0.03f
-        val positions = mutableListOf<Float>()
-        val indices = mutableListOf<Int>()
-        val normals = mutableListOf<Float>()
-        val uvs = mutableListOf<Float>()
-        var sideX = 1f; var sideY = 0f; var sideZ = 0f
-        for (i in 0 until rope.count) {
-            val j = if (i < rope.count - 1) i + 1 else i - 1
-            var dx = rope.x[j] - rope.x[i]; var dy = rope.y[j] - rope.y[i]; var dz = rope.z[j] - rope.z[i]
-            if (i == rope.count - 1) { dx = -dx; dy = -dy; dz = -dz }
-            val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
-            dx /= len; dy /= len; dz /= len
-            // Parallel-transport-ish frame: keep the previous side vector orthogonal to the tangent.
-            val dot = sideX * dx + sideY * dy + sideZ * dz
-            sideX -= dx * dot; sideY -= dy * dot; sideZ -= dz * dot
-            val sl = kotlin.math.sqrt(sideX * sideX + sideY * sideY + sideZ * sideZ).coerceAtLeast(1e-5f)
-            sideX /= sl; sideY /= sl; sideZ /= sl
-            val binX = dy * sideZ - dz * sideY
-            val binY = dz * sideX - dx * sideZ
-            val binZ = dx * sideY - dy * sideX
-            val base = positions.size / 3
-            for (s in 0 until sides) {
-                val ang = 2f * Math.PI.toFloat() * s / sides
-                val c = kotlin.math.cos(ang) * radius; val sn = kotlin.math.sin(ang) * radius
-                val ox = sideX * c + binX * sn; val oy = sideY * c + binY * sn; val oz = sideZ * c + binZ * sn
-                positions.addAll(listOf(rope.x[i] + ox, rope.y[i] + oy, rope.z[i] + oz))
-                normals.addAll(listOf(ox / radius, oy / radius, oz / radius))
-                uvs.addAll(listOf(s.toFloat() / sides, i.toFloat() / rope.segments))
-            }
-            if (i > 0) {
-                val prev = base - sides
-                for (s in 0 until sides) {
-                    val s2 = (s + 1) % sides
-                    indices.addAll(listOf(prev + s, prev + s2, base + s2, prev + s, base + s2, base + s))
-                }
-            }
-        }
-        return MeshData(name = "Шнур крюка", positions = positions, indices = indices, normals = normals, uvs = uvs)
-    }
-
-    private fun updateRopeVisual() {
-        if (hook.phase == GrappleHook.Phase.IDLE) {
-            moveGameObject(904, 0f, -5f, 0f, 0f, 0f, 0f)
-            return
-        }
-        val mesh = buildRopeMesh(hook.rope)
-        try {
-            NativeEngineBridge.nativeSetObjectMesh(904,
-                mesh.positions.toFloatArray(), mesh.indices.toIntArray(),
-                mesh.normals.toFloatArray(), mesh.uvs.toFloatArray())
-            NativeEngineBridge.nativeSetObjectTransform(904, 0f, 0f, 0f, 0f, 0f, 0f, 1f)
-        } catch (_: Throwable) {}
-    }
-
-    private fun toggleGameMode() {
-        gameMode = !gameMode
-        if (gameMode) {
-            ensureGameObjects()
-            physics.reset()
-            hook.cancel()
-            prevSurf.fill(0f)
-            lastFoam = -1f
-            towerSwayX = 0f; towerSwayZ = 0f; towerSwayVX = 0f; towerSwayVZ = 0f
-            for (id in intArrayOf(2, 101, 102, 103)) {
-                sceneObjects.firstOrNull { it.id == id }?.let {
-                    try { NativeEngineBridge.nativeSetObjectTransform(id, it.x, -5f, it.z, it.rotationX, it.rotationY, it.rotationZ, it.scale) } catch (_: Throwable) {}
-                }
-            }
-            gameStartNanos = System.nanoTime()
-            lastGameNanos = 0L
-            followX = physics.avX; followY = physics.avY; followZ = physics.avZ
-            cameraYaw = 0.785f
-            cameraPitch = 0.615f
-            cameraControlMode = false
-            cameraJoystick?.visibility = View.VISIBLE
-            gizmoOverlay?.visibility = View.GONE
-            orthoMode = true
-            try { NativeEngineBridge.nativeSetCameraMode(true) } catch (_: Throwable) {}
-            refreshIsoButton()
-            waterEnabled = true
-            refreshWaterButton()
-        } else {
-            tideInfo = null
-            hook.cancel()
-            updateRopeVisual()
-            moveGameObject(909, 0f, -5f, 0f, 0f, 0f, 0f)
-            try { NativeEngineBridge.nativeSetRaftInfluence(0f, 0f, 1f, 0f) } catch (_: Throwable) {}
-            syncSceneToNative()
-            cameraJoystick?.visibility = if (cameraControlMode) View.VISIBLE else View.GONE
-            waterEnabled = false
-            pushWaterToNative()
-            refreshWaterButton()
-        }
-        hookButton?.visibility = if (gameMode) View.VISIBLE else View.GONE
-        gameButton?.apply {
-            text = if (gameMode) "■" else "▶"
-            background = rounded(if (gameMode) 0xff356b70.toInt() else 0xff3d454f.toInt(), 10)
-            contentDescription = if (gameMode) "Остановить вылазку" else "Начать вылазку на плоту"
-        }
-        saveScene()
     }
 
     private fun showCommandsDialog() {
@@ -2456,7 +2156,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .put("waterTsunami", waterTsunami.toDouble())
             .put("orthoMode", orthoMode)
         val objects = JSONArray()
-        sceneObjects.filter { it.id !in gameIds }.forEach { obj ->
+        sceneObjects.forEach { obj ->
             objects.put(JSONObject()
                 .put("id", obj.id).put("name", obj.name).put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                 .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
