@@ -68,7 +68,7 @@ jobs:
           if not goal:
               goal = "Inspect the existing ELLA ENGINE code. Find small, evidence-based improvements to reliability, correctness, scene editing and rendering. Implement them one at a time, test each change and stop when no safe task remains."
           if not target:
-              target = "ella/reference-ingestion-and-model-quality"
+              target = "ella/single-source-master"
           if not re.fullmatch(r"ella/[A-Za-z0-9._/-]+", target) or ".." in target:
               raise SystemExit("Refusing an invalid ELLA target branch.")
           if maximum not in {"1", "2", "3", "4"}:
