@@ -86,6 +86,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var cameraModeButton: TextView
     private lateinit var deselectButton: TextView
     private var waterEnabled = true
+    private val waterEpochNanos = System.nanoTime()
     private var waterLevel = WaterSurface.DEFAULT_LEVEL
     private var waterSea = WaterSurface.DEFAULT_SEA
     private var waterTsunami = 0f
@@ -1628,7 +1629,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     catch (_: Throwable) { if (created) "Vulkan renderer создан" else "Ошибка инициализации Vulkan" }
             }
             if (created) {
-                val renderStartNanos = System.nanoTime()
                 val targetFrameNanos = 1_000_000_000L / 60L
                 var metricsWindowStart = System.nanoTime()
                 var metricsFrameCount = 0
@@ -1661,7 +1661,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         } catch (_:Throwable) {}
                     }
                     if (waterEnabled) {
-                        val el = (frameStart - renderStartNanos) / 1_000_000_000f
+                        val el = (frameStart - waterEpochNanos) / 1_000_000_000f
                         waterCenter = -120f + (el * 14f) % 240f
                         pushWaterToNative()
                     }
@@ -2023,7 +2023,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun pushWaterToNative() {
-        try { NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel, waterSea, waterTsunami, waterCenter) } catch (_: Throwable) {}
+        try { NativeEngineBridge.nativeSetWater(
+                waterEnabled, waterLevel, waterSea, waterTsunami, waterCenter,
+                (System.nanoTime() - waterEpochNanos) / 1_000_000_000f
+            ) } catch (_: Throwable) {}
     }
 
     private fun refreshIsoButton() {

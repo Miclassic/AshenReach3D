@@ -228,7 +228,7 @@ float g_waterSea = 1.0f / 3.0f;
 float g_waterTsunami = 0.0f;
 float g_waterCenter = -160.0f;
 bool g_cameraOrtho = false;
-std::chrono::steady_clock::time_point g_waterEpoch = std::chrono::steady_clock::now();
+float g_waterTime = 0.0f;
 struct WaterUniforms {
     float viewProj[16];
     float camPos[4];
@@ -1319,7 +1319,6 @@ Java_com_ella_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jo
         destroyRenderer(g_renderer);
         return JNI_FALSE;
     }
-    g_waterEpoch = std::chrono::steady_clock::now();
     return JNI_TRUE;
 }
 
@@ -1333,10 +1332,11 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
     bool waterEnabled = false;
     float waterLevel = -0.35f, waterSea = 1.0f / 3.0f, waterTsunami = 0.0f, waterCenter = -160.0f;
+    float waterTime = 0.0f;
     float raftInfluence[4] = {0.0f, 0.0f, 1.0f, 0.0f};
     { std::lock_guard<std::mutex> lock(g_sceneMutex);
       waterEnabled = g_waterEnabled; waterLevel = g_waterLevel; waterSea = g_waterSea;
-      waterTsunami = g_waterTsunami; waterCenter = g_waterCenter;
+      waterTsunami = g_waterTsunami; waterCenter = g_waterCenter; waterTime = g_waterTime;
       for (int i = 0; i < 4; ++i) raftInfluence[i] = g_raftInfluence[i]; }
     std::vector<DrawBatch> drawBatches;
     auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
@@ -1505,9 +1505,8 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         // Sun placed ahead of the default Studio camera so the glint path reads like the reference view.
         const float sunLength = std::sqrt(0.35f*0.35f + 0.30f*0.30f + 0.88f*0.88f);
         uniforms.sunDir[0] = -0.35f / sunLength; uniforms.sunDir[1] = 0.30f / sunLength; uniforms.sunDir[2] = -0.88f / sunLength;
-        // Continuous time: wrapping it broke phase continuity whenever seaState scaled wave speeds.
-        const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_waterEpoch).count();
-        uniforms.time = elapsed;
+        // The Studio supplies one monotonic water clock shared with future CPU water queries.
+        uniforms.time = waterTime;
         uniforms.level = waterLevel;
         uniforms.gridOrigin[0] = cameraX; uniforms.gridOrigin[1] = cameraZ;
         uniforms.seaState = waterSea;
@@ -1824,7 +1823,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean enabled, jfloat level,
-        jfloat seaState, jfloat tsunami, jfloat tsunamiCenter) {
+        jfloat seaState, jfloat tsunami, jfloat tsunamiCenter, jfloat simulationTime) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     g_waterEnabled = enabled == JNI_TRUE;
     const float value = static_cast<float>(level);
@@ -1835,6 +1834,8 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean en
     g_waterTsunami = std::isfinite(surge) ? std::clamp(surge, 0.0f, 12.0f) : 0.0f;
     const float center = static_cast<float>(tsunamiCenter);
     g_waterCenter = std::isfinite(center) ? std::clamp(center, -400.0f, 400.0f) : -160.0f;
+    const float time = static_cast<float>(simulationTime);
+    g_waterTime = std::isfinite(time) ? std::max(0.0f, time) : 0.0f;
 }
 
 extern "C" JNIEXPORT void JNICALL
