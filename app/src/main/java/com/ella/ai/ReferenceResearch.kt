@@ -160,4 +160,3 @@ object ReferenceResearch {
     }
 
     private fun String.stripHtml(): String = replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " ").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
-}
