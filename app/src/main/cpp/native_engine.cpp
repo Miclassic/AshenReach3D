@@ -1949,3 +1949,4 @@ Java_com_ella_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     vkDestroyInstance(instance, nullptr);
     const std::string json = out.str();
     return env->NewStringUTF(json.c_str());
+}
