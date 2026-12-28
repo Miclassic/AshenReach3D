@@ -2177,25 +2177,11 @@ on:
   pull_request:
     branches: [main, ella-engine-foundation, 'ella/**']
     paths:
-      - 'app/**'
-      - 'ELLA_ENGINE.ella'
-      - 'tools/**'
-      - '*.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/**'
-      - '.github/ella_agent/**'
+      - '**'
   push:
     branches: [main, ella-engine-foundation, 'ella/**']
     paths:
-      - 'app/**'
-      - 'ELLA_ENGINE.ella'
-      - 'tools/**'
-      - '*.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/**'
-      - '.github/ella_agent/**'
+      - '**'
 jobs:
   build:
     runs-on: ubuntu-latest
