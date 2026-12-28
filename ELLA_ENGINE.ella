@@ -8637,7 +8637,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
                         } catch (_:Throwable) {}
                     }
-                    } else if (waterEnabled) {
+                    if (waterEnabled) {
                         val el = (frameStart - renderStartNanos) / 1_000_000_000f
                         waterCenter = -120f + (el * 14f) % 240f
                         pushWaterToNative()
