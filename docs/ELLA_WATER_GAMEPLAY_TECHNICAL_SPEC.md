@@ -143,6 +143,7 @@ Water Environment State
 - Water query для физики должен быть детерминирован для одинакового состояния и времени.
 - Пересчёт удалённых регионов выполняется по времени региона, без необходимости отрисовки.
 - В текущем Studio один монотонный clock передаётся из Kotlin через JNI в Vulkan UBO; CPU-запрос принимает тот же `simulationTime` и скорость движения центра цунами. Это preview clock, не окончательные persistent world clock и save-time.
+- W1 добавляет независимый от renderer `WaterState` и `WaterRuntime`: игровой код запрашивает `WaterSample` из снимка состояния, а время и движение центра цунами обновляются фиксированным шагом. Studio preview clock пока остаётся отдельным источником и не объявляется игровым world clock.
 
 ## 4. Водная физика
 
@@ -381,13 +382,13 @@ Debug overlay должен показывать:
 
 **Gate:** Kotlin unit tests, Python shader-contract tests, GLSL/SPIR-V validation, Android build и PR/push CI должны пройти. Геометрическая parity относится к ближней области при `fade=1` и отключённой raft depression; дальний LOD намеренно упрощает визуальные ripples.
 
-### W1 — Water Query API
-- WaterState и WaterSample.
-- Высота, уклон/нормаль и скорость поверхности.
-- Fixed-step time source.
-- Тесты на непрерывность и устойчивость.
+### W1 — Water Query API — реализовано в исходниках
+- Добавлен immutable `WaterState` с уровнем, состоянием моря, амплитудой и центром цунами, скоростью фронта и simulation time.
+- Добавлен `WaterRuntime` с фиксированным шагом, ограничением catch-up, остаточной интерполяцией и учётом отброшенного времени.
+- Игровой код получает `WaterSample` напрямую из состояния без обращения к Vulkan renderer.
+- Добавлены unit tests для независимого запроса, накопления fixed step, ограничения больших delta, reset и невалидных значений.
 
-**Gate:** gameplay module получает стабильные выборки воды без обращения к Vulkan renderer.
+**Gate:** Kotlin unit tests и Android build/CI должны пройти. Этот этап ещё не добавляет rigid bodies, buoyancy, swimming или интеграцию в полноценный игровой цикл, которого пока нет.
 
 ### W2 — Minimal Buoyancy
 - Минимальный rigid body API.
