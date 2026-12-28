@@ -105,6 +105,17 @@ object GamePresets {
 
     fun ropePlaceholder(): MeshData = box(0.05f, 0.05f, 0.05f, 0.01f)
 
+    fun lantern(): MeshData = merge("Фонарь вышки", listOf(
+        Part(box(0.06f, 0.5f, 0.06f, 0.01f), floatArrayOf(0f, 0.25f, 0f)),
+        Part(ProceduralMeshFactory.ellipsoid("globe", 0.09f, 0.11f, 0.09f, 10, 8), floatArrayOf(0f, 0.56f, 0f)),
+        Part(box(0.16f, 0.03f, 0.16f, 0.01f), floatArrayOf(0f, 0.68f, 0f))
+    ))
+
+    fun brazier(): MeshData = merge("Жаровня плота", listOf(
+        Part(ProceduralMeshFactory.lathe("bowl", listOf(0.0f to 0.0f, 0.12f to 0.02f, 0.16f to 0.10f, 0.14f to 0.12f), 12), floatArrayOf(0f, 0f, 0f)),
+        Part(ProceduralMeshFactory.ellipsoid("coal", 0.10f, 0.05f, 0.10f, 10, 6), floatArrayOf(0f, 0.10f, 0f))
+    ))
+
     fun hookClaw(): MeshData = merge("Крюк · клешня", listOf(
         Part(ProceduralMeshFactory.lathe("shank", listOf(0.0f to 0.0f, 0.045f to 0.02f, 0.03f to 0.10f, 0.0f to 0.13f), 10), floatArrayOf(0f, 0f, 0f)),
         Part(ProceduralMeshFactory.torus("ring", 0.05f, 0.012f, 10, 6), floatArrayOf(0f, 0.11f, 0f)),

@@ -106,7 +106,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var tideInfo: TideCycle.Snapshot? = null
     private val physics = FloatingBodyPhysics()
     private val hook = GrappleHook()
-    private var sound: SoundEngine? = null
+    private val gameIds = setOf(900, 901, 902, 903, 904, 905, 909, 910, 911)
     private var followX = 0f; private var followY = 0f; private var followZ = 0f
     private var lastCreak = -1f
     private var towerSwayX = 0f; private var towerSwayZ = 0f
@@ -1725,15 +1725,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             FloatingBodyPhysics.Water(waterLevel, waterSea, waterTsunami, waterCenter), elapsed,
                             pull?.get(0) ?: 0f, pull?.get(1) ?: 0f, pull?.get(2) ?: 0f)
                         hookRequested = false
-                        val raftDist = kotlin.math.sqrt(
-                            (cameraX - physics.raftX) * (cameraX - physics.raftX) +
-                            (cameraY - physics.raftY) * (cameraY - physics.raftY) +
-                            (cameraZ - physics.raftZ) * (cameraZ - physics.raftZ))
-                        val prox = (1f - raftDist / 30f).coerceIn(0f, 1f)
                         for (event in physics.events) {
                             when (event) {
                                 is PhysEvent.WaveImpact -> {
-                                    sound?.play("slap", prox * event.strength)
                                     for (off in arrayOf(floatArrayOf(0.95f, 0.65f), floatArrayOf(-0.95f, 0.65f),
                                         floatArrayOf(0.95f, -0.65f), floatArrayOf(-0.95f, -0.65f))) {
                                         val px = physics.raftX + off[0]; val pz = physics.raftZ + off[1]
@@ -1741,13 +1735,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                         try { NativeEngineBridge.nativeSpawnSplash(px, py, pz, event.strength, 5 + (event.strength * 8).toInt()) } catch (_: Throwable) {}
                                     }
                                 }
-                                PhysEvent.Footstep -> sound?.play("step", prox * 0.55f)
                             }
                         }
                         physics.events.clear()
                         for (event in hook.events) {
                             when (event) {
-                                GrappleHook.Event.Attached -> sound?.play("clang", prox)
                                 GrappleHook.Event.Completed -> {
                                     physics.avX = FloatingBodyPhysics.TOWER_X
                                     physics.avY = FloatingBodyPhysics.TOWER_TOP + FloatingBodyPhysics.AVATAR_HALF
@@ -1758,11 +1750,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         hook.events.clear()
                         if (hook.phase == GrappleHook.Phase.REELING && hook.rope.tension > 0.35f && elapsed - lastCreak > 0.4f) {
                             lastCreak = elapsed
-                            sound?.play("creak", prox * 0.7f)
                         }
-                        val waveNorm = (WaterMath.height(physics.raftX, physics.raftZ, elapsed, waterSea, waterTsunami, waterCenter) /
-                            (0.25f + waterTsunami)).coerceIn(-1f, 1f) * 0.5f + 0.5f
-                        sound?.setAmbienceVolume(prox * (0.2f + 0.6f * waterSea) * (0.75f + 0.25f * waveNorm))
                         updateRopeVisual()
                         moveGameObject(900, physics.raftX, physics.raftY, physics.raftZ, physics.raftPitch, 0f, physics.raftRoll)
                         moveGameObject(901, physics.raftX, physics.raftY, physics.raftZ, physics.raftPitch, 0f, physics.raftRoll)
@@ -1798,6 +1786,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         moveGameObject(903, FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, towerSwayX, 0f, towerSwayZ)
                         moveGameObject(905, FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, towerSwayX, 0f, towerSwayZ)
                         try { NativeEngineBridge.nativeSetRaftInfluence(physics.raftX, physics.raftZ, 2.3f, 0.22f) } catch (_: Throwable) {}
+                        moveGameObject(911, physics.raftX + 0.8f, physics.raftY + 0.1f, physics.raftZ + 0.5f, physics.raftPitch, 0f, physics.raftRoll)
+                        // Warm projector accent against the cold fog: lantern on the tower platform.
+                        try {
+                            NativeEngineBridge.nativeSetPointLight(FloatingBodyPhysics.TOWER_X + 0.9f, 3.7f,
+                                FloatingBodyPhysics.TOWER_Z + 0.9f, 1f, 0.62f, 0.32f, 2.2f, true)
+                        } catch (_: Throwable) {}
                         if (cameraZoomInput != 0f) {
                             setCameraZoom(cameraZoom * kotlin.math.exp(cameraZoomInput * 1.35f * dt))
                             cameraZoomInput = 0f
@@ -2097,6 +2091,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     ))
                 }
             }
+            sceneObjects.removeAll { it.id in gameIds }
             // Version 1 scenes predate the editable starter environment.
             if (root.optInt("version", 1) < 2) {
                 if (sceneObjects.none { it.id == 1 }) sceneObjects.add(0,
@@ -2143,7 +2138,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("waterTsunami", waterTsunami.toDouble())
                 .put("orthoMode", orthoMode)
             val objects = JSONArray()
-            sceneObjects.forEach { obj ->
+            sceneObjects.filter { it.id !in gameIds }.forEach { obj ->
                 objects.put(JSONObject()
                     .put("id", obj.id).put("name", obj.name)
                     .put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
@@ -2204,6 +2199,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun ensureGameObjects() {
+        // Purge stale copies (older saves persisted game props and duplicated them on restore).
+        for (id in gameIds) {
+            sceneObjects.removeAll { it.id == id }
+            try { NativeEngineBridge.nativeRemoveObject(id) } catch (_: Throwable) {}
+        }
         if (gameObjectsCreated) return
         gameObjectsCreated = true
         createGamePart(900, "Плот · дощатый настил", GamePresets.raftDeck(), "wood", 0f, -0.1f, 0f, "game-raft")
@@ -2218,6 +2218,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         uploadTexture(human)
         NativeEngineBridge.nativeSetObjectTransform(902, 0f, 0.6f, 0f, 0f, 0f, 0f, 1f)
         createGamePart(909, "Крюк · клешня", GamePresets.hookClaw(), "metal", 0f, -5f, 0f, "game-rope")
+        createGamePart(910, "Фонарь вышки", GamePresets.lantern(), "brass",
+            FloatingBodyPhysics.TOWER_X + 0.9f, 3.1f, FloatingBodyPhysics.TOWER_Z + 0.9f, "game-tower")
+        NativeEngineBridge.nativeSetObjectEmission(910, 1f, 0.62f, 0.32f, 1.6f)
+        createGamePart(911, "Жаровня плота", GamePresets.brazier(), "metal", 0.8f, 0.1f, 0.5f, "game-raft")
+        NativeEngineBridge.nativeSetObjectEmission(911, 1f, 0.45f, 0.2f, 1.2f)
         createGamePart(903, "Вышка · ферма с раскосами", GamePresets.towerMetal(), "metal", FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, "game-tower")
         createGamePart(905, "Вышка · настил", GamePresets.towerPlatform(), "wood", FloatingBodyPhysics.TOWER_X, 0f, FloatingBodyPhysics.TOWER_Z, "game-tower")
         createGamePart(904, "Крюк · шнур", GamePresets.ropePlaceholder(), "cream", 0f, -5f, 0f, "game-rope")
@@ -2308,8 +2313,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             refreshIsoButton()
             waterEnabled = true
             refreshWaterButton()
-            if (sound == null) sound = SoundEngine(applicationContext)
-            sound?.startAmbience()
         } else {
             tideInfo = null
             hook.cancel()
@@ -2317,7 +2320,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             moveGameObject(909, 0f, -5f, 0f, 0f, 0f, 0f)
             try { NativeEngineBridge.nativeSetRaftInfluence(0f, 0f, 1f, 0f) } catch (_: Throwable) {}
             syncSceneToNative()
-            sound?.stopAmbience()
             cameraJoystick?.visibility = if (cameraControlMode) View.VISIBLE else View.GONE
             waterEnabled = false
             pushWaterToNative()
@@ -2455,7 +2457,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .put("waterTsunami", waterTsunami.toDouble())
             .put("orthoMode", orthoMode)
         val objects = JSONArray()
-        sceneObjects.forEach { obj ->
+        sceneObjects.filter { it.id !in gameIds }.forEach { obj ->
             objects.put(JSONObject()
                 .put("id", obj.id).put("name", obj.name).put("x", obj.x.toDouble()).put("y", obj.y.toDouble()).put("z", obj.z.toDouble())
                 .put("rotationX", obj.rotationX.toDouble()).put("rotationY", obj.rotationY.toDouble())
@@ -3246,8 +3248,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         StudioDiagnostics.record(this, "LIFECYCLE", "Studio onDestroy · объектов: " + sceneObjects.size)
         if (!recoveryMode) saveScene()
         stopRenderer()
-        sound?.release()
-        sound = null
         super.onDestroy()
     }
 }

@@ -59,6 +59,8 @@ struct Renderer {
     VkDescriptorSetLayout waterSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout waterPipelineLayout = VK_NULL_HANDLE;
     VkPipeline waterPipeline = VK_NULL_HANDLE;
+    VkPipelineLayout particlePipelineLayout = VK_NULL_HANDLE;
+    VkPipeline particlePipeline = VK_NULL_HANDLE;
     VkDescriptorPool waterDescriptorPool = VK_NULL_HANDLE;
     VkDescriptorSet waterDescriptorSet = VK_NULL_HANDLE;
     VkBuffer waterVertexBuffer = VK_NULL_HANDLE;
@@ -101,6 +103,10 @@ void destroyGpuTexture(Renderer& r, GpuTexture& texture) {
     texture = GpuTexture{};
 }
 void destroyWaterResources(Renderer& r) {
+    if (r.particlePipeline) vkDestroyPipeline(r.device, r.particlePipeline, nullptr);
+    r.particlePipeline = VK_NULL_HANDLE;
+    if (r.particlePipelineLayout) vkDestroyPipelineLayout(r.device, r.particlePipelineLayout, nullptr);
+    r.particlePipelineLayout = VK_NULL_HANDLE;
     if (r.waterPipeline) vkDestroyPipeline(r.device, r.waterPipeline, nullptr);
     r.waterPipeline = VK_NULL_HANDLE;
     if (r.waterPipelineLayout) vkDestroyPipelineLayout(r.device, r.waterPipelineLayout, nullptr);
@@ -379,13 +385,16 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
     }();
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     constexpr float nearPlane=0.12f,farPlane=500.0f;
-    auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool greater){
-        std::vector<CameraVertex> result;if(input.empty())return result;
+    // Reused scratch buffers: per-triangle heap allocation was the dominant CPU cost.
+    thread_local std::vector<CameraVertex> polygon, clipNear, clipFar;
+    polygon.reserve(8); clipNear.reserve(8); clipFar.reserve(8);
+    auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool greater,std::vector<CameraVertex>& result){
+        result.clear();if(input.empty())return;
         CameraVertex previous=input.back();bool prev=greater?previous.depth>=plane:previous.depth<=plane;
         for(const auto& current:input){bool inside=greater?current.depth>=plane:current.depth<=plane;
             if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane,{previous.uv[0]+(current.uv[0]-previous.uv[0])*t,previous.uv[1]+(current.uv[1]-previous.uv[1])*t},previous.hasUv+(current.hasUv-previous.hasUv)*t,{previous.normal[0]+(current.normal[0]-previous.normal[0])*t,previous.normal[1]+(current.normal[1]-previous.normal[1])*t,previous.normal[2]+(current.normal[2]-previous.normal[2])*t},previous.localLamp+(current.localLamp-previous.localLamp)*t});}}
             if(inside)result.push_back(current);previous=current;prev=inside;
-        }return result;
+        }
     };
     for(const auto& object:objects){
         const uint32_t objectFirstVertex = static_cast<uint32_t>(out.size());
@@ -394,7 +403,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             : object.customMesh;
         const CachedObjectTransform objectTransform = cacheObjectTransform(object.transform);
         for(size_t ti=0;ti<mesh.size();++ti){
-            std::vector<CameraVertex> polygon;polygon.reserve(5);
+            polygon.clear();
             for(const auto& vertex:mesh[ti]){
                 float x,y,z;transformObjectPointCached(vertex.position.data(),objectTransform,x,y,z);
                 const float worldX=x,worldY=y,worldZ=z;
@@ -418,7 +427,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                 }
                 polygon.push_back({rx,ry,-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution});
             }
-            polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
+            clipPlane(polygon,nearPlane,true,clipNear);clipPlane(clipNear,farPlane,false,clipFar);if(clipFar.size()<3)continue;
             const bool contact=object.id==contactId;
             const bool selected=object.id==selectedId || std::find(selectedIds.begin(),selectedIds.end(),object.id)!=selectedIds.end();
             const float boost=selected?1.04f:0.90f;
@@ -427,7 +436,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             const float customColor[3]={0.78f,0.78f,0.78f};
             const float contactColor[3]={0.16f,0.78f,0.27f};
             const float orthoHalfH=5.0f/zoom;
-            for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
+            for(size_t tri=1;tri+1<clipFar.size();++tri){const CameraVertex pts[3]={clipFar[0],clipFar[tri],clipFar[tri+1]};
                 for(const auto& point:pts){Vertex v{};
                     if(ortho){v.position[0]=point.x/(orthoHalfH*viewportAspect);v.position[1]=-point.y/orthoHalfH;
                         v.position[2]=(point.depth-nearPlane)/(farPlane-nearPlane);}
@@ -801,6 +810,83 @@ bool createWaterResources(Renderer& r) {
     vkDestroyShaderModule(r.device, fragmentShader, nullptr);
     if (!layoutOk || !ok(pipelineResult)) {
         __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Water pipeline creation failed: %d", pipelineResult);
+        destroyWaterResources(r);
+        return false;
+    }
+
+    // Soft alpha-blended foam pipeline: no descriptors, depth test on but no depth write.
+    VkPipelineLayoutCreateInfo particleLayoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    particleLayoutInfo.setLayoutCount = 0;
+    if (!ok(vkCreatePipelineLayout(r.device, &particleLayoutInfo, nullptr, &r.particlePipelineLayout))) {
+        destroyWaterResources(r); return false;
+    }
+    VkShaderModuleCreateInfo particleVertInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    particleVertInfo.codeSize = sizeof(ella::shaders::kParticleVertex);
+    particleVertInfo.pCode = ella::shaders::kParticleVertex;
+    VkShaderModule particleVert = VK_NULL_HANDLE;
+    if (!ok(vkCreateShaderModule(r.device, &particleVertInfo, nullptr, &particleVert))) {
+        destroyWaterResources(r); return false;
+    }
+    VkShaderModuleCreateInfo particleFragInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    particleFragInfo.codeSize = sizeof(ella::shaders::kParticleFragment);
+    particleFragInfo.pCode = ella::shaders::kParticleFragment;
+    VkShaderModule particleFrag = VK_NULL_HANDLE;
+    if (!ok(vkCreateShaderModule(r.device, &particleFragInfo, nullptr, &particleFrag))) {
+        vkDestroyShaderModule(r.device, particleVert, nullptr);
+        destroyWaterResources(r); return false;
+    }
+    VkPipelineShaderStageCreateInfo particleStages[2]{};
+    particleStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    particleStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    particleStages[0].module = particleVert;
+    particleStages[0].pName = "main";
+    particleStages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    particleStages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    particleStages[1].module = particleFrag;
+    particleStages[1].pName = "main";
+    VkVertexInputBindingDescription particleBinding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription particleAttributes[3] = {
+        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(Vertex, color))},
+        {2, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<uint32_t>(offsetof(Vertex, uvData))}};
+    VkPipelineVertexInputStateCreateInfo particleVertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    particleVertexInput.vertexBindingDescriptionCount = 1;
+    particleVertexInput.pVertexBindingDescriptions = &particleBinding;
+    particleVertexInput.vertexAttributeDescriptionCount = 3;
+    particleVertexInput.pVertexAttributeDescriptions = particleAttributes;
+    VkPipelineColorBlendAttachmentState particleBlendAttachment{};
+    particleBlendAttachment.blendEnable = VK_TRUE;
+    particleBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    particleBlendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    particleBlendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+    particleBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    particleBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    particleBlendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    particleBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo particleBlend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    particleBlend.attachmentCount = 1; particleBlend.pAttachments = &particleBlendAttachment;
+    VkPipelineDepthStencilStateCreateInfo particleDepth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    particleDepth.depthTestEnable = VK_TRUE; particleDepth.depthWriteEnable = VK_FALSE;
+    particleDepth.depthCompareOp = VK_COMPARE_OP_LESS;
+    particleDepth.minDepthBounds = 0.0f; particleDepth.maxDepthBounds = 1.0f;
+    VkGraphicsPipelineCreateInfo particlePipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    particlePipelineInfo.stageCount = 2; particlePipelineInfo.pStages = particleStages;
+    particlePipelineInfo.pVertexInputState = &particleVertexInput;
+    particlePipelineInfo.pInputAssemblyState = &assembly;
+    particlePipelineInfo.pViewportState = &viewportState;
+    particlePipelineInfo.pRasterizationState = &raster;
+    particlePipelineInfo.pMultisampleState = &multisample;
+    particlePipelineInfo.pDepthStencilState = &particleDepth;
+    particlePipelineInfo.pColorBlendState = &particleBlend;
+    particlePipelineInfo.layout = r.particlePipelineLayout;
+    particlePipelineInfo.renderPass = r.renderPass;
+    particlePipelineInfo.subpass = 0;
+    const VkResult particleResult = vkCreateGraphicsPipelines(r.device, VK_NULL_HANDLE, 1, &particlePipelineInfo, nullptr, &r.particlePipeline);
+    vkDestroyShaderModule(r.device, particleVert, nullptr);
+    vkDestroyShaderModule(r.device, particleFrag, nullptr);
+    if (!ok(particleResult)) {
+        __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Particle pipeline creation failed: %d", particleResult);
         destroyWaterResources(r);
         return false;
     }
@@ -1254,6 +1340,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
       for (int i = 0; i < 4; ++i) raftInfluence[i] = g_raftInfluence[i]; }
     std::vector<DrawBatch> drawBatches;
     auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
+    uint32_t particleFirst = 0, particleCount = 0;
     {
         std::lock_guard<std::mutex> lock(g_particleMutex);
         const float now = std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1291,7 +1378,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
             it->x += it->vx * pdt; it->y += it->vy * pdt; it->z += it->vz * pdt;
             ++it;
         }
-        const uint32_t particleFirst = static_cast<uint32_t>(updatedVertices.size());
+        particleFirst = static_cast<uint32_t>(updatedVertices.size());
         constexpr float foam[3] = {0.84f, 0.90f, 0.89f};
         constexpr float fogHorizon[3] = {0.62f, 0.74f, 0.74f};
         const float cornerX[4] = {-1, 1, 1, -1}, cornerY[4] = {-1, -1, 1, 1};
@@ -1320,11 +1407,11 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
                 const int c = order[k];
                 v.position[0] = projected[c][0]; v.position[1] = projected[c][1]; v.position[2] = projected[c][2];
                 for (int ch = 0; ch < 3; ++ch) v.color[ch] = col[ch];
+                v.uvData[0] = cornerX[c]; v.uvData[1] = cornerY[c]; v.uvData[2] = 0.85f * u01;
                 updatedVertices.push_back(v);
             }
         }
-        if (updatedVertices.size() > particleFirst)
-            drawBatches.push_back({particleFirst, static_cast<uint32_t>(updatedVertices.size()) - particleFirst, -2, false});
+        particleCount = static_cast<uint32_t>(updatedVertices.size()) - particleFirst;
     }
     if (updatedVertices.size() > 256u * 2048u) {
         setStatus("ОШИБКА кадра: превышена ёмкость vertex buffer до acquire");
@@ -1371,6 +1458,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
     // Bind a per-object sampled image; untextured objects use a 1x1 white fallback.
     for (const DrawBatch& batch : drawBatches) {
+        if (batch.objectId == -2) continue;
         const auto found = renderer.textures.find(batch.objectId);
         const VkDescriptorSet descriptor = batch.textured && found != renderer.textures.end()
             ? found->second.descriptor : renderer.fallbackTexture.descriptor;
@@ -1438,6 +1526,11 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
             vkCmdBindIndexBuffer(cmd, renderer.waterIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
             vkCmdDrawIndexed(cmd, renderer.waterIndexCount, 1, 0, 0, 0);
         }
+    }
+    if (particleCount > 0 && renderer.particlePipeline) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.particlePipeline);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
+        vkCmdDraw(cmd, particleCount, 1, particleFirst, 0);
     }
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;

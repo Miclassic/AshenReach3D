@@ -109,11 +109,15 @@ jobs:
           glslangValidator -V --target-env vulkan1.0 -S frag app/src/main/shaders/triangle.frag -o "$RUNNER_TEMP/triangle.frag.spv"
           glslangValidator -V --target-env vulkan1.0 -S vert app/src/main/shaders/water.vert -o "$RUNNER_TEMP/water.vert.spv"
           glslangValidator -V --target-env vulkan1.0 -S frag app/src/main/shaders/water.frag -o "$RUNNER_TEMP/water.frag.spv"
+          glslangValidator -V --target-env vulkan1.0 -S vert app/src/main/shaders/particle.vert -o "$RUNNER_TEMP/particle.vert.spv"
+          glslangValidator -V --target-env vulkan1.0 -S frag app/src/main/shaders/particle.frag -o "$RUNNER_TEMP/particle.frag.spv"
           spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/triangle.vert.spv"
           spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/triangle.frag.spv"
           spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/water.vert.spv"
           spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/water.frag.spv"
-          python3 app/src/main/cpp/embed_shaders.py "$RUNNER_TEMP/triangle.vert.spv" "$RUNNER_TEMP/triangle.frag.spv" "$RUNNER_TEMP/water.vert.spv" "$RUNNER_TEMP/water.frag.spv" app/src/main/cpp/shaders_spv.h
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/particle.vert.spv"
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/particle.frag.spv"
+          python3 app/src/main/cpp/embed_shaders.py "$RUNNER_TEMP/triangle.vert.spv" "$RUNNER_TEMP/triangle.frag.spv" "$RUNNER_TEMP/water.vert.spv" "$RUNNER_TEMP/water.frag.spv" "$RUNNER_TEMP/particle.vert.spv" "$RUNNER_TEMP/particle.frag.spv" app/src/main/cpp/shaders_spv.h
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
       - name: Build signed debug APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug
