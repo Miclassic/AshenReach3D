@@ -63,7 +63,7 @@ class WaterShaderContractTest(unittest.TestCase):
             self.assertAlmostEqual(float(a.group(1)), float(b.group(1)), places=5)
 
     def test_slope_step_matches_shader(self):
-        self.assertIn("const e = SLOPE_STEP", WATER_MATH)
+        self.assertIn("val e = SLOPE_STEP", WATER_MATH)
         self.assertIn("const val SLOPE_STEP = 0.02f", WATER_MATH)
         self.assertIn("float e = 0.02", WATER_VERT)
 
