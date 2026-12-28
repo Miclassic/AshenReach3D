@@ -64,7 +64,7 @@ void setStatus(const std::string& value) {
 
 void destroySwapchain(Renderer& r) {
     if (r.device == VK_NULL_HANDLE) return;
-    if (r.fence) vkDeviceWaitIdle(r.device);
+    vkDeviceWaitIdle(r.device);
     for (auto fb : r.framebuffers) vkDestroyFramebuffer(r.device, fb, nullptr);
     r.framebuffers.clear();
     for (auto view : r.views) vkDestroyImageView(r.device, view, nullptr);
