@@ -1047,8 +1047,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 if(!nativeCreated) throw IllegalStateException("Vulkan не создал объект ${item.name}")
                 val obj=StudioObject(id,item.name.take(40).ifBlank{"Imported mesh"},item.x,item.y,item.z,
                     item.rotationX,item.rotationY,item.rotationZ,1f,0,item.mesh,
-                    materialName=item.materialName,assemblyId=assembly)
-                if(!uploadMesh(obj)) {
+                    item.textureWidth,item.textureHeight,item.textureRgba,item.materialName,assembly)
+                if(!uploadMesh(obj) || !uploadTexture(obj)) {
                     NativeEngineBridge.nativeRemoveObject(id)
                     throw IllegalStateException("Не удалось загрузить геометрию ${item.name}")
                 }
@@ -1081,7 +1081,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val objects=sceneObjects.map { obj ->
                 val mesh=obj.meshData ?: GlbExporter.primitiveMesh(obj.meshType,obj.name)
-                GltfSceneObject(obj.name,mesh,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale,obj.materialName)
+                GltfSceneObject(obj.name,mesh,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale,obj.materialName,obj.textureWidth,obj.textureHeight,obj.textureRgba)
             }
             pendingGlbExport=GlbExporter.export(objects)
             val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
