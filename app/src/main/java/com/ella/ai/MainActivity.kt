@@ -942,6 +942,14 @@ class MainActivity : Activity() {
             setTextColor(0xff9bb0c2.toInt())
             setPadding(0, dp(5), 0, dp(10))
         })
+        val saveReport = Button(this).apply {
+            text = "Сохранить весь отчёт · JSON"
+            isAllCaps = false
+            setTextColor(0xffe6f4ff.toInt())
+            background = rounded(0xff24445a.toInt(), 12)
+            setOnClickListener { saveLiveTraceReport() }
+        }
+        root.addView(saveReport, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(10) })
         val scroll = ScrollView(this).apply {
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -978,6 +986,31 @@ class MainActivity : Activity() {
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
         dialog.show()
+    }
+
+    private var pendingLiveTraceExport: String? = null
+
+    private fun saveLiveTraceReport() {
+        val entries = JSONArray()
+        liveTraceEntries.forEach { entries.put(it) }
+        val report = JSONObject()
+            .put("format", "ella_live_trace")
+            .put("version", 1)
+            .put("exported_at_epoch_ms", System.currentTimeMillis())
+            .put("entry_count", liveTraceEntries.size)
+            .put("entries", entries)
+        pendingLiveTraceExport = report.toString(2)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "ella_report_" + System.currentTimeMillis() + ".json")
+        }
+        try {
+            startActivityForResult(intent, 9420)
+        } catch (error: Exception) {
+            pendingLiveTraceExport = null
+            Toast.makeText(this, "Не удалось открыть сохранение: " + (error.message ?: "ошибка"), Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun updateLiveActivity(title: String? = null, detail: String? = null) {
@@ -1140,6 +1173,20 @@ class MainActivity : Activity() {
     @Deprecated("Handled for compatibility with the current Activity-based chat shell")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9420) {
+            val json = pendingLiveTraceExport
+            pendingLiveTraceExport = null
+            if (resultCode == RESULT_OK && data?.data != null && json != null) {
+                try {
+                    contentResolver.openOutputStream(data.data!!)?.use { stream -> stream.write(json.toByteArray(Charsets.UTF_8)) }
+                        ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                    Toast.makeText(this, "Полный JSON-отчёт сохранён", Toast.LENGTH_LONG).show()
+                } catch (error: Exception) {
+                    Toast.makeText(this, "Ошибка сохранения отчёта: " + (error.message ?: "ошибка"), Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
         if (requestCode != imagePickerRequestCode || resultCode != RESULT_OK) return
         val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return
         if (data != null &&
