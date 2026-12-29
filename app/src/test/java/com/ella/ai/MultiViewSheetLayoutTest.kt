@@ -21,6 +21,23 @@ class MultiViewSheetLayoutTest {
     }
 
     @Test
+    fun explicitTwoViewPromptSplitsWideSheetIntoTwoViews() {
+        assertEquals(2, MultiViewSheetLayout.panelCount("Создай 3D модель по двум ракурсам", 1200, 600))
+        assertEquals(listOf(
+            MultiViewPanel(0, 0, 600, 600),
+            MultiViewPanel(600, 0, 600, 600)
+        ), MultiViewSheetLayout.panels(1200, 600, 2))
+    }
+
+    @Test
+    fun explicitTwoViewPortraitSheetSplitsIntoTwoRows() {
+        assertEquals(listOf(
+            MultiViewPanel(0, 0, 600, 700),
+            MultiViewPanel(0, 700, 600, 700)
+        ), MultiViewSheetLayout.panels(600, 1400, 2))
+    }
+
+    @Test
     fun wideSheetSplitsIntoFourOrderedColumns() {
         assertEquals(listOf(
             MultiViewPanel(0, 0, 250, 500),
