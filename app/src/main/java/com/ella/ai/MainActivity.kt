@@ -1552,11 +1552,11 @@ class MainActivity : Activity() {
                 val imageModelingRequest = imageForRequest != null && Regex(
                     "(?iu)(создай|создать|сделай|сделать|построй|построить|смоделируй|сгенерируй|create|make|build|model).*?(3d|3\\s*d|модел|объект|mesh)"
                 ).containsMatchIn(prompt)
-                val fourViewModelingRequest = imageModelingRequest && MultiViewSheetLayout.isFourViewRequest(
-                    prompt, imageForModel.width, imageForModel.height
-                )
+                val fourViewModelingRequest = imageModelingRequest && imageForModel?.let {
+                    MultiViewSheetLayout.isFourViewRequest(prompt, it.width, it.height)
+                } == true
                 val multiViewPanels = if (fourViewModelingRequest) {
-                    MultiViewSheetLayout.panels(imageForModel.width, imageForModel.height)
+                    imageForModel?.let { MultiViewSheetLayout.panels(it.width, it.height) } ?: emptyList()
                 } else emptyList()
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null && imageModelingRequest) "\n\nВНИМАНИЕ: пользователь просит создать редактируемую 3D-модель по приложенному изображению. Сначала определи, является ли оно одним ракурсом или листом с несколькими видами. Если видны front/back/left/right или другие ракурсы одного объекта, сопоставь их как виды ОДНОГО объекта, используй общие пропорции и систему координат; не создавай отдельные плоскости или четыре несвязанных модели. Построй одну связную polygon mesh-сборку через несколько осмысленных procedural_mesh-компонентов с одним assembly_id. Включай конструктивно обоснованные детали и реальные профили; используй rounded_box/beveled_box, ellipsoid, torus, lathe, sweep и extrude там, где они подходят. Не заменяй сложный объект примитивным кубом или случайной сеткой кубов. Разделяй действительно независимые части отдельными редактируемыми mesh-компонентами. Размеры и невидимые участки оценивай осторожно; предположительные детали перечисли в details и не выдавай их за достоверно восстановленные. Если изображение недостаточно понятно или геометрии не хватает, не создавай заглушку — объясни ограничение и верни пустые scene_actions." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
@@ -1579,12 +1579,12 @@ class MainActivity : Activity() {
                     val parts = JSONArray()
                     val imageDescription = when {
                         fourViewModelingRequest -> userContent +
-                            "\\n\\nЭто лист одного персонажа/объекта с четырьмя ракурсами. Ниже переданы четыре отдельные обрезанные панели в порядке чтения: " +
+                            "\n\nЭто лист одного персонажа/объекта с четырьмя ракурсами. Ниже переданы четыре отдельные обрезанные панели в порядке чтения: " +
                             multiViewPanels.mapIndexed { index, panel -> "вид ${index + 1} (${panel.width}×${panel.height})" }.joinToString(", ") +
                             ". Это четыре вида ОДНОГО объекта, а не разные объекты. Сопоставь пропорции и соответствующие части между видами."
-                        imageForRequest != null -> userContent + "\\n\\nЭто изображение-референс, загруженное пользователем. Описывай только видимое."
-                        directImageBitmap != null -> userContent + "\\n\\nЭто изображение по прямой ссылке пользователя. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
-                        else -> userContent + "\\n\\nЭто найденный интернет-референс. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
+                        imageForRequest != null -> userContent + "\n\nЭто изображение-референс, загруженное пользователем. Описывай только видимое."
+                        directImageBitmap != null -> userContent + "\n\nЭто изображение по прямой ссылке пользователя. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
+                        else -> userContent + "\n\nЭто найденный интернет-референс. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
                     }
                     parts.put(JSONObject().put("type", "text").put("text", imageDescription))
                     try {
@@ -1679,8 +1679,8 @@ class MainActivity : Activity() {
                     if (requestImageBase64.isEmpty()) throw Exception("IMAGE_RETRY_SOURCE_UNAVAILABLE")
                     val retryParts = JSONArray().put(JSONObject().put("type", "text").put(
                         "text", userContent.take(1800) +
-                            if (fourViewModelingRequest) "\\n\\nПовторная облегчённая отправка: те же четыре отдельные панели одного объекта, уменьшенные для проверки. Не смешивай ракурсы и не делай выводов по отсутствующим деталям."
-                            else "\\n\\nПовторная облегчённая проверка изображения. Если лимит снова превышен, не делай выводов."
+                            if (fourViewModelingRequest) "\n\nПовторная облегчённая отправка: те же четыре отдельные панели одного объекта, уменьшенные для проверки. Не смешивай ракурсы и не делай выводов по отсутствующим деталям."
+                            else "\n\nПовторная облегчённая проверка изображения. Если лимит снова превышен, не делай выводов."
                     ))
                     requestImageBase64.forEachIndexed { index, encoded ->
                         val sourceBytes = Base64.decode(encoded, Base64.DEFAULT)
