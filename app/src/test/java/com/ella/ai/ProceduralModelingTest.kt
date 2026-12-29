@@ -227,4 +227,24 @@ class ProceduralModelingTest {
         assertTrue(delta[0]>0f);assertEquals(0f,delta[1],1e-5f);assertEquals(0f,delta[2],1e-5f)
     }
 
+    @Test fun glbExporterWritesValidContainerAndSceneGraph() {
+        val mesh=ProceduralMeshFactory.roundedBox("export cube",1f,2f,0.5f,0.04f,2)
+        val bytes=GlbExporter.export(listOf(GltfSceneObject("Door leaf",mesh,1f,2f,3f,0f,0.2f,0f,1.5f,"wood")))
+        val buffer=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0x46546C67,buffer.int);assertEquals(2,buffer.int);assertEquals(bytes.size,buffer.int)
+        val jsonLength=buffer.int;assertEquals(0x4E4F534A,buffer.int)
+        val jsonBytes=ByteArray(jsonLength);buffer.get(jsonBytes);val json=String(jsonBytes,Charsets.UTF_8).trim()
+        assertTrue(json.contains("\"asset\""));assertTrue(json.contains("\"meshes\""));assertTrue(json.contains("Door leaf"));assertTrue(json.contains("\"POSITION\""))
+        assertEquals(0x004E4942,buffer.int)
+    }
+    @Test fun glbExporterRejectsEmptyOrInvalidScenes() {
+        var emptyRejected=false
+        try { GlbExporter.export(emptyList()) } catch (_: IllegalArgumentException) { emptyRejected=true }
+        assertTrue(emptyRejected)
+        val invalid=MeshData(name="invalid",positions=listOf(0f,0f,0f),indices=listOf(0,0,0))
+        var invalidRejected=false
+        try { GlbExporter.export(listOf(GltfSceneObject("bad",invalid,0f,0f,0f,0f,0f,0f,1f))) } catch (_: IllegalArgumentException) { invalidRejected=true }
+        assertTrue(invalidRejected)
+    }
+
 }
