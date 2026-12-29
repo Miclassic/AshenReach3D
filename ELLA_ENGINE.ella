@@ -6488,8 +6488,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 if(!nativeCreated) throw IllegalStateException("Vulkan не создал объект ${item.name}")
                 val obj=StudioObject(id,item.name.take(40).ifBlank{"Imported mesh"},item.x,item.y,item.z,
                     item.rotationX,item.rotationY,item.rotationZ,1f,0,item.mesh,
-                    materialName=item.materialName,assemblyId=assembly)
-                if(!uploadMesh(obj)) {
+                    item.textureWidth,item.textureHeight,item.textureRgba,item.materialName,assembly)
+                if(!uploadMesh(obj) || !uploadTexture(obj)) {
                     NativeEngineBridge.nativeRemoveObject(id)
                     throw IllegalStateException("Не удалось загрузить геометрию ${item.name}")
                 }
@@ -8665,6 +8665,7 @@ internal object GlbExporter {
 @@@FILE {"path":"app/src/main/java/com/ella/ai/GlbImporter.kt","final_newline":true}
 package com.ella.ai
 
+import android.graphics.BitmapFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -8673,7 +8674,8 @@ import kotlin.math.*
 
 internal data class ImportedGltfObject(
     val name:String,val mesh:MeshData,val x:Float,val y:Float,val z:Float,
-    val rotationX:Float,val rotationY:Float,val rotationZ:Float,val materialName:String
+    val rotationX:Float,val rotationY:Float,val rotationZ:Float,val materialName:String,
+    val textureWidth:Int=0,val textureHeight:Int=0,val textureRgba:ByteArray=ByteArray(0)
 )
 
 /** Imports the indexed-mesh/TRS subset of binary glTF 2.0 written by Ella's exporter. */
@@ -8697,6 +8699,7 @@ internal object GlbImporter {
         val root=JSONObject(jsonText?:throw IllegalArgumentException("GLB has no JSON chunk"))
         val views=root.getJSONArray("bufferViews");val accessors=root.getJSONArray("accessors")
         val meshes=root.getJSONArray("meshes");val materials=root.optJSONArray("materials")?:JSONArray()
+        val textures=root.optJSONArray("textures")?:JSONArray();val images=root.optJSONArray("images")?:JSONArray()
         val nodes=root.optJSONArray("nodes")?:JSONArray()
         val data=ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -8745,7 +8748,7 @@ internal object GlbImporter {
             val gltfMesh=meshes.getJSONObject(meshIndex);val primitives=gltfMesh.getJSONArray("primitives")
             val positions=mutableListOf<Float>();val normals=mutableListOf<Float>();val uvs=mutableListOf<Float>()
             val indices=mutableListOf<Int>();val slots=mutableListOf<Int>();val submeshes=mutableListOf<MeshSubmesh>()
-            var allNormals=true;var firstMaterial="gray"
+            var allNormals=true;var firstMaterial="gray";var firstMaterialIndex=-1
             for(pIndex in 0 until primitives.length()){
                 val primitive=primitives.getJSONObject(pIndex);val attrs=primitive.getJSONObject("attributes")
                 val localPositions=readFloats(attrs.getInt("POSITION"),"VEC3")
@@ -8772,14 +8775,43 @@ internal object GlbImporter {
                 val first=indices.size;indices.addAll(localIndices.map{it+base})
                 val slot=primitive.optInt("material",0).coerceAtLeast(0)
                 slots.addAll(List(localIndices.size/3){slot});submeshes.add(MeshSubmesh(first,localIndices.size,slot))
-                if(pIndex==0){val materialIndex=primitive.optInt("material",-1);if(materialIndex in 0 until materials.length())firstMaterial=materials.getJSONObject(materialIndex).optString("name","gray")}
+                if(pIndex==0){firstMaterialIndex=primitive.optInt("material",-1);if(firstMaterialIndex in 0 until materials.length())firstMaterial=materials.getJSONObject(firstMaterialIndex).optString("name","gray")}
             }
             if(!allNormals)normals.clear()
             var mesh=MeshData(name=gltfMesh.optString("name",node.optString("name","Imported mesh")),positions=positions,indices=indices,normals=normals,uvs=uvs,triangleMaterialSlots=slots,submeshes=submeshes)
             if(mesh.normals.isEmpty())mesh=ProceduralMeshFactory.withComputedNormals(mesh,true)
             val materialCount=maxOf(1,(slots.maxOrNull()?:0)+1)
             val errors=mesh.validate(materialCount);require(errors.isEmpty()){"Imported mesh is invalid: "+errors.joinToString("; ")}
-            result.add(ImportedGltfObject(node.optString("name",mesh.name),mesh,translation[0],translation[1],translation[2],eulerX,eulerY,eulerZ,firstMaterial))
+            var textureWidth=0;var textureHeight=0;var textureRgba=ByteArray(0)
+            if(firstMaterialIndex in 0 until materials.length()){
+                val pbr=materials.getJSONObject(firstMaterialIndex).optJSONObject("pbrMetallicRoughness")
+                val textureRef=pbr?.optJSONObject("baseColorTexture")?.optInt("index",-1)?:-1
+                if(textureRef in 0 until textures.length()){
+                    val imageIndex=textures.getJSONObject(textureRef).optInt("source",-1)
+                    if(imageIndex in 0 until images.length()){
+                        val image=images.getJSONObject(imageIndex);val viewIndex=image.optInt("bufferView",-1)
+                        if(viewIndex in 0 until views.length()){
+                            val view=views.getJSONObject(viewIndex);val offset=view.optInt("byteOffset",0);val length=view.optInt("byteLength",0)
+                            if(offset>=0&&length>0&&offset.toLong()+length<=binary.size){
+                                val png=binary.copyOfRange(offset,offset+length)
+                                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                                BitmapFactory.decodeByteArray(png,0,png.size,bounds)
+                                var sample=1;while(maxOf(bounds.outWidth,bounds.outHeight)/sample>4096)sample*=2
+                                val bitmap=BitmapFactory.decodeByteArray(png,0,png.size,BitmapFactory.Options().apply{inSampleSize=sample})
+                                if(bitmap!=null){
+                                    try{
+                                        textureWidth=bitmap.width;textureHeight=bitmap.height
+                                        val pixels=IntArray(textureWidth*textureHeight);bitmap.getPixels(pixels,0,textureWidth,0,0,textureWidth,textureHeight)
+                                        textureRgba=ByteArray(pixels.size*4)
+                                        for(i in pixels.indices){val color=pixels[i];val o=i*4;textureRgba[o]=(color shr 16).toByte();textureRgba[o+1]=(color shr 8).toByte();textureRgba[o+2]=color.toByte();textureRgba[o+3]=(color ushr 24).toByte()}
+                                    }finally{bitmap.recycle()}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            result.add(ImportedGltfObject(node.optString("name",mesh.name),mesh,translation[0],translation[1],translation[2],eulerX,eulerY,eulerZ,firstMaterial,textureWidth,textureHeight,textureRgba))
         }
         require(result.isNotEmpty()){"GLB contains no importable mesh nodes"}
         return result
