@@ -13582,7 +13582,7 @@ class ProceduralModelingTest {
         val jsonLength=buffer.int;assertEquals(0x4E4F534A,buffer.int)
         val jsonBytes=ByteArray(jsonLength);buffer.get(jsonBytes);val json=String(jsonBytes,Charsets.UTF_8).trim()
         assertTrue(json.contains("\"asset\""));assertTrue(json.contains("\"meshes\""));assertTrue(json.contains("Door leaf"));assertTrue(json.contains("\"POSITION\""))
-        assertEquals(0x004E4942,buffer.int)
+        val binaryLength=buffer.int;assertTrue(binaryLength>0);assertEquals(0x004E4942,buffer.int)
     }
     @Test fun glbExporterRejectsEmptyOrInvalidScenes() {
         var emptyRejected=false
