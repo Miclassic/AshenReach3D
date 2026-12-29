@@ -67,3 +67,4 @@ class FirstGameSimulationTest {
         repeat(60) { s.advance(1f/60f) }
         assertTrue(s.state.playerHealth < health)
     }
+}
