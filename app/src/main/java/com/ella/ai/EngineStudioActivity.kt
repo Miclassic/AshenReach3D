@@ -67,6 +67,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var activeObjectId: Int? = null
     private var activeAssemblyId: String? = null
     private var detailEditMode = false
+    private var componentMode: MeshComponentMode? = null
+    private var selectedComponentHit: MeshComponentHit? = null
+    private var componentTouchActive = false
+    private var componentOverlay: MeshComponentOverlayView? = null
+    private val componentModeButtons = mutableListOf<TextView>()
     private var lastTapTime = 0L
     private var lastTapObjectId = -1
     private var lastTapX = 0f
@@ -415,14 +420,26 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         activePointerId=event.getPointerId(0); lastTouchX=event.getX(0); lastTouchY=event.getY(0)
                         tapDownX=lastTouchX; tapDownY=lastTouchY; touchDragged=false; multiTouchGesture=false
                         lastPinchDistance=0f
-                        val picked=if(cameraControlMode) -1 else try {
+                        componentTouchActive = !cameraControlMode && componentMode != null && sceneObjects.firstOrNull { it.id == activeObjectId }?.meshData != null
+                        val picked=if(cameraControlMode || componentTouchActive) -1 else try {
                             NativeEngineBridge.nativePickObject(
                                 lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,
                                 lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f
                             )
                         } catch (_:Throwable) { -1 }
-                        touchStartedOnObject=!cameraControlMode && picked>=0
-                        if(!cameraControlMode) {
+                        touchStartedOnObject=!cameraControlMode && !componentTouchActive && picked>=0
+                        if(componentTouchActive) {
+                            val target=sceneObjects.firstOrNull { it.id==activeObjectId }
+                            val mesh=target?.meshData
+                            val mode=componentMode
+                            if(target!=null && mesh!=null && mode!=null) {
+                                selectedComponentHit=MeshComponentPicker.pick(mesh,
+                                    GizmoTransform(target.x,target.y,target.z,target.rotationX,target.rotationY,target.rotationZ,target.scale),
+                                    GizmoCamera(cameraYaw,cameraPitch,cameraZoom,cameraX,cameraY,cameraZ),
+                                    surfaceView.width,surfaceView.height,lastTouchX,lastTouchY,mode,dp(14).toFloat())
+                                componentOverlay?.invalidate()
+                            }
+                        } else if(!cameraControlMode) {
                             if(picked>=0) {
                                 val keepDetail = detailEditMode && sceneObjects.firstOrNull { it.id == picked }?.assemblyId == activeAssemblyId
                                 selectSceneObject(picked, detail = keepDetail)
@@ -431,6 +448,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
+                        if(componentTouchActive) { componentTouchActive=false; selectedComponentHit=null; componentOverlay?.invalidate() }
                         multiTouchGesture=true
                         if(event.pointerCount>=2){
                             val dx=event.getX(1)-event.getX(0); val dy=event.getY(1)-event.getY(0)
@@ -476,7 +494,26 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 val dx=x-lastTouchX;val dy=y-lastTouchY
                                 if(kotlin.math.hypot((x-tapDownX).toDouble(),(y-tapDownY).toDouble())>dp(8)){
                                     touchDragged=true
-                                    if(cameraControlMode || !touchStartedOnObject){
+                                    if(componentTouchActive) {
+                                        val target=sceneObjects.firstOrNull { it.id==activeObjectId }
+                                        val hit=selectedComponentHit
+                                        val mesh=target?.meshData
+                                        if(target!=null && hit!=null && mesh!=null) {
+                                            val transform=GizmoTransform(target.x,target.y,target.z,target.rotationX,target.rotationY,target.rotationZ,target.scale)
+                                            val delta=MeshComponentPicker.screenDeltaToLocal(dx,dy,hit.depth,
+                                                GizmoCamera(cameraYaw,cameraPitch,cameraZoom,cameraX,cameraY,cameraZ),transform,
+                                                surfaceView.width,surfaceView.height)
+                                            val edited=runCatching { MeshEditOperations.editComponent(mesh,"move_vertex",hit.vertexIndices,delta=delta) }.getOrNull()
+                                            if(edited!=null) {
+                                                val quality=runCatching { MeshQualityAnalyzer.inspect(edited) }.getOrNull()
+                                                if(quality!=null && quality.degenerateTriangles==0 && quality.nonManifoldEdges==0) {
+                                                    target.meshData=edited
+                                                    if(!uploadMesh(target)) target.meshData=mesh
+                                                    componentOverlay?.invalidate()
+                                                }
+                                            }
+                                        }
+                                    }else if(cameraControlMode || !touchStartedOnObject){
                                         val sensitivity = 0.0025f / resources.displayMetrics.density.coerceAtLeast(1f)
                                         cameraYaw -= dx * sensitivity
                                         cameraPitch = (cameraPitch + dy * sensitivity).coerceIn(-1.35f, 1.35f)
@@ -509,7 +546,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         lastPinchDistance=0f;true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if(!touchDragged&&!multiTouchGesture&&!cameraControlMode){
+                        if(!touchDragged&&!multiTouchGesture&&!cameraControlMode&&!componentTouchActive){
                             val nx=event.getX()/surfaceView.width.coerceAtLeast(1)*2f-1f
                             val ny=event.getY()/surfaceView.height.coerceAtLeast(1)*2f-1f
                             val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
@@ -529,11 +566,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         }
                         try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
                         endEdit()
+                        componentTouchActive=false
                         activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
-                        endEdit();activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
+                        endEdit();componentTouchActive=false;activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
                     }
                     else -> true
                 }
@@ -562,6 +600,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         ).apply { visibility = if (activeObjectId != null) View.VISIBLE else View.GONE }
         gizmoOverlay = gizmoView
         viewportFrame.addView(gizmoView, FrameLayout.LayoutParams(-1,-1))
+        val componentView=MeshComponentOverlayView(this,
+            state={
+                val target=sceneObjects.firstOrNull { it.id==activeObjectId }; val mesh=target?.meshData
+                if(target==null || mesh==null) null else Triple(mesh,
+                    GizmoTransform(target.x,target.y,target.z,target.rotationX,target.rotationY,target.rotationZ,target.scale),
+                    GizmoCamera(cameraYaw,cameraPitch,cameraZoom,cameraX,cameraY,cameraZ))
+            }, selection={selectedComponentHit})
+        componentOverlay=componentView
+        viewportFrame.addView(componentView,FrameLayout.LayoutParams(-1,-1))
         cameraJoystick = CameraJoystick(this).apply {
             visibility = View.GONE
             contentDescription = "Джойстик камеры: влево, вправо, вперёд и назад; плюс и минус — зум"
@@ -740,6 +787,28 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             gizmoModeRow.addView(control, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
         }
         toolsPanel.addView(gizmoModeRow)
+        toolsPanel.addView(label("РЕЖИМ РЕДАКТИРОВАНИЯ СЕТКИ",10f,0xff80cbc4.toInt()).apply { setPadding(0,dp(8),0,dp(3)) })
+        val componentRow=LinearLayout(this).apply { gravity=Gravity.CENTER; setPadding(0,dp(2),0,dp(3)) }
+        val componentOptions=listOf("Объект" to null,"Вершина" to MeshComponentMode.VERTEX,"Ребро" to MeshComponentMode.EDGE,"Грань" to MeshComponentMode.FACE)
+        componentOptions.forEachIndexed { index,pair ->
+            val control=label(pair.first,10f,0xffeeeeee.toInt()).apply {
+                gravity=Gravity.CENTER; background=rounded(if(componentMode==pair.second) 0xff356b70.toInt() else 0xff414141.toInt(),8)
+                setOnClickListener {
+                    if(pair.second!=null && sceneObjects.firstOrNull { it.id==activeObjectId }?.meshData==null) {
+                        android.widget.Toast.makeText(this@EngineStudioActivity,"Для режима компонентов выбери редактируемую сетку",android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        componentMode=pair.second;selectedComponentHit=null;componentTouchActive=false
+                        componentModeButtons.forEachIndexed { i,b -> b.background=rounded(if(i==index) 0xff356b70.toInt() else 0xff414141.toInt(),8) }
+                        componentOverlay?.invalidate()
+                        gizmoOverlay?.visibility=if(cameraControlMode||activeObjectId==null||componentMode!=null) View.GONE else View.VISIBLE
+                    }
+                }
+            }
+            componentModeButtons.add(control)
+            componentRow.addView(control,LinearLayout.LayoutParams(0,dp(34),1f).apply{marginEnd=dp(4)})
+        }
+        toolsPanel.addView(componentRow)
+        toolsPanel.addView(label("Коснись вершины, ребра или грани и перетаскивай для изменения геометрии.",9f,0xffaaaaaa.toInt()))
         val axisRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
         listOf("Свободно", "X", "Y", "Z").forEachIndexed { index, axis ->
             val control = label(axis, 11f, 0xffeeeeee.toInt()).apply {
@@ -2656,7 +2725,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         activeObjectId = objectId
         activeAssemblyId = target.assemblyId
         detailEditMode = detail && target.assemblyId != null
-        gizmoOverlay?.visibility = if (cameraControlMode) View.GONE else View.VISIBLE
+        if(componentMode!=null && target.meshData==null) {
+            componentMode=null;selectedComponentHit=null
+            componentModeButtons.forEachIndexed { i,b -> b.background=rounded(if(i==0) 0xff356b70.toInt() else 0xff414141.toInt(),8) }
+        }
+        selectedComponentHit=null;componentOverlay?.invalidate()
+        gizmoOverlay?.visibility = if (cameraControlMode || componentMode!=null) View.GONE else View.VISIBLE
         gizmoOverlay?.invalidate()
         val selected = selectedSceneObject()
         StudioDiagnostics.record(this, "SELECT", "Выбран объект #" + selected.id + " · " + selected.name + " · scale=" + inspectorNumber(selected.scale))
@@ -2691,6 +2765,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         activeObjectId=null
         activeAssemblyId=null
         detailEditMode=false
+        componentMode=null;selectedComponentHit=null;componentTouchActive=false
+        componentModeButtons.forEachIndexed { i,b -> b.background=rounded(if(i==0) 0xff356b70.toInt() else 0xff414141.toInt(),8) }
+        componentOverlay?.invalidate()
         refreshInspector()
         refreshMaterialInspector()
         refreshSelectionPanel()
