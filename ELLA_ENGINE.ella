@@ -8819,7 +8819,7 @@ internal object GlbImporter {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/MainActivity.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/MainActivity.kt","final_newline":false}
 package com.ella.ai
 
 import android.app.Activity
