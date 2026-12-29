@@ -1601,7 +1601,9 @@ class MainActivity : Activity() {
                 val outputTokenBudget = if (imageModelingRequest) 3200 else if (imageForModel != null) 1400 else 2000
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
-                    .put("response_format", JSONObject().put("type", "json_object"))
+                // Vision endpoints on free routing may reject constrained JSON mode.
+                // The system prompt still requests JSON and the response parser validates it.
+                if (imageForModel == null) body.put("response_format", JSONObject().put("type", "json_object"))
                 runOnUiThread { appendLiveActivityLog("МОДЕЛЬ", "Запрос передан диспетчеру Groq/OpenRouter.") }
                 var (code, raw, activeProvider) = executeProviderRequest(body, allowReducedPayloadRetry = true)
                 runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "$activeProvider · HTTP $code", code !in 200..299) }
@@ -1654,7 +1656,6 @@ class MainActivity : Activity() {
                     val retryBody = JSONObject().put("model", "openrouter/free")
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
                         .put("temperature", 0.2).put("max_tokens", 600)
-                        .put("response_format", JSONObject().put("type", "json_object"))
                     val reducedImageRetryProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
                     val retryResult = executeProviderRequest(retryBody, allowReducedPayloadRetry = true, excludedProvider = reducedImageRetryProvider)
                     code = retryResult.first
