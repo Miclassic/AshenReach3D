@@ -10743,7 +10743,8 @@ data class MeshData(
  */
 object MeshEditOperations {
     fun apply(mesh: MeshData, operation: String, smoothNormals: Boolean = true): MeshData {
-        require(mesh.validate().isEmpty()) { mesh.validate().joinToString("; ") }
+        val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
+        require(mesh.validate(materialCount).isEmpty()) { mesh.validate(materialCount).joinToString("; ") }
         val edited = when (operation.trim().lowercase()) {
             "subdivide" -> ProceduralMeshFactory.subdivide(mesh)
             "recalculate_normals" -> ProceduralMeshFactory.withComputedNormals(mesh, smoothNormals)
@@ -11245,7 +11246,8 @@ object ProceduralMeshFactory {
 
     /** One Loop-style triangle split pass. Shared edge midpoints are cached to avoid cracks. */
     fun subdivide(mesh: MeshData): MeshData {
-        require(mesh.validate().isEmpty()) { mesh.validate().joinToString("; ") }
+        val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
+        require(mesh.validate(materialCount).isEmpty()) { mesh.validate(materialCount).joinToString("; ") }
         val p=mesh.positions.chunked(3).map{Vec3(it[0],it[1],it[2])}
         val uv=if(mesh.uvs.isEmpty()) List(p.size){0f to 0f} else mesh.uvs.chunked(2).map{it[0] to it[1]}
         val outP=p.toMutableList(); val outUv=uv.toMutableList(); val cache=HashMap<Long,Int>(); val outI=mutableListOf<Int>()
