@@ -1269,6 +1269,36 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             }
                         }
                     }
+                    "mesh_component_edit" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        val sourceMesh = target.meshData ?: continue
+                        val indexArray = action.optJSONArray("indices")
+                        val componentIndices = if (indexArray == null) emptyList() else
+                            (0 until indexArray.length()).map { indexArray.optInt(it, Int.MIN_VALUE) }
+                        val deltaArray = action.optJSONArray("delta")
+                        val delta = if (deltaArray == null) emptyList() else
+                            (0 until deltaArray.length()).map { deltaArray.optDouble(it, Double.NaN).toFloat() }
+                        val operation = action.optString("operation").trim().lowercase()
+                        val editedMesh = try {
+                            MeshEditOperations.editComponent(
+                                sourceMesh, operation, componentIndices,
+                                action.optInt("element_index", -1), delta
+                            ).also { result ->
+                                val quality = MeshQualityAnalyzer.inspect(result)
+                                require(quality.degenerateTriangles == 0) { "Mesh contains degenerate triangles" }
+                                require(quality.nonManifoldEdges == 0) { "Mesh contains non-manifold edges" }
+                            }
+                        } catch (_: Throwable) {
+                            continue
+                        }
+                        target.meshData = editedMesh
+                        if (uploadMesh(target)) {
+                            applied++; appliedActionIndexes.add(i)
+                        } else {
+                            target.meshData = sourceMesh
+                            uploadMesh(target)
+                        }
+                    }
                     "mesh_operation" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         val sourceMesh = target.meshData ?: continue

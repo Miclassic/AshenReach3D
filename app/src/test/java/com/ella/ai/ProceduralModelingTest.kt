@@ -165,6 +165,41 @@ class ProceduralModelingTest {
         }
     }
 
+    @Test fun componentEditMovesVertexAndRejectsInvalidIndex() {
+        val mesh = ProceduralMeshFactory.roundedBox("component", 1f, 1f, 1f, 0f, 1)
+        val edited = MeshEditOperations.editComponent(mesh, "move_vertex", listOf(0), delta = listOf(0.1f, 0.2f, 0f))
+        assertEquals(mesh.positions[0] + 0.1f, edited.positions[0], 1e-6f)
+        assertEquals(mesh.positions[1] + 0.2f, edited.positions[1], 1e-6f)
+        assertTrue(edited.validate().isEmpty())
+        try {
+            MeshEditOperations.editComponent(mesh, "move_vertex", listOf(mesh.vertexCount), delta = listOf(0f, 0f, 0f))
+            fail("Out-of-range vertex must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("Invalid or duplicate vertex index"))
+        }
+    }
+
+    @Test fun componentEditRequiresARealMeshEdge() {
+        val mesh = ProceduralMeshFactory.roundedBox("edge", 1f, 1f, 1f, 0f, 1)
+        try {
+            MeshEditOperations.editComponent(mesh, "move_edge", listOf(0, mesh.vertexCount - 1), delta = listOf(0f, 0.1f, 0f))
+            fail("A non-edge vertex pair must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("do not form a mesh edge"))
+        }
+    }
+
+    @Test fun componentEditMovesFaceVerticesAndExtrudesClosedTriangle() {
+        val mesh = ProceduralMeshFactory.roundedBox("face", 1f, 1f, 1f, 0f, 1)
+        val moved = MeshEditOperations.editComponent(mesh, "move_face", elementIndex = 0, delta = listOf(0f, 0.1f, 0f))
+        assertTrue(moved.validate().isEmpty())
+        val extruded = MeshEditOperations.editComponent(mesh, "extrude_face", elementIndex = 0, delta = listOf(0f, 0.2f, 0f))
+        assertEquals(mesh.triangleCount + 6, extruded.triangleCount)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).boundaryEdges)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).nonManifoldEdges)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).degenerateTriangles)
+    }
+
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)

@@ -17,6 +17,7 @@
 - `set_mesh` — передача индексированной геометрии существующему объекту:
   `target`, `positions` (плоский xyz), `indices`, необязательные `normals`, `uvs`.
 - `mesh_operation` — редактирование уже существующей процедурной/индексированной сетки: `target` и `operation` (`subdivide`, `recalculate_normals`, `generate_cylindrical_uv`, `flip_faces`). Для `recalculate_normals` можно задать `smooth_normals` (по умолчанию `true`). Операция проверяет сетку и применяется только после успешной загрузки в Vulkan; неподдерживаемые операции отклоняются.
+- `mesh_component_edit` — редактирование вершин/рёбер/граней существующей сетки: `target`, `operation` (`move_vertex`, `move_edge`, `move_face`, `extrude_face`), `delta: [x,y,z]`; `indices` для вершин/рёбер или `element_index` для треугольной грани. Нумерация индексов с нуля. Перемещение общих вершин деформирует соседние грани. Экструзия заменяет исходный треугольник новой крышкой и боковыми стенками. Проверки сетки и Vulkan upload выполняются до фиксации результата.
 - `set_material` — `target` (ID/имя/assembly_id) и `material`.
   Материалы: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black,
   yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow.

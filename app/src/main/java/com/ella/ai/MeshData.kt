@@ -104,6 +104,116 @@ data class MeshData(
  * Each operation returns a new mesh; callers validate and upload it before committing.
  */
 object MeshEditOperations {
+    /**
+     * Edits explicit mesh components by their stable vertex/triangle indices.
+     * Moving shared vertices intentionally deforms all adjacent faces, as in vertex/edge/face edit mode.
+     * Extrusion replaces the source triangle with a translated cap and three connecting side quads.
+     */
+    fun editComponent(
+        mesh: MeshData,
+        operation: String,
+        indices: List<Int> = emptyList(),
+        elementIndex: Int = -1,
+        delta: List<Float> = emptyList()
+    ): MeshData {
+        val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
+        require(mesh.validate(materialCount).isEmpty()) { mesh.validate(materialCount).joinToString("; ") }
+        require(delta.size == 3 && delta.all { it.isFinite() }) { "delta must contain three finite values" }
+        val selected = when (operation.trim().lowercase()) {
+            "move_vertex" -> {
+                require(indices.isNotEmpty()) { "move_vertex requires one or more vertex indices" }
+                indices.distinct().also { require(it.size == indices.size && it.all { index -> index in 0 until mesh.vertexCount }) { "Invalid or duplicate vertex index" } }
+            }
+            "move_edge" -> {
+                require(indices.size == 2 && indices[0] != indices[1]) { "move_edge requires exactly two different vertex indices" }
+                require(indices.all { it in 0 until mesh.vertexCount }) { "Edge vertex index is outside the mesh" }
+                val edgeExists = mesh.indices.chunked(3).any { tri ->
+                    val edges = listOf(tri[0] to tri[1], tri[1] to tri[2], tri[2] to tri[0])
+                    edges.any { (a, b) -> (a == indices[0] && b == indices[1]) || (a == indices[1] && b == indices[0]) }
+                }
+                require(edgeExists) { "Selected vertices do not form a mesh edge" }
+                indices
+            }
+            "move_face" -> {
+                require(elementIndex in 0 until mesh.triangleCount) { "move_face requires a valid triangle element_index" }
+                mesh.indices.subList(elementIndex * 3, elementIndex * 3 + 3)
+            }
+            "extrude_face" -> emptyList()
+            else -> error("Unsupported component edit: $operation")
+        }
+        if (operation.trim().lowercase() != "extrude_face") {
+            val positions = mesh.positions.toMutableList()
+            selected.forEach { vertex ->
+                val offset = vertex * 3
+                positions[offset] += delta[0]
+                positions[offset + 1] += delta[1]
+                positions[offset + 2] += delta[2]
+            }
+            val moved = mesh.copy(positions = positions, normals = emptyList())
+            val result = ProceduralMeshFactory.withComputedNormals(moved, true)
+            require(result.validate(materialCount).isEmpty()) { result.validate(materialCount).joinToString("; ") }
+            return result
+        }
+
+        require(elementIndex in 0 until mesh.triangleCount) { "extrude_face requires a valid triangle element_index" }
+        val faceOffset = elementIndex * 3
+        val a = mesh.indices[faceOffset]
+        val b = mesh.indices[faceOffset + 1]
+        val c = mesh.indices[faceOffset + 2]
+        val originalMaterial = mesh.triangleMaterialSlots.getOrElse(elementIndex) { 0 }
+        val positions = mesh.positions.toMutableList()
+        val newVertices = listOf(a, b, c).map { old ->
+            val base = old * 3
+            val newIndex = positions.size / 3
+            positions += mesh.positions[base] + delta[0]
+            positions += mesh.positions[base + 1] + delta[1]
+            positions += mesh.positions[base + 2] + delta[2]
+            newIndex
+        }
+        val (aa, bb, cc) = newVertices
+        val triangles = mesh.indices.chunked(3).mapIndexedNotNull { index, tri -> if (index == elementIndex) null else tri }
+        val replacement = listOf(
+            listOf(a, b, bb), listOf(a, bb, aa),
+            listOf(b, c, cc), listOf(b, cc, bb),
+            listOf(c, a, aa), listOf(c, aa, cc),
+            listOf(aa, bb, cc)
+        )
+        val allTriangles = triangles.take(elementIndex) + replacement + triangles.drop(elementIndex)
+        val newSlots = mesh.indices.chunked(3).mapIndexed { index, _ ->
+            mesh.triangleMaterialSlots.getOrElse(index) { 0 }
+        }.let { slots -> slots.take(elementIndex) + List(replacement.size) { originalMaterial } + slots.drop(elementIndex + 1) }
+        val newUvs = if (mesh.uvs.isEmpty()) emptyList() else {
+            val values = mesh.uvs.toMutableList()
+            listOf(a, b, c).forEach { old ->
+                values += mesh.uvs[old * 2]
+                values += mesh.uvs[old * 2 + 1]
+            }
+            values
+        }
+        val indexCountDelta = replacement.size * 3 - 3
+        val updatedSubmeshes = mesh.submeshes.map { submesh ->
+            val firstTriangle = submesh.firstIndex / 3
+            val endTriangle = (submesh.firstIndex + submesh.indexCount) / 3
+            when {
+                elementIndex in firstTriangle until endTriangle ->
+                    submesh.copy(indexCount = submesh.indexCount + indexCountDelta)
+                firstTriangle > elementIndex ->
+                    submesh.copy(firstIndex = submesh.firstIndex + indexCountDelta)
+                else -> submesh
+            }
+        }
+        val edited = MeshData(
+            id = mesh.id, name = mesh.name, positions = positions,
+            indices = allTriangles.flatten(), uvs = newUvs,
+            triangleMaterialSlots = if (mesh.triangleMaterialSlots.isEmpty()) emptyList() else newSlots,
+            submeshes = updatedSubmeshes
+        )
+        val result = ProceduralMeshFactory.withComputedNormals(edited, true)
+        val errors = result.validate(materialCount)
+        require(errors.isEmpty()) { errors.joinToString("; ") }
+        return result
+    }
+
     fun apply(mesh: MeshData, operation: String, smoothNormals: Boolean = true): MeshData {
         val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
         require(mesh.validate(materialCount).isEmpty()) { mesh.validate(materialCount).joinToString("; ") }
