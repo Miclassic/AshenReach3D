@@ -5511,6 +5511,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var selectedComponentHit: MeshComponentHit? = null
     private var componentTouchActive = false
     private var componentOverlay: MeshComponentOverlayView? = null
+    private var pendingGlbExport: ByteArray? = null
     private val componentModeButtons = mutableListOf<TextView>()
     private var lastTapTime = 0L
     private var lastTapObjectId = -1
@@ -6249,6 +6250,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(componentRow)
         toolsPanel.addView(label("Коснись вершины, ребра или грани и перетаскивай для изменения геометрии.",9f,0xffaaaaaa.toInt()))
+        toolsPanel.addView(label("ЭКСПОРТ",10f,0xff80cbc4.toInt()).apply { setPadding(0,dp(9),0,dp(3)) })
+        toolsPanel.addView(label("Сохранить сцену как GLB",11f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            background=rounded(0xff414141.toInt(),9)
+            setPadding(dp(10),dp(10),dp(10),dp(10))
+            setOnClickListener { exportSceneGlb() }
+        })
         val axisRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
         listOf("Свободно", "X", "Y", "Z").forEachIndexed { index, axis ->
             val control = label(axis, 11f, 0xffeeeeee.toInt()).apply {
@@ -6445,6 +6453,30 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         return mesh.takeIf { it.validate().isEmpty() }
     }
 
+
+    private fun exportSceneGlb() {
+        if(sceneObjects.isEmpty()) {
+            android.widget.Toast.makeText(this,"Сцена пуста — нечего экспортировать",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val objects=sceneObjects.map { obj ->
+                val mesh=obj.meshData ?: GlbExporter.primitiveMesh(obj.meshType,obj.name)
+                GltfSceneObject(obj.name,mesh,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale,obj.materialName)
+            }
+            pendingGlbExport=GlbExporter.export(objects)
+            val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type="model/gltf-binary"
+                putExtra(Intent.EXTRA_TITLE,"ella-scene.glb")
+            }
+            startActivityForResult(intent,7402)
+        } catch(error:Throwable) {
+            pendingGlbExport=null
+            android.widget.Toast.makeText(this,"Не удалось подготовить GLB: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun uploadTexture(obj: StudioObject): Boolean {
         if (obj.textureRgba.isEmpty()) return true
         return try { NativeEngineBridge.nativeSetObjectTexture(obj.id, obj.textureWidth, obj.textureHeight, obj.textureRgba) }
@@ -6453,6 +6485,20 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 7402) {
+            val payload=pendingGlbExport
+            pendingGlbExport=null
+            if (resultCode != RESULT_OK || payload == null) return
+            val uri=data?.data ?: return
+            try {
+                contentResolver.openOutputStream(uri,"w")?.use { it.write(payload) }
+                    ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                android.widget.Toast.makeText(this,"GLB экспортирован · ${sceneObjects.size} объектов",android.widget.Toast.LENGTH_LONG).show()
+            } catch(error:Throwable) {
+                android.widget.Toast.makeText(this,"Ошибка экспорта GLB: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (requestCode != 7401 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         val target = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
@@ -8422,6 +8468,14 @@ internal data class GltfSceneObject(
 /** Minimal glTF 2.0 binary exporter: indexed geometry, normals, UVs, materials and scene transforms. */
 internal object GlbExporter {
     private data class View(val offset:Int,val length:Int,val target:Int)
+    fun primitiveMesh(type:Int,name:String):MeshData = when(type) {
+        0 -> ProceduralMeshFactory.roundedBox(name,2f,2f,2f,0f,1)
+        1 -> ProceduralMeshFactory.ellipsoid(name,1f,1f,1f,24,16)
+        2 -> ProceduralMeshFactory.lathe(name,listOf(1f to -1f,1f to 1f),32)
+        3 -> ProceduralMeshFactory.roundedBox(name,2f,0.02f,2f,0f,1)
+        else -> throw IllegalArgumentException("Unsupported primitive type: $type")
+    }
+
     fun export(objects:List<GltfSceneObject>):ByteArray {
         require(objects.isNotEmpty()){"Scene is empty"}
         require(objects.size<=256){"Scene exceeds export limit"}
