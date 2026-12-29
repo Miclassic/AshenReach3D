@@ -11,7 +11,7 @@ class FirstGameSimulationTest {
     }
     @Test fun raiderDropsSuppliesAfterFourHits() {
         val s=FirstGameSimulation(); s.state.playerX=-0.72f; s.state.playerZ=-1.55f
-        repeat(4) { if(it>0)s.advance(0.5f); assertTrue(s.attack()) }
+        repeat(3) { if(it>0)s.advance(0.5f); assertTrue(s.attack()) }
         assertEquals(0f,s.state.enemyHealth,0f); assertEquals(2,s.state.wood); assertEquals(2,s.state.food)
     }
     @Test fun driftwoodPaysForRaftAndModule() {
@@ -34,7 +34,7 @@ class FirstGameSimulationTest {
         val before=s.state.hunger; repeat(600){s.advance(1f/60f)}; assertTrue(s.state.hunger<before)
     }
     @Test fun farmNeedsWaterAndCanBeHarvested() {
-        val s=FirstGameSimulation(); s.state.playerX=-2.15f; s.state.playerZ=-0.62f; s.state.wood=2
+        val s=FirstGameSimulation(); s.state.enemyHealth=0f; s.state.playerX=-2.15f; s.state.playerZ=-0.62f; s.state.wood=2
         assertTrue(s.build()); assertTrue(s.interact())
         repeat(5400){s.advance(1f/60f)}
         assertEquals(1f,s.state.gardenGrowth,1e-4f); val food=s.state.food

@@ -57,6 +57,7 @@ class FirstGameSimulation(
     private fun step(input: FirstGameInput) {
         val dt = FIXED_STEP
         state.elapsedSeconds += dt
+        state.playerAttackCooldown = (state.playerAttackCooldown - dt).coerceAtLeast(0f)
         updateWater()
         water.advance(dt)
         updateRaft(dt, input)
