@@ -102,6 +102,23 @@ class WaterRuntime(
         return steps
     }
 
+    /** Change water parameters without resetting the fixed-step clock. */
+    fun updateEnvironment(
+        level: Float = state.level,
+        seaState: Float = state.seaState,
+        tsunamiAmplitude: Float = state.tsunamiAmplitude,
+        tsunamiCenter: Float = state.tsunamiCenter,
+        tsunamiCenterVelocity: Float = state.tsunamiCenterVelocity
+    ) {
+        state = state.copy(
+            level = level,
+            seaState = seaState,
+            tsunamiAmplitude = tsunamiAmplitude,
+            tsunamiCenter = tsunamiCenter,
+            tsunamiCenterVelocity = tsunamiCenterVelocity
+        ).normalized()
+    }
+
     /** Query the latest committed fixed-step state, never an interpolated render state. */
     fun sample(x: Float, z: Float): WaterSample = state.sample(x, z)
 
