@@ -8830,6 +8830,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import android.os.ParcelFileDescriptor
 import android.net.Uri
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -9832,6 +9834,40 @@ class MainActivity : Activity() {
     }
 
 
+    /**
+     * Some document providers (including OEM gallery/cloud providers) do not expose
+     * a stream through openInputStream even though they support file descriptors.
+     * Try all ContentResolver read paths and always close the descriptor with its stream.
+     */
+    private fun openImageInputStream(uri: Uri): InputStream {
+        var lastFailure: Exception? = null
+        try {
+            contentResolver.openInputStream(uri)?.let { return it }
+        } catch (error: Exception) {
+            lastFailure = error
+        }
+        try {
+            contentResolver.openAssetFileDescriptor(uri, "r")?.let { descriptor ->
+                return descriptor.createInputStream()
+            }
+        } catch (error: Exception) {
+            lastFailure = error
+        }
+        try {
+            contentResolver.openFileDescriptor(uri, "r")?.let { descriptor ->
+                return ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+            }
+        } catch (error: Exception) {
+            lastFailure = error
+        }
+        val detail = lastFailure?.message?.takeIf { it.isNotBlank() }
+        throw IllegalStateException(
+            if (detail == null) "Провайдер Android не предоставил поток или файловый дескриптор для URI: ${uri.scheme}"
+            else "Android не открыл URI изображения (${uri.scheme}): $detail",
+            lastFailure
+        )
+    }
+
     private fun openImagePicker() {
         if (requestInFlight.get()) {
             Toast.makeText(this, "Дождись завершения текущего запроса", Toast.LENGTH_SHORT).show()
@@ -9840,7 +9876,7 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         try {
             startActivityForResult(intent, imagePickerRequestCode)
@@ -9853,20 +9889,41 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != imagePickerRequestCode || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return
+
+        // ACTION_OPEN_DOCUMENT grants temporary access by default. Persist the read grant
+        // before handing work to the background executor so OEM providers cannot revoke it.
+        if (data != null &&
+            (data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 &&
+            (data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0
+        ) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // Some providers advertise a persistable grant but do not implement it.
+                // The current activity grant may still be sufficient for this import.
+            } catch (_: IllegalArgumentException) {
+                // Ignore providers that return a non-document URI.
+            }
+        }
+
         worker.execute {
             var decoded: Bitmap? = null
             try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                    ?: throw IllegalStateException("Не удалось открыть файл изображения")
-                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Файл не является поддерживаемым изображением" }
+                openImageInputStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    "Провайдер открыл файл, но Android не распознал формат изображения"
+                }
                 val longest = maxOf(bounds.outWidth, bounds.outHeight)
                 var sample = 1
                 while (longest / sample > 2048) sample *= 2
-                val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-                decoded = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                    ?: throw IllegalStateException("Не удалось декодировать изображение")
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                decoded = openImageInputStream(uri).use { BitmapFactory.decodeStream(it, null, options) }
+                    ?: throw IllegalStateException("Android не смог декодировать изображение")
                 val source = decoded ?: throw IllegalStateException("Пустое изображение")
                 val maxSide = 1536f
                 val factor = minOf(1f, maxSide / maxOf(source.width, source.height).toFloat())
@@ -9883,7 +9940,9 @@ class MainActivity : Activity() {
                 }
                 decoded = null
             } catch (error: Exception) {
-                runOnUiThread { Toast.makeText(this, "Не удалось загрузить изображение: ${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show() }
+                runOnUiThread {
+                    Toast.makeText(this, "Не удалось загрузить изображение: ${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
+                }
             } finally {
                 decoded?.takeIf { !it.isRecycled }?.recycle()
             }
