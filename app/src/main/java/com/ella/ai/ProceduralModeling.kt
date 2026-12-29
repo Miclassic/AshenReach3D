@@ -312,7 +312,8 @@ object ProceduralMeshFactory {
 
     /** One Loop-style triangle split pass. Shared edge midpoints are cached to avoid cracks. */
     fun subdivide(mesh: MeshData): MeshData {
-        require(mesh.validate().isEmpty()) { mesh.validate().joinToString("; ") }
+        val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
+        require(mesh.validate(materialCount).isEmpty()) { mesh.validate(materialCount).joinToString("; ") }
         val p=mesh.positions.chunked(3).map{Vec3(it[0],it[1],it[2])}
         val uv=if(mesh.uvs.isEmpty()) List(p.size){0f to 0f} else mesh.uvs.chunked(2).map{it[0] to it[1]}
         val outP=p.toMutableList(); val outUv=uv.toMutableList(); val cache=HashMap<Long,Int>(); val outI=mutableListOf<Int>()
@@ -329,7 +330,18 @@ object ProceduralMeshFactory {
             outI.addAll(listOf(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca))
         }
         require(outP.size<=MAX_VERTICES && outI.size<=MAX_INDICES) { "Subdivision exceeds editor mesh limits" }
-        return withComputedNormals(MeshData(name=mesh.name,positions=outP.flatMap{it.floats()},indices=outI,uvs=outUv.flatMap{listOf(it.first,it.second)}),true)
+        val subdivided = MeshData(
+            name = mesh.name,
+            positions = outP.flatMap { it.floats() },
+            indices = outI,
+            uvs = outUv.flatMap { listOf(it.first, it.second) },
+            triangleMaterialSlots = if (mesh.triangleMaterialSlots.isEmpty()) emptyList()
+                else mesh.triangleMaterialSlots.flatMap { slot -> List(4) { slot } },
+            submeshes = mesh.submeshes.map { submesh ->
+                submesh.copy(firstIndex = submesh.firstIndex * 4, indexCount = submesh.indexCount * 4)
+            }
+        )
+        return withComputedNormals(subdivided, true)
     }
 
     /** Cylindrical UV projection for arbitrary meshes; seams are kept at U=0/1. */
@@ -387,7 +399,8 @@ data class MeshQualityReport(
 
 object MeshQualityAnalyzer {
     fun inspect(mesh:MeshData):MeshQualityReport {
-        require(mesh.validate().isEmpty()){mesh.validate().joinToString("; ")}
+        val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
+        require(mesh.validate(materialCount).isEmpty()){mesh.validate(materialCount).joinToString("; ")}
         val p=mesh.positions.chunked(3)
         val min=listOf(0,1,2).map{axis->p.minOf{it[axis]}}
         val max=listOf(0,1,2).map{axis->p.maxOf{it[axis]}}

@@ -105,7 +105,8 @@ data class MeshData(
  */
 object MeshEditOperations {
     fun apply(mesh: MeshData, operation: String, smoothNormals: Boolean = true): MeshData {
-        require(mesh.validate().isEmpty()) { mesh.validate().joinToString("; ") }
+        val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
+        require(mesh.validate(materialCount).isEmpty()) { mesh.validate(materialCount).joinToString("; ") }
         val edited = when (operation.trim().lowercase()) {
             "subdivide" -> ProceduralMeshFactory.subdivide(mesh)
             "recalculate_normals" -> ProceduralMeshFactory.withComputedNormals(mesh, smoothNormals)
@@ -116,7 +117,7 @@ object MeshEditOperations {
             )
             else -> error("Unsupported mesh operation: $operation")
         }
-        val errors = edited.validate()
+        val errors = edited.validate(materialCount)
         require(errors.isEmpty()) { errors.joinToString("; ") }
         return edited
     }
