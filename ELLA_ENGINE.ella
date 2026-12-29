@@ -9748,7 +9748,7 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
 
     private fun buildWorld(){
         NativeEngineBridge.nativeClearScene();NativeEngineBridge.nativeSetRaftInfluence(0f,0f,1f,0f)
-        NativeEngineBridge.nativeSetCameraMode(false);NativeEngineBridge.nativeSetCamera(0.42f,0.58f,1.0f)
+        NativeEngineBridge.nativeSetCameraMode(true);NativeEngineBridge.nativeSetCamera(0.42f,0.58f,1.22f)
         NativeEngineBridge.nativeSetWater(true,-0.35f,0.14f,0f,-8f,0f)
         NativeEngineBridge.nativeSetPointLight(-2.2f,3.8f,-2.2f,1f,0.72f,0.46f,0.72f,true)
         buildIsland()
@@ -10007,7 +10007,7 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
         val tx=if(s.onRaft)s.raftX else s.playerX+0.22f;val ty=if(s.onRaft)s.raftY else s.playerY;val tz=if(s.onRaft)s.raftZ else s.playerZ
         val yaw=0.42f;val pitch=0.58f;val d=5.6f;val cp=cos(pitch)
         NativeEngineBridge.nativeSetCameraPosition(tx+sin(yaw)*cp*d,ty+sin(pitch)*d,tz+cos(yaw)*cp*d)
-        NativeEngineBridge.nativeSetCamera(yaw,pitch,1.12f)
+        NativeEngineBridge.nativeSetCamera(yaw,pitch,1.22f)
         val w=simulation.water.state
         NativeEngineBridge.nativeSetWater(true,w.level,w.seaState,w.tsunamiAmplitude,w.tsunamiCenter,w.simulationTimeSeconds.toFloat())
     }
