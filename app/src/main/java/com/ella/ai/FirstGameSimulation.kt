@@ -161,9 +161,12 @@ class FirstGameSimulation(
         state.playerX = (state.playerX + mx * speed * dt).coerceIn(-4.6f, 4.6f)
         state.playerZ = (state.playerZ + mz * speed * dt).coerceIn(-4.6f, 4.6f)
         state.playerY = if (onLand()) 0.48f else water.sample(state.playerX, state.playerZ).surfaceHeight + 0.08f
-        if (swimming && magnitude > 0.05f) state.stamina = (state.stamina - 4.8f * dt).coerceAtLeast(0f)
-        else if (!swimming) state.stamina = (state.stamina + 8.5f * dt).coerceAtMost(100f)
-        else state.stamina = (state.stamina + 1.2f * dt).coerceAtMost(100f)
+        if (swimming) {
+            val drainRate = if (magnitude > 0.05f) 4.8f else 1.2f
+            state.stamina = (state.stamina - drainRate * dt).coerceAtLeast(0f)
+        } else {
+            state.stamina = (state.stamina + 8.5f * dt).coerceAtMost(100f)
+        }
         if (swimming && state.stamina <= 0f) state.playerHealth -= 5.5f * dt
     }
 

@@ -57,3 +57,13 @@ class FirstGameSimulationTest {
         assertEquals(x,s.state.playerX,0f); assertFalse(s.state.gameOver)
     }
 }
+
+    @Test fun idleSwimmingConsumesStaminaAndZeroStaminaCausesDrowningDamage() {
+        val s=FirstGameSimulation(); s.state.playerX=4.2f; s.state.playerZ=4.2f; s.state.stamina=10f
+        repeat(60) { s.advance(1f/60f) }
+        assertTrue(s.state.stamina < 10f)
+        s.state.stamina=0f
+        val health=s.state.playerHealth
+        repeat(60) { s.advance(1f/60f) }
+        assertTrue(s.state.playerHealth < health)
+    }
