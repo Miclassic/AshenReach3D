@@ -13,6 +13,9 @@ class ImageSceneActionPolicyTest {
         assertTrue(ImageSceneActionPolicy.isModelingPrompt("Составь 3D-модель по фотографии"))
         assertTrue(ImageSceneActionPolicy.isModelingPrompt("Воссоздай 3D объект по изображению"))
         assertTrue(ImageSceneActionPolicy.isModelingPrompt("Create a 3D model from this image"))
+        assertTrue(ImageSceneActionPolicy.isModelingPrompt("чтоб создала 3Д модель"))
+        assertTrue(ImageSceneActionPolicy.isModelingPrompt("чтобы она создала 3D-модель по фото"))
+        assertTrue(ImageSceneActionPolicy.isModelingPrompt("сделала бы модель по фотографии"))
     }
 
     @Test
