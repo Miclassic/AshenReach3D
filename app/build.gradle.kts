@@ -6,6 +6,7 @@ plugins {
 dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 val stableKeystorePath = System.getenv("ELLA_KEYSTORE_PATH")

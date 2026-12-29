@@ -1,5 +1,24 @@
 # ELLA Image-to-3D — Product and Technical Pipeline
 
+## Current implementation status (2026-12-29)
+
+Implemented now:
+- One image can be attached to Ella chat through Android Storage Access Framework; the image is decoded and downsampled to a bounded working bitmap.
+- The image is sent through the configured image-capable provider path only when the user sends the chat request.
+- Four-view visual-analysis and image-to-model prompts can split a wide four-column turnaround sheet or a 2×2 sheet into four ordered crops and send the crops as separate image inputs to the configured vision model. Explicit phrases such as «лист с несколькими видами» activate this path during analysis too; unrelated panoramic images are not split solely because they are wide. The original overview is retained for visual-review context.
+- Standalone image analysis uses a compact vision-only system prompt and omits unrelated chat history. Groq image requests omit constrained JSON response formatting (the prompt still requests JSON and the dispatcher validates the returned JSON), avoiding the Qwen vision `failed_generation` mode seen in the field. A specific OpenRouter upstream 429 rate-limit response is retried once after a short delay.
+- Image-to-model prompts receive instructions to interpret the four crops as views of one object and create one editable assembly from procedural mesh components. This still relies on the selected vision language model's output; it is not a dedicated reconstruction model.
+- The Studio has vertex/edge/face picking and drag editing, plus GLB 2.0 import/export for the supported subset described in `docs/ELLA_3D_EDITOR_FOUNDATION.md`.
+
+Not implemented yet:
+- Persistent original-image/source-asset preservation and provenance metadata in a project.
+- Background segmentation/removal, alpha-mask editing, semantic panel detection for arbitrary layouts, four-view alignment, orientation/landmark matching or manual mask repair.
+- A dedicated single-image or multi-view 3D reconstruction provider that returns part-aware geometry.
+- A verified end-to-end four-view reconstruction result. The current crop-and-send step is input preparation only; it does not reconstruct or align geometry. The workflow remains image-guided procedural generation by a vision LLM; do not describe it as automatic multi-view mesh reconstruction.
+- A separate Asset Preview approval stage before scene insertion.
+
+The crop-and-send preparation for both visual analysis and image-to-model requests is implemented, but the complete four-view reconstruction contract and acceptance criteria below remain roadmap requirements, not completed functionality.
+
 ## User experience
 
 Пользователь отправляет изображение в чат ELLA и пишет, например:
@@ -11,10 +30,10 @@ ELLA должна показать ход работы и дать пользо�
 ## Pipeline
 
 ### 1. Import and source preservation
-- Импорт через Android Photo Picker или Storage Access Framework.
+- Импорт одного изображения через Android Storage Access Framework.
 - Проверка типа, размера, ориентации и повреждения файла.
-- Сохранение неизменённого оригинала в source assets проекта.
-- Создание thumbnail и безопасной рабочей копии.
+- Ограниченное декодирование и создание рабочей копии изображения.
+- Сохранение неизменённого оригинала в source assets проекта и создание thumbnail остаются незавершёнными.
 - Никакой отправки в облако без явного согласия/понятного режима облачной генерации.
 
 ### 2. Image understanding
@@ -37,7 +56,7 @@ ELLA должна показать ход работы и дать пользо�
 
 **Single-image generative reconstruction:** облачный provider создаёт кандидата mesh/texture для объектов со сложной формой. Результат проходит проверку и очистку перед импортом.
 
-**Multi-view reconstruction:** при нескольких фотографиях с разных углов повышается качество геометрии и оценка масштаба. UI должен просить дополнительные ракурсы, если точность важна.
+**Multi-view reconstruction from one turnaround sheet:** пользователь загружает одно изображение с четырьмя видами: front, back, left, right. Текущая реализация подготовки запроса умеет делить широкую четырёхколоночную полосу на четыре crop, а квадратный/портретный лист — на сетку 2×2, и передавать панели модели отдельными image inputs в порядке чтения. Это не семантическая сегментация: автоматическое определение произвольных границ, выравнивание ракурсов, определение зеркальности/landmarks и нормализация pivot ещё не реализованы. Полноценный reconstruction provider с документированной поддержкой multi-view input ещё требуется. Результат — одна polygon mesh с общей системой координат, а не четыре плоскости. Невидимые области являются генеративной оценкой и маркируются как inferred.
 
 Одна фотография не содержит информации о скрытой стороне. Задняя часть двери, глубина профиля и размеры могут быть оценены или сгенерированы, но не должны выдаваться за достоверно восстановленные данные.
 
@@ -68,9 +87,9 @@ ELLA должна показать ход работы и дать пользо�
 ### 8. Commit to scene
 После подтверждения создаётся редактируемый ELLA asset и entity в активной сцене. Исходное изображение, маска, параметры генерации и сведения о неопределённости остаются связанными с asset как provenance metadata.
 
-## Первая версия: Door Builder
+## Первая версия: Multi-View Asset Builder
 
-Ограничить первую полноценную реализацию категорией «входная дверь». Редактируемые части:
+Первая вертикальная реализация — единый объект по turnaround-листу с четырьмя видами. Разделение на редактируемые части допустимо, только если провайдер возвращает part-aware mesh output:
 - дверное полотно;
 - дверная коробка;
 - наличники;

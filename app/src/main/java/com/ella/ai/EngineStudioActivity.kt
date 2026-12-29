@@ -67,6 +67,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var activeObjectId: Int? = null
     private var activeAssemblyId: String? = null
     private var detailEditMode = false
+    private var componentMode: MeshComponentMode? = null
+    private var selectedComponentHit: MeshComponentHit? = null
+    private var componentTouchActive = false
+    private var componentOverlay: MeshComponentOverlayView? = null
+    private var pendingGlbExport: ByteArray? = null
+    private val componentModeButtons = mutableListOf<TextView>()
     private var lastTapTime = 0L
     private var lastTapObjectId = -1
     private var lastTapX = 0f
@@ -85,12 +91,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private var transformAxis = 0 // 0=free, 1=X, 2=Y, 3=Z
     private lateinit var cameraModeButton: TextView
     private lateinit var deselectButton: TextView
-    private var waterEnabled = true
-    private var waterLevel = WaterSurface.DEFAULT_LEVEL
-    private var waterSea = WaterSurface.DEFAULT_SEA
-    private var waterTsunami = 0f
-    @Volatile private var waterCenter = -160f
-    private var waterButton: TextView? = null
     private var orthoMode = false
     private var isoButton: TextView? = null
     private var touchStartedOnObject = false
@@ -387,26 +387,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             background=rounded(0xff3d454f.toInt(),10)
             setOnClickListener { clearObjectSelection() }
         }
-        waterButton=label("≈",20f,0xffeeeeee.toInt()).apply {
-            gravity=Gravity.CENTER
-            contentDescription=(if(waterEnabled) "Выключить воду" else "Включить воду") + "; удержание — настройки воды"
-            background=rounded(if(waterEnabled) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
-            setOnClickListener {
-                waterEnabled=!waterEnabled
-                pushWaterToNative()
-                refreshWaterButton()
-                StudioDiagnostics.record(applicationContext, "WATER",
-                    if (waterEnabled) "Вода включена; level=$waterLevel sea=$waterSea tsunami=$waterTsunami" else "Вода выключена")
-                saveScene()
-            }
-            setOnLongClickListener {
-                showWaterSettingsDialog()
-                true
-            }
-        }
         viewportHeader.addView(cameraModeButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(6)})
         viewportHeader.addView(deselectButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
-        viewportHeader.addView(waterButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
         isoButton=label("▦",18f,0xffeeeeee.toInt()).apply {
             gravity=Gravity.CENTER
             contentDescription="Включить изометрию"
@@ -439,14 +421,26 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         activePointerId=event.getPointerId(0); lastTouchX=event.getX(0); lastTouchY=event.getY(0)
                         tapDownX=lastTouchX; tapDownY=lastTouchY; touchDragged=false; multiTouchGesture=false
                         lastPinchDistance=0f
-                        val picked=if(cameraControlMode) -1 else try {
+                        componentTouchActive = !cameraControlMode && componentMode != null && sceneObjects.firstOrNull { it.id == activeObjectId }?.meshData != null
+                        val picked=if(cameraControlMode || componentTouchActive) -1 else try {
                             NativeEngineBridge.nativePickObject(
                                 lastTouchX/surfaceView.width.coerceAtLeast(1)*2f-1f,
                                 lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f
                             )
                         } catch (_:Throwable) { -1 }
-                        touchStartedOnObject=!cameraControlMode && picked>=0
-                        if(!cameraControlMode) {
+                        touchStartedOnObject=!cameraControlMode && !componentTouchActive && picked>=0
+                        if(componentTouchActive) {
+                            val target=sceneObjects.firstOrNull { it.id==activeObjectId }
+                            val mesh=target?.meshData
+                            val mode=componentMode
+                            if(target!=null && mesh!=null && mode!=null) {
+                                selectedComponentHit=MeshComponentPicker.pick(mesh,
+                                    GizmoTransform(target.x,target.y,target.z,target.rotationX,target.rotationY,target.rotationZ,target.scale),
+                                    GizmoCamera(cameraYaw,cameraPitch,cameraZoom,cameraX,cameraY,cameraZ),
+                                    surfaceView.width,surfaceView.height,lastTouchX,lastTouchY,mode,dp(14).toFloat())
+                                componentOverlay?.invalidate()
+                            }
+                        } else if(!cameraControlMode) {
                             if(picked>=0) {
                                 val keepDetail = detailEditMode && sceneObjects.firstOrNull { it.id == picked }?.assemblyId == activeAssemblyId
                                 selectSceneObject(picked, detail = keepDetail)
@@ -455,6 +449,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
+                        if(componentTouchActive) { componentTouchActive=false; selectedComponentHit=null; componentOverlay?.invalidate() }
                         multiTouchGesture=true
                         if(event.pointerCount>=2){
                             val dx=event.getX(1)-event.getX(0); val dy=event.getY(1)-event.getY(0)
@@ -500,7 +495,26 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 val dx=x-lastTouchX;val dy=y-lastTouchY
                                 if(kotlin.math.hypot((x-tapDownX).toDouble(),(y-tapDownY).toDouble())>dp(8)){
                                     touchDragged=true
-                                    if(cameraControlMode || !touchStartedOnObject){
+                                    if(componentTouchActive) {
+                                        val target=sceneObjects.firstOrNull { it.id==activeObjectId }
+                                        val hit=selectedComponentHit
+                                        val mesh=target?.meshData
+                                        if(target!=null && hit!=null && mesh!=null) {
+                                            val transform=GizmoTransform(target.x,target.y,target.z,target.rotationX,target.rotationY,target.rotationZ,target.scale)
+                                            val delta=MeshComponentPicker.screenDeltaToLocal(dx,dy,hit.depth,
+                                                GizmoCamera(cameraYaw,cameraPitch,cameraZoom,cameraX,cameraY,cameraZ),transform,
+                                                surfaceView.width,surfaceView.height)
+                                            val edited=runCatching { MeshEditOperations.editComponent(mesh,"move_vertex",hit.vertexIndices,delta=delta) }.getOrNull()
+                                            if(edited!=null) {
+                                                val quality=runCatching { MeshQualityAnalyzer.inspect(edited) }.getOrNull()
+                                                if(quality!=null && quality.degenerateTriangles==0 && quality.nonManifoldEdges==0) {
+                                                    target.meshData=edited
+                                                    if(!uploadMesh(target)) target.meshData=mesh
+                                                    componentOverlay?.invalidate()
+                                                }
+                                            }
+                                        }
+                                    }else if(cameraControlMode || !touchStartedOnObject){
                                         val sensitivity = 0.0025f / resources.displayMetrics.density.coerceAtLeast(1f)
                                         cameraYaw -= dx * sensitivity
                                         cameraPitch = (cameraPitch + dy * sensitivity).coerceIn(-1.35f, 1.35f)
@@ -533,7 +547,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         lastPinchDistance=0f;true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if(!touchDragged&&!multiTouchGesture&&!cameraControlMode){
+                        if(!touchDragged&&!multiTouchGesture&&!cameraControlMode&&!componentTouchActive){
                             val nx=event.getX()/surfaceView.width.coerceAtLeast(1)*2f-1f
                             val ny=event.getY()/surfaceView.height.coerceAtLeast(1)*2f-1f
                             val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
@@ -553,11 +567,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         }
                         try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
                         endEdit()
+                        componentTouchActive=false
                         activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
-                        endEdit();activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
+                        endEdit();componentTouchActive=false;activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
                     }
                     else -> true
                 }
@@ -586,6 +601,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         ).apply { visibility = if (activeObjectId != null) View.VISIBLE else View.GONE }
         gizmoOverlay = gizmoView
         viewportFrame.addView(gizmoView, FrameLayout.LayoutParams(-1,-1))
+        val componentView=MeshComponentOverlayView(this,
+            state={
+                val target=sceneObjects.firstOrNull { it.id==activeObjectId }; val mesh=target?.meshData
+                if(target==null || mesh==null) null else Triple(mesh,
+                    GizmoTransform(target.x,target.y,target.z,target.rotationX,target.rotationY,target.rotationZ,target.scale),
+                    GizmoCamera(cameraYaw,cameraPitch,cameraZoom,cameraX,cameraY,cameraZ))
+            }, selection={selectedComponentHit})
+        componentOverlay=componentView
+        viewportFrame.addView(componentView,FrameLayout.LayoutParams(-1,-1))
         cameraJoystick = CameraJoystick(this).apply {
             visibility = View.GONE
             contentDescription = "Джойстик камеры: влево, вправо, вперёд и назад; плюс и минус — зум"
@@ -764,6 +788,41 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             gizmoModeRow.addView(control, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
         }
         toolsPanel.addView(gizmoModeRow)
+        toolsPanel.addView(label("РЕЖИМ РЕДАКТИРОВАНИЯ СЕТКИ",10f,0xff80cbc4.toInt()).apply { setPadding(0,dp(8),0,dp(3)) })
+        val componentRow=LinearLayout(this).apply { gravity=Gravity.CENTER; setPadding(0,dp(2),0,dp(3)) }
+        val componentOptions=listOf("Объект" to null,"Вершина" to MeshComponentMode.VERTEX,"Ребро" to MeshComponentMode.EDGE,"Грань" to MeshComponentMode.FACE)
+        componentOptions.forEachIndexed { index,pair ->
+            val control=label(pair.first,10f,0xffeeeeee.toInt()).apply {
+                gravity=Gravity.CENTER; background=rounded(if(componentMode==pair.second) 0xff356b70.toInt() else 0xff414141.toInt(),8)
+                setOnClickListener {
+                    if(pair.second!=null && sceneObjects.firstOrNull { it.id==activeObjectId }?.meshData==null) {
+                        android.widget.Toast.makeText(this@EngineStudioActivity,"Для режима компонентов выбери редактируемую сетку",android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        componentMode=pair.second;selectedComponentHit=null;componentTouchActive=false
+                        componentModeButtons.forEachIndexed { i,b -> b.background=rounded(if(i==index) 0xff356b70.toInt() else 0xff414141.toInt(),8) }
+                        componentOverlay?.invalidate()
+                        gizmoOverlay?.visibility=if(cameraControlMode||activeObjectId==null||componentMode!=null) View.GONE else View.VISIBLE
+                    }
+                }
+            }
+            componentModeButtons.add(control)
+            componentRow.addView(control,LinearLayout.LayoutParams(0,dp(34),1f).apply{marginEnd=dp(4)})
+        }
+        toolsPanel.addView(componentRow)
+        toolsPanel.addView(label("Коснись вершины, ребра или грани и перетаскивай для изменения геометрии.",9f,0xffaaaaaa.toInt()))
+        toolsPanel.addView(label("ЭКСПОРТ",10f,0xff80cbc4.toInt()).apply { setPadding(0,dp(9),0,dp(3)) })
+        toolsPanel.addView(label("Сохранить сцену как GLB",11f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            background=rounded(0xff414141.toInt(),9)
+            setPadding(dp(10),dp(10),dp(10),dp(10))
+            setOnClickListener { exportSceneGlb() }
+        })
+        toolsPanel.addView(label("Импортировать GLB",11f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            background=rounded(0xff414141.toInt(),9)
+            setPadding(dp(10),dp(10),dp(10),dp(10))
+            setOnClickListener { openGlbImport() }
+        })
         val axisRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
         listOf("Свободно", "X", "Y", "Z").forEachIndexed { index, axis ->
             val control = label(axis, 11f, 0xffeeeeee.toInt()).apply {
@@ -960,6 +1019,83 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         return mesh.takeIf { it.validate().isEmpty() }
     }
 
+
+
+    private fun openGlbImport() {
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type="*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("model/gltf-binary","application/octet-stream"))
+        }
+        try { startActivityForResult(intent,7403) }
+        catch(error:Throwable) { android.widget.Toast.makeText(this,"Не удалось открыть GLB: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    private fun addImportedGlb(imported:List<ImportedGltfObject>) {
+        if(imported.isEmpty()) return
+        if(sceneObjects.size+imported.size>256) {
+            android.widget.Toast.makeText(this,"В сцене недостаточно места для всех объектов GLB",android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val assembly="glb-import-${System.currentTimeMillis()}"
+        val created=mutableListOf<StudioObject>()
+        beginEdit()
+        try {
+            imported.forEach { item ->
+                val id=nextObjectId++
+                val nativeCreated=NativeEngineBridge.nativeAddObject(id,item.x,item.y,item.z,1f,0)
+                if(!nativeCreated) throw IllegalStateException("Vulkan не создал объект ${item.name}")
+                val obj=StudioObject(id,item.name.take(40).ifBlank{"Imported mesh"},item.x,item.y,item.z,
+                    item.rotationX,item.rotationY,item.rotationZ,1f,0,item.mesh,
+                    item.textureWidth,item.textureHeight,item.textureRgba,item.materialName,assembly)
+                if(!uploadMesh(obj) || !uploadTexture(obj)) {
+                    NativeEngineBridge.nativeRemoveObject(id)
+                    throw IllegalStateException("Не удалось загрузить геометрию ${item.name}")
+                }
+                sceneObjects.add(obj);created.add(obj)
+            }
+            activeObjectId=created.last().id;activeAssemblyId=assembly
+            componentMode=null;selectedComponentHit=null;componentOverlay?.invalidate()
+            gizmoOverlay?.visibility=View.VISIBLE
+            refreshObjectPicker();refreshInspector()
+            focusCameraOnCreatedObjects(created)
+            endEdit()
+            android.widget.Toast.makeText(this,"Импортировано объектов: ${created.size}",android.widget.Toast.LENGTH_LONG).show()
+        } catch(error:Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            activeObjectId=null;activeAssemblyId=null
+            refreshObjectPicker();refreshInspector()
+            endEdit()
+            android.widget.Toast.makeText(this,"Импорт отменён: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun exportSceneGlb() {
+        if(sceneObjects.isEmpty()) {
+            android.widget.Toast.makeText(this,"Сцена пуста — нечего экспортировать",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val objects=sceneObjects.map { obj ->
+                val mesh=obj.meshData ?: GlbExporter.primitiveMesh(obj.meshType,obj.name)
+                GltfSceneObject(obj.name,mesh,obj.x,obj.y,obj.z,obj.rotationX,obj.rotationY,obj.rotationZ,obj.scale,obj.materialName,obj.textureWidth,obj.textureHeight,obj.textureRgba)
+            }
+            pendingGlbExport=GlbExporter.export(objects)
+            val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type="model/gltf-binary"
+                putExtra(Intent.EXTRA_TITLE,"ella-scene.glb")
+            }
+            startActivityForResult(intent,7402)
+        } catch(error:Throwable) {
+            pendingGlbExport=null
+            android.widget.Toast.makeText(this,"Не удалось подготовить GLB: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun uploadTexture(obj: StudioObject): Boolean {
         if (obj.textureRgba.isEmpty()) return true
         return try { NativeEngineBridge.nativeSetObjectTexture(obj.id, obj.textureWidth, obj.textureHeight, obj.textureRgba) }
@@ -968,6 +1104,41 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 7403) {
+            if(resultCode!=RESULT_OK) return
+            val uri=data?.data ?: return
+            Thread({
+                try {
+                    val bytes=contentResolver.openInputStream(uri)?.use { input ->
+                        val output=java.io.ByteArrayOutputStream()
+                        val buffer=ByteArray(8192);var total=0
+                        while(true){val read=input.read(buffer);if(read<0)break;total+=read
+                            require(total<=64*1024*1024){"GLB file exceeds 64 MB"}
+                            output.write(buffer,0,read)}
+                        output.toByteArray()
+                    } ?: throw IllegalStateException("Не удалось открыть GLB")
+                    val imported=GlbImporter.parse(bytes)
+                    runOnUiThread { addImportedGlb(imported) }
+                } catch(error:Throwable) {
+                    runOnUiThread { android.widget.Toast.makeText(this,"Не удалось импортировать GLB: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show() }
+                }
+            },"ella-glb-import").start()
+            return
+        }
+        if (requestCode == 7402) {
+            val payload=pendingGlbExport
+            pendingGlbExport=null
+            if (resultCode != RESULT_OK || payload == null) return
+            val uri=data?.data ?: return
+            try {
+                contentResolver.openOutputStream(uri,"w")?.use { it.write(payload) }
+                    ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                android.widget.Toast.makeText(this,"GLB экспортирован · ${sceneObjects.size} объектов",android.widget.Toast.LENGTH_LONG).show()
+            } catch(error:Throwable) {
+                android.widget.Toast.makeText(this,"Ошибка экспорта GLB: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (requestCode != 7401 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         val target = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
@@ -1293,6 +1464,61 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             }
                         }
                     }
+                    "mesh_component_edit" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        val sourceMesh = target.meshData ?: continue
+                        val indexArray = action.optJSONArray("indices")
+                        val componentIndices = if (indexArray == null) emptyList() else
+                            (0 until indexArray.length()).map { indexArray.optInt(it, Int.MIN_VALUE) }
+                        val deltaArray = action.optJSONArray("delta")
+                        val delta = if (deltaArray == null) emptyList() else
+                            (0 until deltaArray.length()).map { deltaArray.optDouble(it, Double.NaN).toFloat() }
+                        val operation = action.optString("operation").trim().lowercase()
+                        val editedMesh = try {
+                            MeshEditOperations.editComponent(
+                                sourceMesh, operation, componentIndices,
+                                action.optInt("element_index", -1), delta
+                            ).also { result ->
+                                val quality = MeshQualityAnalyzer.inspect(result)
+                                require(quality.degenerateTriangles == 0) { "Mesh contains degenerate triangles" }
+                                require(quality.nonManifoldEdges == 0) { "Mesh contains non-manifold edges" }
+                            }
+                        } catch (_: Throwable) {
+                            continue
+                        }
+                        target.meshData = editedMesh
+                        if (uploadMesh(target)) {
+                            applied++; appliedActionIndexes.add(i)
+                        } else {
+                            target.meshData = sourceMesh
+                            uploadMesh(target)
+                        }
+                    }
+                    "mesh_operation" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        val sourceMesh = target.meshData ?: continue
+                        val operation = action.optString("operation").trim().lowercase()
+                        val editedMesh = try {
+                            MeshEditOperations.apply(
+                                sourceMesh,
+                                operation,
+                                action.optBoolean("smooth_normals", true)
+                            ).also { result ->
+                                val quality = MeshQualityAnalyzer.inspect(result)
+                                require(quality.degenerateTriangles == 0) { "Mesh contains degenerate triangles" }
+                                require(quality.nonManifoldEdges == 0) { "Mesh contains non-manifold edges" }
+                            }
+                        } catch (_: Throwable) {
+                            continue
+                        }
+                        target.meshData = editedMesh
+                        if (uploadMesh(target)) {
+                            applied++; appliedActionIndexes.add(i)
+                        } else {
+                            target.meshData = sourceMesh
+                            uploadMesh(target)
+                        }
+                    }
                     "set_mesh" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         val positionsJson = action.optJSONArray("positions") ?: continue
@@ -1351,15 +1577,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (action.has("yaw")) cameraYaw = action.optDouble("yaw",cameraYaw.toDouble()).toFloat()
                         if (action.has("pitch")) cameraPitch = action.optDouble("pitch",cameraPitch.toDouble()).toFloat().coerceIn(-1.35f,1.35f)
                         if (action.has("zoom")) setCameraZoom(action.optDouble("zoom",cameraZoom.toDouble()).toFloat())
-                        applied++; appliedActionIndexes.add(i)
-                    }
-                    "set_water" -> {
-                        waterEnabled = action.optBoolean("enabled", true)
-                        waterLevel = WaterSurface.sanitizeLevel(action.optDouble("level", waterLevel.toDouble()).toFloat())
-                        waterSea = WaterSurface.sanitizeSea(action.optDouble("sea", waterSea.toDouble()).toFloat())
-                        waterTsunami = WaterSurface.sanitizeTsunami(action.optDouble("tsunami", waterTsunami.toDouble()).toFloat())
-                        pushWaterToNative()
-                        refreshWaterButton()
                         applied++; appliedActionIndexes.add(i)
                     }
                 }
@@ -1660,11 +1877,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
                         } catch (_:Throwable) {}
                     }
-                    if (waterEnabled) {
-                        val el = (frameStart - renderStartNanos) / 1_000_000_000f
-                        waterCenter = -120f + (el * 14f) % 240f
-                        pushWaterToNative()
-                    }
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (error: Throwable) {
                         if (!frameFailureLogged) StudioDiagnostics.record(applicationContext, "VULKAN ERROR",
                             "nativeRenderFrame exception: " + error.javaClass.simpleName + ": " + (error.message ?: "без подробностей"))
@@ -1890,22 +2102,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun restoreScene(safeMode: Boolean = false) {
         val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
-        if (!scenePrefs.getBoolean("water_only_scene_reset_v1", false)) {
-            val previous = scenePrefs.getString("scene", null)
-            if (!previous.isNullOrBlank()) {
-                val cleared = try { JSONObject(previous) } catch (_: Throwable) { JSONObject() }
-                cleared.put("version", 4)
-                    .put("objects", JSONArray())
-                    .put("selectedObjectId", -1)
-                    .put("selectedAssemblyId", "")
-                    .put("detailEditMode", false)
-                    .put("waterEnabled", true)
-                scenePrefs.edit().putString("scene", cleared.toString())
-                    .putBoolean("water_only_scene_reset_v1", true).commit()
-            } else {
-                scenePrefs.edit().putBoolean("water_only_scene_reset_v1", true).commit()
-            }
-            StudioDiagnostics.record(this, "SCENE RESET", "Удалены все ранее сохранённые объекты и модели; оставлена только вода.", commit = true)
+        if (!scenePrefs.getBoolean("ella_editor_empty_workspace_v2", false)) {
+            scenePrefs.edit().putString("scene", org.json.JSONObject()
+                .put("objects", org.json.JSONArray()).toString())
+                .putBoolean("ella_editor_empty_workspace_v2", true)
+                .commit()
+            StudioDiagnostics.record(this, "EDITOR RESET",
+                "Игровая демо-сцена очищена. Создано пустое рабочее пространство 3D-редактора.",
+                commit = true)
         }
         val raw = scenePrefs.getString("scene", null) ?: return
         try {
@@ -1954,12 +2158,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId = root.optInt("selectedObjectId", -1).takeIf { id -> sceneObjects.any { it.id == id } }
             activeAssemblyId = sceneObjects.firstOrNull { it.id == activeObjectId }?.assemblyId
             detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
-            waterEnabled = root.optBoolean("waterEnabled", true)
-            waterLevel = WaterSurface.sanitizeLevel(root.optDouble("waterLevel", WaterSurface.DEFAULT_LEVEL.toDouble()).toFloat())
-            waterSea = WaterSurface.sanitizeSea(root.optDouble("waterSea", WaterSurface.DEFAULT_SEA.toDouble()).toFloat())
-            waterTsunami = WaterSurface.sanitizeTsunami(root.optDouble("waterTsunami", 0.0).toFloat())
             orthoMode = root.optBoolean("orthoMode", false)
-            refreshWaterButton()
             refreshIsoButton()
             StudioDiagnostics.record(this, "SCENE RESTORE", "Восстановлено объектов: ${sceneObjects.size}; safeMode=$safeMode; сохранённая сцена не изменялась.", commit = true)
         } catch (error: Throwable) {
@@ -1984,10 +2183,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("selectedObjectId", activeObjectId ?: -1)
                 .put("selectedAssemblyId", activeAssemblyId ?: "")
                 .put("detailEditMode", detailEditMode)
-                .put("waterEnabled", waterEnabled)
-                .put("waterLevel", waterLevel.toDouble())
-                .put("waterSea", waterSea.toDouble())
-                .put("waterTsunami", waterTsunami.toDouble())
                 .put("orthoMode", orthoMode)
             val objects = JSONArray()
             sceneObjects.forEach { obj ->
@@ -2014,17 +2209,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun refreshWaterButton() {
-        waterButton?.apply {
-            text = if (waterEnabled) "≋" else "≈"
-            contentDescription = (if (waterEnabled) "Выключить воду" else "Включить воду") + "; удержание — настройки воды"
-            background = rounded(if (waterEnabled) 0xff356b70.toInt() else 0xff3d454f.toInt(), 10)
-        }
-    }
 
-    private fun pushWaterToNative() {
-        try { NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel, waterSea, waterTsunami, waterCenter) } catch (_: Throwable) {}
-    }
 
     private fun refreshIsoButton() {
         isoButton?.apply {
@@ -2055,48 +2240,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .show()
     }
 
-    private fun showWaterSettingsDialog() {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(6))
-        }
-        fun sliderRow(title: String, max: Int, progress: Int, format: (Int) -> String, onChange: (Int) -> Unit) {
-            val caption = label("$title · ${format(progress)}", 12f, 0xffcccccc.toInt())
-            val bar = SeekBar(this).apply {
-                this.max = max
-                this.progress = progress.coerceIn(0, max)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
-                        caption.text = "$title · ${format(value)}"
-                        onChange(value)
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) { saveScene() }
-                })
-            }
-            layout.addView(caption)
-            layout.addView(bar)
-        }
-        sliderRow("Волны (штиль → шторм)", 100, (waterSea * 100f).toInt(), { v -> "$v%" }, { v ->
-            waterSea = WaterSurface.sanitizeSea(v / 100f)
-            pushWaterToNative()
-        })
-        sliderRow("Цунами, высота волны", 120, (waterTsunami * 10f).toInt(),
-            { v -> "%.1f м".format(java.util.Locale.US, v / 10f) }, { v ->
-                waterTsunami = WaterSurface.sanitizeTsunami(v / 10f)
-                pushWaterToNative()
-            })
-        sliderRow("Уровень воды", 400, ((waterLevel + 2f) * 100f).toInt(),
-            { v -> "%.2f м".format(java.util.Locale.US, v / 100f - 2f) }, { v ->
-                waterLevel = WaterSurface.sanitizeLevel(v / 100f - 2f)
-                pushWaterToNative()
-            })
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Настройки воды")
-            .setView(layout)
-            .setPositiveButton("Закрыть", null)
-            .show()
-    }
 
     private fun syncSceneToNative() {
         try {
@@ -2129,7 +2272,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             } else {
                 NativeEngineBridge.nativeSetPointLight(0f, 0f, 0f, 1f, 1f, 1f, 0f, false)
             }
-            pushWaterToNative()
             NativeEngineBridge.nativeSetCameraMode(orthoMode)
             NativeEngineBridge.nativeSetCamera(cameraYaw, cameraPitch, cameraZoom)
             NativeEngineBridge.nativeSetCameraPosition(cameraX,cameraY,cameraZ)
@@ -2150,10 +2292,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             .put("selectedObjectId", activeObjectId ?: -1)
             .put("selectedAssemblyId", activeAssemblyId ?: "")
             .put("detailEditMode", detailEditMode)
-            .put("waterEnabled", waterEnabled)
-            .put("waterLevel", waterLevel.toDouble())
-            .put("waterSea", waterSea.toDouble())
-            .put("waterTsunami", waterTsunami.toDouble())
             .put("orthoMode", orthoMode)
         val objects = JSONArray()
         sceneObjects.forEach { obj ->
@@ -2240,12 +2378,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             activeObjectId = root.optInt("selectedObjectId", -1).takeIf { id -> sceneObjects.any { it.id == id } }
             activeAssemblyId = sceneObjects.firstOrNull { it.id == activeObjectId }?.assemblyId
             detailEditMode = root.optBoolean("detailEditMode", false) && activeAssemblyId != null
-            waterEnabled = root.optBoolean("waterEnabled", waterEnabled)
-            waterLevel = WaterSurface.sanitizeLevel(root.optDouble("waterLevel", waterLevel.toDouble()).toFloat())
-            waterSea = WaterSurface.sanitizeSea(root.optDouble("waterSea", waterSea.toDouble()).toFloat())
-            waterTsunami = WaterSurface.sanitizeTsunami(root.optDouble("waterTsunami", waterTsunami.toDouble()).toFloat())
             orthoMode = root.optBoolean("orthoMode", orthoMode)
-            refreshWaterButton()
             refreshIsoButton()
             syncSceneToNative()
             refreshObjectPicker()
@@ -2273,20 +2406,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun resetEverything() {
         beginEdit()
         sceneObjects.clear()
-        sceneObjects.addAll(listOf(
-            StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
-            StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
-            StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
-            StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
-            StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
-        ))
-        nextObjectId = 104
-        activeObjectId = 102
+        nextObjectId = 1
+        activeObjectId = null
+        activeAssemblyId = null
+        detailEditMode = false
         cameraYaw = 0.55f
         cameraPitch = 0.35f
         cameraZoom = 1.0f
         setCameraLookAt(0f, 0f, 0f, 4.2f / cameraZoom)
+        orthoMode = false
         transformAxis = 0
+        refreshIsoButton()
         syncSceneToNative()
         toolsDrawer?.visibility = View.VISIBLE
         toolsToggle?.text = "⌄"
@@ -2296,13 +2426,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         endEdit()
         updateHistoryControls()
         saveScene()
-        android.widget.Toast.makeText(this, "Сцена и камера сброшены", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "Пустая сцена готова", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun confirmResetEverything() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Сбросить всё?")
-            .setMessage("Текущие объекты, их положение и настройки камеры будут заменены стартовой сценой. Это действие можно отменить кнопкой «Отменить».")
+            .setMessage("Все объекты будут удалены, камера вернётся к исходному положению. Пустую сцену можно восстановить отменой.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Сбросить") { _, _ -> resetEverything() }
             .show()
@@ -2721,7 +2851,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         activeObjectId = objectId
         activeAssemblyId = target.assemblyId
         detailEditMode = detail && target.assemblyId != null
-        gizmoOverlay?.visibility = if (cameraControlMode) View.GONE else View.VISIBLE
+        if(componentMode!=null && target.meshData==null) {
+            componentMode=null;selectedComponentHit=null
+            componentModeButtons.forEachIndexed { i,b -> b.background=rounded(if(i==0) 0xff356b70.toInt() else 0xff414141.toInt(),8) }
+        }
+        selectedComponentHit=null;componentOverlay?.invalidate()
+        gizmoOverlay?.visibility = if (cameraControlMode || componentMode!=null) View.GONE else View.VISIBLE
         gizmoOverlay?.invalidate()
         val selected = selectedSceneObject()
         StudioDiagnostics.record(this, "SELECT", "Выбран объект #" + selected.id + " · " + selected.name + " · scale=" + inspectorNumber(selected.scale))
@@ -2756,6 +2891,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         activeObjectId=null
         activeAssemblyId=null
         detailEditMode=false
+        componentMode=null;selectedComponentHit=null;componentTouchActive=false
+        componentModeButtons.forEachIndexed { i,b -> b.background=rounded(if(i==0) 0xff356b70.toInt() else 0xff414141.toInt(),8) }
+        componentOverlay?.invalidate()
         refreshInspector()
         refreshMaterialInspector()
         refreshSelectionPanel()
