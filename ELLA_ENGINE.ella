@@ -13585,9 +13585,13 @@ class ProceduralModelingTest {
         assertEquals(0x004E4942,buffer.int)
     }
     @Test fun glbExporterRejectsEmptyOrInvalidScenes() {
-        assertFailsWith<IllegalArgumentException>{GlbExporter.export(emptyList())}
+        var emptyRejected=false
+        try { GlbExporter.export(emptyList()) } catch (_: IllegalArgumentException) { emptyRejected=true }
+        assertTrue(emptyRejected)
         val invalid=MeshData(name="invalid",positions=listOf(0f,0f,0f),indices=listOf(0,0,0))
-        assertFailsWith<IllegalArgumentException>{GlbExporter.export(listOf(GltfSceneObject("bad",invalid,0f,0f,0f,0f,0f,0f,1f)))}
+        var invalidRejected=false
+        try { GlbExporter.export(listOf(GltfSceneObject("bad",invalid,0f,0f,0f,0f,0f,0f,1f))) } catch (_: IllegalArgumentException) { invalidRejected=true }
+        assertTrue(invalidRejected)
     }
 
 }
