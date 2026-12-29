@@ -247,4 +247,16 @@ class ProceduralModelingTest {
         assertTrue(invalidRejected)
     }
 
+    @Test fun glbImporterRoundTripsEditableMeshAndNodeTransform() {
+        val mesh=ProceduralMeshFactory.roundedBox("roundtrip",1.2f,0.2f,1f,0.08f,4)
+        val bytes=GlbExporter.export(listOf(GltfSceneObject("Door leaf",mesh,1f,2f,3f,0f,0.2f,0f,1.5f,"wood")))
+        val imported=GlbImporter.parse(bytes)
+        assertEquals(1,imported.size)
+        assertEquals("Door leaf",imported[0].name)
+        assertEquals("wood",imported[0].materialName)
+        assertEquals(mesh.triangleCount,imported[0].mesh.triangleCount)
+        assertEquals(1f,imported[0].x,1e-5f);assertEquals(2f,imported[0].y,1e-5f);assertEquals(3f,imported[0].z,1e-5f)
+        assertTrue(imported[0].mesh.validate().isEmpty())
+    }
+
 }
