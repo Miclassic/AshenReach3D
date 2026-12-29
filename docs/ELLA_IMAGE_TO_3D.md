@@ -5,17 +5,18 @@
 Implemented now:
 - One image can be attached to Ella chat through Android Storage Access Framework; the image is decoded and downsampled to a bounded working bitmap.
 - The image is sent through the configured image-capable provider path only when the user sends the chat request.
-- Explicit image-to-model prompts receive extra instructions to interpret a single image or a multi-view sheet and create one editable assembly from procedural mesh components. This relies on the selected vision language model's output; it is not a dedicated reconstruction model.
+- Explicit four-view image-to-model prompts can split a wide four-column turnaround sheet or a 2×2 sheet into four ordered crops and send the crops as separate image inputs to the configured vision model. The original overview is retained for visual-review context.
+- Image-to-model prompts receive instructions to interpret the four crops as views of one object and create one editable assembly from procedural mesh components. This still relies on the selected vision language model's output; it is not a dedicated reconstruction model.
 - The Studio has vertex/edge/face picking and drag editing, plus GLB 2.0 import/export for the supported subset described in `docs/ELLA_3D_EDITOR_FOUNDATION.md`.
 
 Not implemented yet:
 - Persistent original-image/source-asset preservation and provenance metadata in a project.
-- Background segmentation/removal, alpha-mask editing, automatic crop detection, four-view alignment, orientation/landmark matching or manual mask repair.
+- Background segmentation/removal, alpha-mask editing, semantic panel detection for arbitrary layouts, four-view alignment, orientation/landmark matching or manual mask repair.
 - A dedicated single-image or multi-view 3D reconstruction provider that returns part-aware geometry.
-- A verified end-to-end four-view reconstruction result. The current workflow is image-guided procedural generation by a vision LLM; do not describe it as automatic multi-view mesh reconstruction.
+- A verified end-to-end four-view reconstruction result. The current crop-and-send step is input preparation only; it does not reconstruct or align geometry. The workflow remains image-guided procedural generation by a vision LLM; do not describe it as automatic multi-view mesh reconstruction.
 - A separate Asset Preview approval stage before scene insertion.
 
-The four-view reconstruction contract and acceptance criteria below remain roadmap requirements, not completed functionality.
+The crop-and-send preparation is implemented, but the complete four-view reconstruction contract and acceptance criteria below remain roadmap requirements, not completed functionality.
 
 ## User experience
 
@@ -54,7 +55,7 @@ ELLA должна показать ход работы и дать пользо�
 
 **Single-image generative reconstruction:** облачный provider создаёт кандидата mesh/texture для объектов со сложной формой. Результат проходит проверку и очистку перед импортом.
 
-**Multi-view reconstruction from one turnaround sheet:** пользователь загружает одно изображение с четырьмя видами: front, back, left, right. Анализатор выделяет четыре crop, сегментирует каждый ракурс с сохранением тёмных деталей, определяет ориентацию/зеркальность и landmarks, нормализует масштаб и pivot, проверяет согласованность позы и передаёт все виды провайдеру с документированной поддержкой multi-view input. Результат — одна polygon mesh с общей системой координат, а не четыре плоскости. Невидимые области являются генеративной оценкой и маркируются как inferred.
+**Multi-view reconstruction from one turnaround sheet:** пользователь загружает одно изображение с четырьмя видами: front, back, left, right. Текущая реализация подготовки запроса умеет делить широкую четырёхколоночную полосу на четыре crop, а квадратный/портретный лист — на сетку 2×2, и передавать панели модели отдельными image inputs в порядке чтения. Это не семантическая сегментация: автоматическое определение произвольных границ, выравнивание ракурсов, определение зеркальности/landmarks и нормализация pivot ещё не реализованы. Полноценный reconstruction provider с документированной поддержкой multi-view input ещё требуется. Результат — одна polygon mesh с общей системой координат, а не четыре плоскости. Невидимые области являются генеративной оценкой и маркируются как inferred.
 
 Одна фотография не содержит информации о скрытой стороне. Задняя часть двери, глубина профиля и размеры могут быть оценены или сгенерированы, но не должны выдаваться за достоверно восстановленные данные.
 
