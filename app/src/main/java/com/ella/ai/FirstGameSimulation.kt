@@ -28,7 +28,7 @@ data class FirstGameState(
 class FirstGameSimulation(
     val state: FirstGameState = FirstGameState(),
     initialWaterState: WaterState = WaterState(
-        level = -0.35f, seaState = 0.32f, tsunamiAmplitude = 0f,
+        level = -0.35f, seaState = 0.14f, tsunamiAmplitude = 0f,
         tsunamiCenter = -8f, tsunamiCenterVelocity = 0f
     )
 ) {
@@ -97,7 +97,7 @@ class FirstGameSimulation(
             state.message = "ОТЛИВ! Большая волна приближается. Уходи на плот!"
         }
         water.updateEnvironment(
-            level = -0.35f, seaState = if (t >= 55f) 0.62f else 0.32f,
+            level = -0.35f, seaState = if (t >= 55f) 0.42f else 0.14f,
             tsunamiAmplitude = amplitude,
             tsunamiCenter = if (state.waveStarted) water.state.tsunamiCenter else -8f,
             tsunamiCenterVelocity = if (t >= 55f && t < 122f) 0.42f else 0f
@@ -145,7 +145,9 @@ class FirstGameSimulation(
     }
 
     private fun onLand(x: Float = state.playerX, z: Float = state.playerZ) =
-        x in -4.08f..-0.35f && z in -3.22f..-0.16f && water.sample(x, z).surfaceHeight < 0.10f
+        (((x + 2.2f) / 2.12f) * ((x + 2.2f) / 2.12f) +
+            ((z + 1.7f) / 1.72f) * ((z + 1.7f) / 1.72f)) <= 0.88f &&
+            water.sample(x, z).surfaceHeight < 0.10f
 
     private fun updatePlayer(dt: Float, input: FirstGameInput) {
         if (state.onRaft) {

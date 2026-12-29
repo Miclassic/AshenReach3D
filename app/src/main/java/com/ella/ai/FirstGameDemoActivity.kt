@@ -60,8 +60,13 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
         window.statusBarColor=0xff0a1217.toInt();window.navigationBarColor=0xff0a1217.toInt()
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
+            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
         simulation=loadGame()
         buildWorld()
         buildUi()
@@ -107,11 +112,15 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
 
     private fun buildWorld(){
         NativeEngineBridge.nativeClearScene();NativeEngineBridge.nativeSetRaftInfluence(0f,0f,1f,0f)
-        NativeEngineBridge.nativeSetCameraMode(true);NativeEngineBridge.nativeSetCamera(0.62f,0.66f,1.12f)
-        NativeEngineBridge.nativeSetWater(true,-0.35f,0.32f,0f,-8f,0f)
-        NativeEngineBridge.nativeSetPointLight(-2.2f,3.8f,-2.2f,1f,0.72f,0.46f,1.25f,true)
-        primitive(1000,3,0f,-1.65f,0f,1f,0.16f,0.38f,0.24f,0.55f)
-        box(1001,-2.2f,-0.18f,-1.7f,1.82f,0.25f,1.46f,0.20f,0.42f,0.27f,0.48f)
+        NativeEngineBridge.nativeSetCameraMode(true);NativeEngineBridge.nativeSetCamera(0.42f,0.58f,1.22f)
+        NativeEngineBridge.nativeSetWater(true,-0.35f,0.14f,0f,-8f,0f)
+        NativeEngineBridge.nativeSetPointLight(-2.2f,3.8f,-2.2f,1f,0.72f,0.46f,0.72f,true)
+        buildIsland()
+        // Shore stones break the silhouette and make the waterline readable.
+        primitive(1030,1,-3.95f,0.02f,-1.15f,0.20f,0.30f,0.32f,0.30f,0.08f)
+        primitive(1031,1,-0.72f,0.00f,-2.05f,0.18f,0.29f,0.31f,0.28f,0.08f)
+        primitive(1032,1,-2.55f,-0.01f,-3.38f,0.16f,0.34f,0.35f,0.30f,0.08f)
+        primitive(1033,1,-1.05f,0.00f,-0.82f,0.17f,0.27f,0.30f,0.29f,0.08f)
         box(1002,-3.72f,0.06f,-2.7f,0.32f,0.13f,0.22f,0.36f,0.38f,0.34f,0.35f)
         box(1003,-0.78f,0.04f,-0.68f,0.26f,0.12f,0.32f,0.30f,0.40f,0.34f,0.35f)
         box(1010,-3.12f,0.48f,-1.58f,0.58f,0.48f,0.52f,0.48f,0.34f,0.22f,0.38f)
@@ -123,21 +132,80 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
         box(1100,-3.45f,0.18f,-2.55f,0.48f,0.12f,0.16f,0.40f,0.24f,0.13f,0.42f)
         primitive(1101,1,-1.05f,0.34f,-2.75f,0.30f,0.55f,0.14f,0.17f,0.46f)
         primitive(1102,2,-3.25f,0.30f,-0.62f,0.27f,0.17f,0.30f,0.48f,0.62f)
-        primitive(enemyBody,2,simulation.state.enemyX,0.70f,simulation.state.enemyZ,0.25f,0.42f,0.12f,0.08f,0.65f)
-        primitive(enemyHead,1,simulation.state.enemyX,1.16f,simulation.state.enemyZ,0.15f,0.48f,0.16f,0.12f,0.58f)
+        primitive(enemyBody,2,simulation.state.enemyX,0.70f,simulation.state.enemyZ,0.25f,0.34f,0.10f,0.07f,0.10f)
+        primitive(enemyHead,1,simulation.state.enemyX,1.16f,simulation.state.enemyZ,0.15f,0.48f,0.27f,0.17f,0.08f)
         box(1200,3.72f,-0.22f,-3.62f,0.68f,0.25f,0.68f,0.34f,0.38f,0.34f,0.32f)
         primitive(1201,2,3.72f,0.48f,-3.62f,0.12f,0.34f,0.16f,0.15f,0.58f)
         primitive(1202,1,3.72f,0.93f,-3.62f,0.21f,0.88f,0.52f,0.18f,0.9f)
         val s=simulation.state
-        primitive(playerBody,2,s.playerX,s.playerY,s.playerZ,0.22f,0.12f,0.30f,0.48f,0.58f)
-        primitive(playerHead,1,s.playerX,s.playerY+0.31f,s.playerZ,0.14f,0.64f,0.46f,0.30f,0.52f)
-        primitive(playerLegs,2,s.playerX,s.playerY-0.27f,s.playerZ,0.13f,0.18f,0.22f,0.20f,0.38f)
+        primitive(playerBody,2,s.playerX,s.playerY,s.playerZ,0.22f,0.12f,0.25f,0.34f,0.10f)
+        primitive(playerHead,1,s.playerX,s.playerY+0.31f,s.playerZ,0.14f,0.52f,0.34f,0.22f,0.08f)
+        primitive(playerLegs,2,s.playerX,s.playerY-0.27f,s.playerZ,0.13f,0.10f,0.12f,0.14f,0.08f)
         if(s.raftBuilt)createRaft();if(s.gardenBuilt)createGarden()
         NativeEngineBridge.nativeSetActiveObject(-1)
     }
 
     private fun primitive(id:Int,type:Int,x:Float,y:Float,z:Float,scale:Float,r:Float,g:Float,b:Float,intensity:Float){
-        NativeEngineBridge.nativeAddObject(id,x,y,z,scale,type);NativeEngineBridge.nativeSetObjectEmission(id,r,g,b,intensity)
+        NativeEngineBridge.nativeAddObject(id,x,y,z,scale,type)
+        // Primitive materials were being over-exposed by additive emission and read as white blobs.
+        NativeEngineBridge.nativeSetObjectEmission(id,r*0.42f,g*0.42f,b*0.42f,intensity.coerceIn(0f,0.16f))
+    }
+
+    /** Irregular raised island: a radial terrain mesh with sloped shore and submerged rock skirt. */
+    private fun buildIsland(){
+        val segments=40;val rings=9
+        val positions=ArrayList<Float>();val normals=ArrayList<Float>();val uvs=ArrayList<Float>()
+        val indices=ArrayList<Int>()
+        fun vertex(px:Float,py:Float,pz:Float,nx:Float,ny:Float,nz:Float){
+            positions.add(px);positions.add(py);positions.add(pz)
+            val length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(0.0001f)
+            normals.add(nx/length);normals.add(ny/length);normals.add(nz/length)
+            uvs.add(px/4.8f+0.5f);uvs.add(pz/4.0f+0.5f)
+        }
+        // Raised centre and an uneven, non-circular coast.
+        vertex(0f,0.38f,0f,0f,1f,0f)
+        for(r in 1..rings){
+            val t=r.toFloat()/rings
+            for(i in 0 until segments){
+                val angle=(i.toFloat()/segments)*Math.PI.toFloat()*2f
+                val irregular=1f+0.055f*sin(angle*3f+0.35f)+0.028f*sin(angle*7f-0.8f)
+                val radius=t*irregular
+                val px=2.12f*radius*cos(angle)
+                val pz=1.72f*radius*sin(angle)
+                val py=0.38f-0.20f*t+0.018f*sin(angle*5f+r*0.7f)*t
+                vertex(px,py,pz,-0.10f*cos(angle),1f,-0.10f*sin(angle))
+            }
+        }
+        for(i in 0 until segments){indices.add(0);indices.add(1+i);indices.add(1+(i+1)%segments)}
+        for(r in 0 until rings-1)for(i in 0 until segments){
+            val a=1+r*segments+i;val b=1+r*segments+(i+1)%segments
+            val c=a+segments;val d=b+segments
+            indices.add(a);indices.add(c);indices.add(b)
+            indices.add(b);indices.add(c);indices.add(d)
+        }
+        val bottomStart=positions.size/3
+        for(i in 0 until segments){
+            val angle=(i.toFloat()/segments)*Math.PI.toFloat()*2f
+            val irregular=1f+0.055f*sin(angle*3f+0.35f)+0.028f*sin(angle*7f-0.8f)
+            val px=2.12f*irregular*cos(angle);val pz=1.72f*irregular*sin(angle)
+            vertex(px,-0.48f,pz,cos(angle),0f,sin(angle))
+        }
+        val topEdge=1+(rings-1)*segments
+        for(i in 0 until segments){
+            val a=topEdge+i;val b=topEdge+(i+1)%segments
+            val c=bottomStart+i;val d=bottomStart+(i+1)%segments
+            indices.add(a);indices.add(c);indices.add(b)
+            indices.add(b);indices.add(c);indices.add(d)
+        }
+        NativeEngineBridge.nativeAddObject(1001,-2.2f,-0.18f,-1.7f,1f,0)
+        NativeEngineBridge.nativeSetObjectMesh(1001,positions.toFloatArray(),indices.toIntArray(),normals.toFloatArray(),uvs.toFloatArray())
+        NativeEngineBridge.nativeSetObjectTexture(1001,32,32,paintedTexture(1001))
+        NativeEngineBridge.nativeSetObjectEmission(1001,0.025f,0.045f,0.018f,0.04f)
+        // Small trees establish scale and give the island a readable silhouette.
+        primitive(1600,2,-3.25f,0.48f,-1.15f,0.11f,0.20f,0.12f,0.07f,0.05f)
+        primitive(1601,1,-3.25f,0.91f,-1.15f,0.39f,0.10f,0.24f,0.12f,0.04f)
+        primitive(1602,2,-1.30f,0.38f,-2.70f,0.09f,0.22f,0.13f,0.08f,0.05f)
+        primitive(1603,1,-1.30f,0.76f,-2.70f,0.31f,0.12f,0.27f,0.14f,0.04f)
     }
 
     private fun paintedTexture(id: Int): ByteArray {
@@ -220,21 +288,16 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
     private fun buildUi(){
         val root=FrameLayout(this).apply{setBackgroundColor(0xff081116.toInt())}
         surface=SurfaceView(this);surface.holder.addCallback(this);root.addView(surface,FrameLayout.LayoutParams(-1,-1))
-        val top=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(13),dp(10),dp(13),dp(10));background=panel(0xd91a252b.toInt(),14,0xff52656a.toInt())}
-        top.addView(TextView(this).apply{text="МЕЛКОВОДЬЕ  /  ПЕРВОЕ ДЕМО";textSize=11f;letterSpacing=0.12f;setTextColor(0xffc7d7d2.toInt());typeface=android.graphics.Typeface.DEFAULT_BOLD})
-        hud=TextView(this).apply{textSize=12f;setTextColor(Color.WHITE);setPadding(0,dp(5),0,0)}
-        objective=TextView(this).apply{textSize=13f;setTextColor(0xffffd18a.toInt());setPadding(0,dp(5),0,0);typeface=android.graphics.Typeface.DEFAULT_BOLD}
-        alert=TextView(this).apply{textSize=11f;setTextColor(0xffb7d5d4.toInt());setPadding(0,dp(3),0,0)}
+        val top=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(11),dp(7),dp(11),dp(7));background=panel(0xe51a252b.toInt(),12,0xff52656a.toInt())}
+        top.addView(TextView(this).apply{text="МЕЛКОВОДЬЕ";textSize=10f;letterSpacing=0.10f;setTextColor(0xffc7d7d2.toInt());typeface=android.graphics.Typeface.DEFAULT_BOLD})
+        hud=TextView(this).apply{textSize=10f;setTextColor(Color.WHITE);setPadding(0,dp(3),0,0)}
+        objective=TextView(this).apply{textSize=11f;setTextColor(0xffffd18a.toInt());setPadding(0,dp(3),0,0);typeface=android.graphics.Typeface.DEFAULT_BOLD}
+        alert=TextView(this).apply{textSize=10f;setTextColor(0xffb7d5d4.toInt());setPadding(0,dp(2),0,0);maxLines=2}
         top.addView(hud)
-        top.addView(TextView(this).apply {
-            text = "Стик: движение и руль · Действие: сбор и посадка · Удар: бой · Строить: плот и грядка"
-            textSize = 10f
-            setTextColor(0xffaebfba.toInt())
-            setPadding(0, dp(4), 0, dp(1))
-        })
+        
         top.addView(objective);top.addView(alert)
-        root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply{leftMargin=dp(10);rightMargin=dp(10);topMargin=dp(10)})
-        root.addView(MoveStick(),FrameLayout.LayoutParams(dp(124),dp(124),Gravity.BOTTOM or Gravity.START).apply{leftMargin=dp(12);bottomMargin=dp(16)})
+        root.addView(top,FrameLayout.LayoutParams(dp(420),-2,Gravity.TOP or Gravity.START).apply{leftMargin=dp(10);topMargin=dp(10)})
+        root.addView(MoveStick(),FrameLayout.LayoutParams(dp(108),dp(108),Gravity.BOTTOM or Gravity.START).apply{leftMargin=dp(12);bottomMargin=dp(12)})
         val actions=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.END;setPadding(dp(5),dp(5),dp(5),dp(5));background=panel(0x99202a30.toInt(),14)}
         fun button(label:String,action:()->Unit)=TextView(this).apply{
             text=label;textSize=11f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD
@@ -248,7 +311,7 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
         }
         row("ДЕЙСТВИЕ" to {simulation.interact()},"УДАР" to {simulation.attack()})
         row("СТРОИТЬ" to {simulation.build()},"ЕДА" to {simulation.eat()},"ВОДА" to {simulation.drink()})
-        root.addView(actions,FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(8);bottomMargin=dp(14)})
+        root.addView(actions,FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(8);bottomMargin=dp(10)})
         root.addView(button("↻"){restart()},FrameLayout.LayoutParams(dp(42),dp(42),Gravity.TOP or Gravity.END).apply{rightMargin=dp(16);topMargin=dp(16)})
         setContentView(root);updateHud()
     }
@@ -305,10 +368,10 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
             for(i in plants.indices){val x=-2.48f+(i%2)*0.62f;val z=-0.78f+(i/2)*0.32f
                 NativeEngineBridge.nativeSetObjectTransform(plants[i],x,0.28f+h*0.5f,z,0f,0f,0f,0.12f+s.gardenGrowth*0.08f)}
         }
-        val tx=if(s.onRaft)s.raftX else s.playerX;val ty=if(s.onRaft)s.raftY else s.playerY;val tz=if(s.onRaft)s.raftZ else s.playerZ
-        val yaw=0.62f;val pitch=0.66f;val d=6.8f;val cp=cos(pitch)
+        val tx=if(s.onRaft)s.raftX else s.playerX+0.22f;val ty=if(s.onRaft)s.raftY else s.playerY;val tz=if(s.onRaft)s.raftZ else s.playerZ
+        val yaw=0.42f;val pitch=0.58f;val d=5.6f;val cp=cos(pitch)
         NativeEngineBridge.nativeSetCameraPosition(tx+sin(yaw)*cp*d,ty+sin(pitch)*d,tz+cos(yaw)*cp*d)
-        NativeEngineBridge.nativeSetCamera(yaw,pitch,1.12f)
+        NativeEngineBridge.nativeSetCamera(yaw,pitch,1.22f)
         val w=simulation.water.state
         NativeEngineBridge.nativeSetWater(true,w.level,w.seaState,w.tsunamiAmplitude,w.tsunamiCenter,w.simulationTimeSeconds.toFloat())
     }
