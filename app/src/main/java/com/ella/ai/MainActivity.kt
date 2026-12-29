@@ -1400,6 +1400,16 @@ class MainActivity : Activity() {
                                 providerBody.put("provider", routing)
                             }
                             val serializedProviderBody = providerBody.toString()
+                            val safePayloadPreview = serializedProviderBody.replace(
+                                Regex("data:image/[^;]+;base64,[A-Za-z0-9+/=]+"),
+                                "[IMAGE BASE64 HIDDEN]"
+                            )
+                            runOnUiThread {
+                                appendLiveActivityLog(
+                                    "ФАКТИЧЕСКИЙ JSON PAYLOAD · $providerName · $modelId",
+                                    safePayloadPreview.take(24000) + if (safePayloadPreview.length > 24000) "\\n[показана первая часть JSON; размер полного payload будет указан ниже]" else ""
+                                )
+                            }
                             val payloadBytes = serializedProviderBody.toByteArray(Charsets.UTF_8)
                             val diagnosticMessages = providerBody.optJSONArray("messages") ?: JSONArray()
                             var systemChars = 0
@@ -1675,6 +1685,7 @@ class MainActivity : Activity() {
                     } else {
                         "\n\nЭто найденный интернет-референс. Отделяй наблюдения от предположений."
                     }
+                    runOnUiThread { appendLiveActivityLog("IMAGE TEXT PART · отправляемая инструкция к изображению", imageDescription) }
                     parts.put(JSONObject().put("type", "text").put("text", imageDescription))
                     try {
                         panelBitmaps.forEachIndexed { index, bitmap ->
