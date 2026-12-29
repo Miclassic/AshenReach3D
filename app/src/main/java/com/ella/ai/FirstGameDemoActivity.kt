@@ -117,7 +117,7 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
         box(1010,-3.12f,0.48f,-1.58f,0.58f,0.48f,0.52f,0.48f,0.34f,0.22f,0.38f)
         box(1011,-3.12f,1.02f,-1.58f,0.68f,0.12f,0.61f,0.20f,0.27f,0.32f,0.52f)
         box(1012,-2.62f,0.42f,-1.05f,0.12f,0.38f,0.12f,0.20f,0.20f,0.18f,0.2f)
-        primitive(1020,2,-1.08f,0.55f,-2.72f,0.19f,0.32f,0.20f,0.12f,0.42f)
+        primitive(1020,2,-1.08f,0.70f,-2.72f,0.38f,0.32f,0.20f,0.12f,0.42f)
         primitive(1021,1,-1.08f,1.34f,-2.72f,0.53f,0.14f,0.34f,0.16f,0.52f)
         primitive(1022,1,-1.43f,1.18f,-2.52f,0.31f,0.18f,0.36f,0.18f,0.48f)
         box(1100,-3.45f,0.18f,-2.55f,0.48f,0.12f,0.16f,0.40f,0.24f,0.13f,0.42f)
@@ -200,7 +200,7 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
         }
         fun row(vararg entries:Pair<String,()->Unit>){
             val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-            entries.forEach{line.addView(button(it.first,it.second),LinearLayout.LayoutParams(dp(70),dp(52)).apply{setMargins(dp(3),dp(3),dp(3),dp(3)})}
+            entries.forEach{line.addView(button(it.first,it.second),LinearLayout.LayoutParams(dp(70),dp(52)).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})}
             actions.addView(line)
         }
         row("ДЕЙСТВИЕ" to {simulation.interact()},"УДАР" to {simulation.attack()})

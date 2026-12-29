@@ -6,7 +6,7 @@ data class FirstGameInput(val moveX: Float = 0f, val moveY: Float = 0f)
 
 data class FirstGameState(
     var elapsedSeconds: Float = 0f,
-    var playerX: Float = -2.65f, var playerY: Float = 0.72f, var playerZ: Float = -1.72f,
+    var playerX: Float = -2.65f, var playerY: Float = 0.48f, var playerZ: Float = -1.72f,
     var playerHealth: Float = 100f, var stamina: Float = 100f,
     var hunger: Float = 100f, var thirst: Float = 100f,
     var wood: Int = 0, var food: Int = 1, var cleanWater: Int = 1,
@@ -140,7 +140,7 @@ class FirstGameSimulation(
         state.raftZ = (state.raftZ + state.raftVelocityZ * dt).coerceIn(-4.45f, 4.45f)
         if (state.onRaft) {
             state.playerX = state.raftX; state.playerZ = state.raftZ
-            state.playerY = state.raftY + 0.72f
+            state.playerY = state.raftY + 0.51f
         }
     }
 
@@ -150,7 +150,7 @@ class FirstGameSimulation(
     private fun updatePlayer(dt: Float, input: FirstGameInput) {
         if (state.onRaft) {
             state.playerX = state.raftX; state.playerZ = state.raftZ
-            state.playerY = state.raftY + 0.72f
+            state.playerY = state.raftY + 0.51f
             return
         }
         val mx = input.moveX.coerceIn(-1f, 1f)
@@ -160,7 +160,7 @@ class FirstGameSimulation(
         val speed = if (swimming) 1.15f else 2.05f
         state.playerX = (state.playerX + mx * speed * dt).coerceIn(-4.6f, 4.6f)
         state.playerZ = (state.playerZ + mz * speed * dt).coerceIn(-4.6f, 4.6f)
-        state.playerY = if (onLand()) 0.72f else water.sample(state.playerX, state.playerZ).surfaceHeight + 0.08f
+        state.playerY = if (onLand()) 0.48f else water.sample(state.playerX, state.playerZ).surfaceHeight + 0.08f
         if (swimming && magnitude > 0.05f) state.stamina = (state.stamina - 4.8f * dt).coerceAtLeast(0f)
         else if (!swimming) state.stamina = (state.stamina + 8.5f * dt).coerceAtMost(100f)
         else state.stamina = (state.stamina + 1.2f * dt).coerceAtMost(100f)
@@ -221,12 +221,12 @@ class FirstGameSimulation(
             state.onRaft = false
             state.playerX = (state.raftX - 0.92f).coerceIn(-4.5f, 4.5f)
             state.playerZ = state.raftZ
-            state.playerY = if (onLand()) 0.72f else water.sample(state.playerX, state.playerZ).surfaceHeight + 0.08f
+            state.playerY = if (onLand()) 0.48f else water.sample(state.playerX, state.playerZ).surfaceHeight + 0.08f
             state.message = "Ты спрыгнул с плота."; return true
         }
         if (state.raftBuilt && distance(state.playerX, state.playerZ, state.raftX, state.raftZ) < 1.55f) {
             state.onRaft = true; state.playerX = state.raftX; state.playerZ = state.raftZ
-            state.playerY = state.raftY + 0.72f
+            state.playerY = state.raftY + 0.51f
             state.message = "Ты на плоту. Джойстик теперь управляет его движением."; return true
         }
         if (state.enemyHealth > 0f && distance(state.playerX, state.playerZ, state.enemyX, state.enemyZ) < 1.05f) {
