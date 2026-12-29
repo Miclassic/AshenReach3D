@@ -1556,10 +1556,20 @@ class MainActivity : Activity() {
                                     allowPartial = imageModelingRequest && finishReason == "length"
                                 )
                                 val normalizedSceneActions = normalizedCompletion?.optJSONArray("scene_actions")
+                                val meshActionCount = normalizedSceneActions?.let { actions ->
+                                    (0 until actions.length()).count { index ->
+                                        actions.optJSONObject(index)?.optString("type") == "procedural_mesh"
+                                    }
+                                } ?: 0
+                                val allMeshActionsBuild = normalizedSceneActions != null &&
+                                    (0 until normalizedSceneActions.length())
+                                        .filter { normalizedSceneActions.optJSONObject(it)?.optString("type") == "procedural_mesh" }
+                                        .all { index ->
+                                            val action = normalizedSceneActions.optJSONObject(index) ?: return@all false
+                                            runCatching { ProceduralMeshFactory.fromAction(action) }.isSuccess
+                                        }
                                 val contentIsValidJson = if (imageModelingRequest) {
-                                    normalizedSceneActions != null && (0 until normalizedSceneActions.length()).count { index ->
-                                        normalizedSceneActions.optJSONObject(index)?.optString("type") == "procedural_mesh"
-                                    } >= 3
+                                    meshActionCount >= 3 && allMeshActionsBuild
                                 } else normalizedCompletion != null
                                 val recoverableTruncation = imageModelingRequest && finishReason == "length" && contentIsValidJson
                                 if (completion == null || choice == null || !contentIsPresent ||
