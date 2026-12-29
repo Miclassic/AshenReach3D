@@ -1025,8 +1025,9 @@ class MainActivity : Activity() {
         attempt("typed generic descriptor") { contentResolver.openTypedAssetFileDescriptor(uri, "*/*", null)?.createInputStream() }?.let { return it }
         attempt("asset descriptor") { contentResolver.openAssetFileDescriptor(uri, "r")?.createInputStream() }?.let { return it }
         attempt("file descriptor") { contentResolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) } }?.let { return it }
-        throw IllegalStateException("Не удалось открыть файл изображения (${uri.scheme}, ${uri.authority ?: "unknown"}). " +
-            failures.joinToString(" | ").ifBlank { "провайдер вернул пустой поток" })
+        val provider = uri.authority ?: "unknown"
+        val failureDetails = failures.joinToString(" | ").ifBlank { "провайдер вернул пустой поток" }
+        throw IllegalStateException("Не удалось открыть файл изображения (${uri.scheme}, $provider). $failureDetails")
     }
 
     private fun openImagePicker() {
@@ -1042,7 +1043,8 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(intent, imagePickerRequestCode)
         } catch (error: Exception) {
-            Toast.makeText(this, "Не удалось открыть выбор изображений: ${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
+            val reason = error.message ?: "ошибка"
+            Toast.makeText(this, "Не удалось открыть выбор изображений: $reason", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1093,7 +1095,8 @@ class MainActivity : Activity() {
                 decoded = null
             } catch (error: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, "Не удалось загрузить изображение: ${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
+                    val reason = error.message ?: "ошибка"
+                    Toast.makeText(this, "Не удалось загрузить изображение: $reason", Toast.LENGTH_LONG).show()
                 }
             } finally {
                 decoded?.takeIf { !it.isRecycled }?.recycle()
