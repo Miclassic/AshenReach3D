@@ -140,9 +140,37 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
         NativeEngineBridge.nativeAddObject(id,x,y,z,scale,type);NativeEngineBridge.nativeSetObjectEmission(id,r,g,b,intensity)
     }
 
+    private fun paintedTexture(id: Int): ByteArray {
+        val base = when {
+            id == 1001 || id == 1002 || id == 1003 -> intArrayOf(91, 112, 82)
+            id == 1010 -> intArrayOf(128, 83, 53)
+            id == 1011 -> intArrayOf(57, 75, 82)
+            id == 1012 -> intArrayOf(62, 44, 32)
+            id == 1100 -> intArrayOf(145, 102, 58)
+            id == 1200 -> intArrayOf(80, 101, 91)
+            id == raftDeck || id in 1421..1422 -> intArrayOf(146, 99, 58)
+            id == gardenBed -> intArrayOf(70, 50, 32)
+            else -> intArrayOf(116, 101, 78)
+        }
+        val pixels = ByteArray(32 * 32 * 4)
+        for (y in 0 until 32) for (x in 0 until 32) {
+            val hash = (x * 73 + y * 151 + id * 29) xor (x * y * 11)
+            val grain = ((hash and 255) - 127) * 0.10f
+            val brush = if ((y + id) % 8 == 0) -13f else if ((x + id * 3) % 19 == 0) 8f else 0f
+            val stroke = sin(x * 0.34f + sin(y * 0.21f + id) * 1.7f) * 10f
+            val shade = grain + brush + stroke
+            val k = (y * 32 + x) * 4
+            pixels[k] = (base[0] + shade).toInt().coerceIn(0, 255).toByte()
+            pixels[k + 1] = (base[1] + shade * 0.82f).toInt().coerceIn(0, 255).toByte()
+            pixels[k + 2] = (base[2] + shade * 0.62f).toInt().coerceIn(0, 255).toByte()
+            pixels[k + 3] = 0xff.toByte()
+        }
+        return pixels
+    }
+
     private fun box(id:Int,x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,r:Float,g:Float,b:Float,intensity:Float){
         NativeEngineBridge.nativeAddObject(id,x,y,z,1f,0)
-        val p=ArrayList<Float>(72);val n=ArrayList<Float>(72);val ix=ArrayList<Int>(36)
+        val p=ArrayList<Float>(72);val n=ArrayList<Float>(72);val uv=ArrayList<Float>(48);val ix=ArrayList<Int>(36)
         val faces=arrayOf(
             floatArrayOf(-hx,-hy,hz,hx,-hy,hz,hx,hy,hz,-hx,hy,hz,0f,0f,1f),
             floatArrayOf(hx,-hy,-hz,-hx,-hy,-hz,-hx,hy,-hz,hx,hy,-hz,0f,0f,-1f),
@@ -151,11 +179,19 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
             floatArrayOf(-hx,hy,hz,hx,hy,hz,hx,hy,-hz,-hx,hy,-hz,0f,1f,0f),
             floatArrayOf(-hx,-hy,-hz,hx,-hy,-hz,hx,-hy,hz,-hx,-hy,hz,0f,-1f,0f)
         )
+        val faceUv=floatArrayOf(0f,0f,1f,0f,1f,1f,0f,1f)
         for(f in faces){
-            for(v in 0..3){val k=v*3;p.add(f[k]);p.add(f[k+1]);p.add(f[k+2]);n.add(f[12]);n.add(f[13]);n.add(f[14])}
-            val base=p.size/3-4;ix.add(base);ix.add(base+1);ix.add(base+2);ix.add(base);ix.add(base+2);ix.add(base+3)
+            for(v in 0..3){
+                val k=v*3;p.add(f[k]);p.add(f[k+1]);p.add(f[k+2])
+                n.add(f[12]);n.add(f[13]);n.add(f[14])
+                uv.add(faceUv[v*2]);uv.add(faceUv[v*2+1])
+            }
+            val baseIndex=p.size/3-4
+            ix.add(baseIndex);ix.add(baseIndex+1);ix.add(baseIndex+2)
+            ix.add(baseIndex);ix.add(baseIndex+2);ix.add(baseIndex+3)
         }
-        NativeEngineBridge.nativeSetObjectMesh(id,p.toFloatArray(),ix.toIntArray(),n.toFloatArray(),FloatArray(0))
+        NativeEngineBridge.nativeSetObjectMesh(id,p.toFloatArray(),ix.toIntArray(),n.toFloatArray(),uv.toFloatArray())
+        NativeEngineBridge.nativeSetObjectTexture(id,32,32,paintedTexture(id))
         NativeEngineBridge.nativeSetObjectEmission(id,r,g,b,intensity)
     }
 
@@ -189,7 +225,14 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
         hud=TextView(this).apply{textSize=12f;setTextColor(Color.WHITE);setPadding(0,dp(5),0,0)}
         objective=TextView(this).apply{textSize=13f;setTextColor(0xffffd18a.toInt());setPadding(0,dp(5),0,0);typeface=android.graphics.Typeface.DEFAULT_BOLD}
         alert=TextView(this).apply{textSize=11f;setTextColor(0xffb7d5d4.toInt());setPadding(0,dp(3),0,0)}
-        top.addView(hud);top.addView(objective);top.addView(alert)
+        top.addView(hud)
+        top.addView(TextView(this).apply {
+            text = "Стик: движение и руль · Действие: сбор и посадка · Удар: бой · Строить: плот и грядка"
+            textSize = 10f
+            setTextColor(0xffaebfba.toInt())
+            setPadding(0, dp(4), 0, dp(1))
+        })
+        top.addView(objective);top.addView(alert)
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply{leftMargin=dp(10);rightMargin=dp(10);topMargin=dp(10)})
         root.addView(MoveStick(),FrameLayout.LayoutParams(dp(124),dp(124),Gravity.BOTTOM or Gravity.START).apply{leftMargin=dp(12);bottomMargin=dp(16)})
         val actions=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.END;setPadding(dp(5),dp(5),dp(5),dp(5));background=panel(0x99202a30.toInt(),14)}
