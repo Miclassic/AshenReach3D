@@ -15730,6 +15730,7 @@ class FirstGameSimulationTest {
         repeat(60) { s.advance(1f/60f) }
         assertTrue(s.state.playerHealth < health)
     }
+}
 @@@END
 @@@FILE {"path":"app/src/test/java/com/ella/ai/ProceduralModelingTest.kt","final_newline":true}
 package com.ella.ai
