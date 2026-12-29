@@ -1557,7 +1557,9 @@ class MainActivity : Activity() {
                                 )
                                 val normalizedSceneActions = normalizedCompletion?.optJSONArray("scene_actions")
                                 val contentIsValidJson = if (imageModelingRequest) {
-                                    normalizedSceneActions != null && (0 until normalizedSceneActions.length()).any { index ->
+                                    normalizedSceneActions != null && (0 until normalizedSceneActions.length()).count { index ->
+                                        normalizedSceneActions.optJSONObject(index)?.optString("type") == "procedural_mesh"
+                                    } >= 3
                                         normalizedSceneActions.optJSONObject(index)?.optString("type") == "procedural_mesh"
                                     }
                                 } else normalizedCompletion != null
@@ -2068,7 +2070,13 @@ class MainActivity : Activity() {
                 } else cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
-                var sceneActions = if (!ImageSceneActionPolicy.shouldApplySceneActions(imageForRequest != null, imageModelingRequest)) JSONArray() else SceneActionNormalizer.normalizeSceneActions(parsed.optJSONArray("scene_actions") ?: JSONArray())
+                val normalizedSceneActionsForDispatch = SceneActionNormalizer.normalizeSceneActions(parsed.optJSONArray("scene_actions") ?: JSONArray())
+                var sceneActions = if (!ImageSceneActionPolicy.shouldApplySceneActions(imageForRequest != null, imageModelingRequest)) JSONArray() else if (imageModelingRequest) {
+                    JSONArray().apply { for (index in 0 until normalizedSceneActionsForDispatch.length()) {
+                        val action = normalizedSceneActionsForDispatch.optJSONObject(index) ?: continue
+                        if (action.optString("type") == "procedural_mesh") put(action)
+                    } }
+                } else normalizedSceneActionsForDispatch
                 val actionTypes = (0 until sceneActions.length()).mapNotNull { sceneActions.optJSONObject(it)?.optString("type") }
                 runOnUiThread {
                     appendLiveActivityLog(
