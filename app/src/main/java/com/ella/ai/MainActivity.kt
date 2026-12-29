@@ -991,7 +991,7 @@ class MainActivity : Activity() {
         val container = liveActivityLog ?: return
         val stamp = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault())
             .format(java.util.Date())
-        val fullEntry = "[$stamp] $label\\n$message"
+        val fullEntry = "[$stamp] $label\n$message"
         liveTraceEntries.add(fullEntry)
         liveTraceDialogContainer?.let { trace ->
             trace.addView(TextView(this).apply {
@@ -1407,7 +1407,7 @@ class MainActivity : Activity() {
                             runOnUiThread {
                                 appendLiveActivityLog(
                                     "ФАКТИЧЕСКИЙ JSON PAYLOAD · $providerName · $modelId",
-                                    safePayloadPreview.take(24000) + if (safePayloadPreview.length > 24000) "\\n[показана первая часть JSON; размер полного payload будет указан ниже]" else ""
+                                    safePayloadPreview.take(24000) + if (safePayloadPreview.length > 24000) "\n[показана первая часть JSON; размер полного payload будет указан ниже]" else ""
                                 )
                             }
                             val payloadBytes = serializedProviderBody.toByteArray(Charsets.UTF_8)
