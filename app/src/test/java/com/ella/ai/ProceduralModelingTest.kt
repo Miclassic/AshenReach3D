@@ -228,7 +228,7 @@ class ProceduralModelingTest {
     }
 
     @Test fun glbExporterWritesValidContainerAndSceneGraph() {
-        val mesh=ProceduralMeshFactory.roundedBox("export cube",1f,2f,0.5f,0.04f,2)
+        val mesh=ProceduralMeshFactory.roundedBox("export cube",1.2f,0.2f,1f,0.08f,4)
         val bytes=GlbExporter.export(listOf(GltfSceneObject("Door leaf",mesh,1f,2f,3f,0f,0.2f,0f,1.5f,"wood")))
         val buffer=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         assertEquals(0x46546C67,buffer.int);assertEquals(2,buffer.int);assertEquals(bytes.size,buffer.int)
