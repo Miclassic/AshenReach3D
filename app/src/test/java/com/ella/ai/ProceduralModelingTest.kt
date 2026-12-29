@@ -193,7 +193,7 @@ class ProceduralModelingTest {
         val mesh = ProceduralMeshFactory.roundedBox("face", 1f, 1f, 1f, 0f, 1)
         val moved = MeshEditOperations.editComponent(mesh, "move_face", elementIndex = 0, delta = listOf(0f, 0.1f, 0f))
         assertTrue(moved.validate().isEmpty())
-        val extruded = MeshEditOperations.editComponent(mesh, "extrude_face", elementIndex = 0, delta = listOf(0f, 0.2f, 0f))
+        val extruded = MeshEditOperations.editComponent(mesh, "extrude_face", elementIndex = 0, delta = listOf(0.2f, 0f, 0f))
         assertEquals(mesh.triangleCount + 6, extruded.triangleCount)
         assertEquals(0, MeshQualityAnalyzer.inspect(extruded).boundaryEdges)
         assertEquals(0, MeshQualityAnalyzer.inspect(extruded).nonManifoldEdges)
