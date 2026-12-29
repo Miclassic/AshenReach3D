@@ -1328,6 +1328,10 @@ class MainActivity : Activity() {
                                 if (ProviderDiagnosticsFormatter.shouldStripReasoning(providerName)) {
                                     providerBody.remove("reasoning")
                                 }
+                                // Groq's Qwen vision endpoint can reject constrained JSON decoding
+                                // with failed_generation; the system prompt still requires JSON and
+                                // the dispatcher validates/extracts it before accepting a response.
+                                if (imageRequest) providerBody.remove("response_format")
                                 val tokenBudget = providerBody.optInt("max_tokens", providerBody.optInt("max_completion_tokens", 0))
                                 providerBody.remove("max_tokens")
                                 if (tokenBudget > 0) providerBody.put("max_completion_tokens", tokenBudget)
@@ -1552,14 +1556,16 @@ class MainActivity : Activity() {
                 val imageModelingRequest = imageForRequest != null && Regex(
                     "(?iu)(создай|создать|сделай|сделать|построй|построить|смоделируй|сгенерируй|create|make|build|model).*?(3d|3\\s*d|модел|объект|mesh)"
                 ).containsMatchIn(prompt)
-                val fourViewModelingRequest = imageModelingRequest && imageForModel?.let {
+                val fourViewImageRequest = imageForRequest != null && imageForModel?.let {
                     MultiViewSheetLayout.isFourViewRequest(prompt, it.width, it.height)
                 } == true
-                val multiViewPanels: List<MultiViewPanel> = if (fourViewModelingRequest) {
+                val fourViewModelingRequest = imageModelingRequest && fourViewImageRequest
+                val multiViewPanels: List<MultiViewPanel> = if (fourViewImageRequest) {
                     imageForModel?.let { MultiViewSheetLayout.panels(it.width, it.height) } ?: emptyList()
                 } else emptyList()
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null && imageModelingRequest) "\n\nВНИМАНИЕ: пользователь просит создать редактируемую 3D-модель по приложенному изображению. Сначала определи, является ли оно одним ракурсом или листом с несколькими видами. Если видны front/back/left/right или другие ракурсы одного объекта, сопоставь их как виды ОДНОГО объекта, используй общие пропорции и систему координат; не создавай отдельные плоскости или четыре несвязанных модели. Построй одну связную polygon mesh-сборку через несколько осмысленных procedural_mesh-компонентов с одним assembly_id. Включай конструктивно обоснованные детали и реальные профили; используй rounded_box/beveled_box, ellipsoid, torus, lathe, sweep и extrude там, где они подходят. Не заменяй сложный объект примитивным кубом или случайной сеткой кубов. Разделяй действительно независимые части отдельными редактируемыми mesh-компонентами. Размеры и невидимые участки оценивай осторожно; предположительные детали перечисли в details и не выдавай их за достоверно восстановленные. Если изображение недостаточно понятно или геометрии не хватает, не создавай заглушку — объясни ограничение и верни пустые scene_actions." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
-                val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
+                val isStandaloneVisualAnalysis = imageForRequest != null && !imageModelingRequest && !isViewportReview
+                val userContent = if (isViewportReview || isStandaloneVisualAnalysis) (prompt.take(1500) + visualInstruction).take(1900)
                     else boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
                 if (!isViewportReview) {
                     runOnUiThread {
@@ -1582,6 +1588,10 @@ class MainActivity : Activity() {
                             "\n\nЭто лист одного персонажа/объекта с четырьмя ракурсами. Ниже переданы четыре отдельные обрезанные панели в порядке чтения: " +
                             multiViewPanels.mapIndexed { index, panel -> "вид ${index + 1} (${panel.width}×${panel.height})" }.joinToString(", ") +
                             ". Это четыре вида ОДНОГО объекта, а не разные объекты. Сопоставь пропорции и соответствующие части между видами."
+                        fourViewImageRequest -> userContent +
+                            "\n\nЭто один лист с четырьмя ракурсами ОДНОГО объекта/персонажа. Ниже переданы четыре отдельные панели в порядке чтения: " +
+                            multiViewPanels.mapIndexed { index, panel -> "вид \${index + 1} (\${panel.width}×\${panel.height})" }.joinToString(", ") +
+                            ". Сопоставь видимые детали между видами. Отделяй наблюдения от предположений и явно перечисли скрытые/неразличимые области."
                         imageForRequest != null -> userContent + "\n\nЭто изображение-референс, загруженное пользователем. Описывай только видимое."
                         directImageBitmap != null -> userContent + "\n\nЭто изображение по прямой ссылке пользователя. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
                         else -> userContent + "\n\nЭто найденный интернет-референс. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
@@ -1589,8 +1599,8 @@ class MainActivity : Activity() {
                     parts.put(JSONObject().put("type", "text").put("text", imageDescription))
                     try {
                         panelBitmaps.forEachIndexed { index, panelBitmap ->
-                            val maxSide = if (isViewportReview) 768 else if (fourViewModelingRequest) 1024 else 1440
-                            val quality = if (isViewportReview) 55 else if (fourViewModelingRequest) 78 else 82
+                            val maxSide = if (isViewportReview) 768 else if (fourViewImageRequest) 1024 else 1440
+                            val quality = if (isViewportReview) 55 else if (fourViewImageRequest) 78 else 82
                             val scaled = if (panelBitmap.width > maxSide || panelBitmap.height > maxSide) {
                                 val factor = maxSide.toFloat() / maxOf(panelBitmap.width, panelBitmap.height)
                                 Bitmap.createScaledBitmap(
@@ -1609,7 +1619,7 @@ class MainActivity : Activity() {
                             parts.put(JSONObject().put("type", "image_url").put(
                                 "image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)
                             ))
-                            if (index == 0 && !fourViewModelingRequest) reviewImageBase64 = encoded
+                            if (index == 0 && !fourViewImageRequest) reviewImageBase64 = encoded
                             encodedImageInfo = if (encodedImageInfo == "нет") {
                                 "${scaled.width}×${scaled.height}, JPEG=${bytes.size()} байт"
                             } else {
@@ -1617,7 +1627,7 @@ class MainActivity : Activity() {
                             }
                             if (scaled !== panelBitmap) scaled.recycle()
                         }
-                        if (fourViewModelingRequest) {
+                        if (fourViewImageRequest) {
                             val overview = ByteArrayOutputStream()
                             val overviewScale = minOf(1f, 1024f / maxOf(imageForModel.width, imageForModel.height).toFloat())
                             val overviewBitmap = if (overviewScale < 1f) Bitmap.createScaledBitmap(
@@ -1645,15 +1655,17 @@ class MainActivity : Activity() {
                 } else userMessage.put("content", userContent)
                 val requestSystem = if (isViewportReview) {
                     "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
+                } else if (isStandaloneVisualAnalysis) {
+                    """Ты — Ella, анализируешь изображение пользователя. Отвечай по-русски. Укажи главный объект, видимые детали, материалы/цвета, ракурсы и то, что скрыто или неразличимо. Если переданы четыре панели, считай их видами одного объекта и сопоставляй соответствующие части. Не выдумывай невидимые детали. Верни только JSON: {"reply":"краткий вывод","important":"главное наблюдение","watch":"неизвестные/скрытые области","details":"структурированный визуальный разбор","actions":[],"scene_actions":[],"memory_candidates":[]}."""
                 } else system
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
-                if (!isViewportReview) {
+                if (!isViewportReview && !isStandaloneVisualAnalysis) {
                     val history = recentConversationMessages()
                     for (i in 0 until history.length()) messages.put(history.getJSONObject(i))
                 }
                 messages.put(userMessage)
                 // Keep completion budgets bounded for free OpenRouter routing.
-                val outputTokenBudget = if (imageModelingRequest) 3200 else if (imageForModel != null) 1400 else 2000
+                val outputTokenBudget = if (imageModelingRequest) 3200 else if (imageForModel != null) 1100 else 2000
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                     .put("response_format", JSONObject().put("type", "json_object"))
@@ -1679,7 +1691,7 @@ class MainActivity : Activity() {
                     if (requestImageBase64.isEmpty()) throw Exception("IMAGE_RETRY_SOURCE_UNAVAILABLE")
                     val retryParts = JSONArray().put(JSONObject().put("type", "text").put(
                         "text", userContent.take(1800) +
-                            if (fourViewModelingRequest) "\n\nПовторная облегчённая отправка: те же четыре отдельные панели одного объекта, уменьшенные для проверки. Не смешивай ракурсы и не делай выводов по отсутствующим деталям."
+                            if (fourViewImageRequest) "\n\nПовторная облегчённая отправка: те же четыре отдельные панели одного объекта, уменьшенные для проверки. Не смешивай ракурсы и не делай выводов по отсутствующим деталям."
                             else "\n\nПовторная облегчённая проверка изображения. Если лимит снова превышен, не делай выводов."
                     ))
                     requestImageBase64.forEachIndexed { index, encoded ->
@@ -1715,7 +1727,7 @@ class MainActivity : Activity() {
                         .put("messages", JSONArray()
                             .put(JSONObject().put("role", "system").put("content", requestSystem))
                             .put(JSONObject().put("role", "user").put("content", retryParts)))
-                        .put("temperature", 0.2).put("max_tokens", if (fourViewModelingRequest) 1800 else 600)
+                        .put("temperature", 0.2).put("max_tokens", if (fourViewImageRequest) 1100 else 600)
                         .put("response_format", JSONObject().put("type", "json_object"))
                     val reducedImageRetryProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
                     val retryResult = executeProviderRequest(
