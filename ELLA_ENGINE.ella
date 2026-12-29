@@ -3364,7 +3364,7 @@ android {
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
     <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="Ella Engine" android:usesCleartextTraffic="false">
-        <activity android:name=".FirstGameDemoActivity" android:exported="false" />
+        <activity android:name=".FirstGameDemoActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".EngineStudioActivity" android:exported="false" android:launchMode="singleTop"/>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -10463,9 +10463,12 @@ class FirstGameSimulation(
         state.playerX = (state.playerX + mx * speed * dt).coerceIn(-4.6f, 4.6f)
         state.playerZ = (state.playerZ + mz * speed * dt).coerceIn(-4.6f, 4.6f)
         state.playerY = if (onLand()) 0.48f else water.sample(state.playerX, state.playerZ).surfaceHeight + 0.08f
-        if (swimming && magnitude > 0.05f) state.stamina = (state.stamina - 4.8f * dt).coerceAtLeast(0f)
-        else if (!swimming) state.stamina = (state.stamina + 8.5f * dt).coerceAtMost(100f)
-        else state.stamina = (state.stamina + 1.2f * dt).coerceAtMost(100f)
+        if (swimming) {
+            val drainRate = if (magnitude > 0.05f) 4.8f else 1.2f
+            state.stamina = (state.stamina - drainRate * dt).coerceAtLeast(0f)
+        } else {
+            state.stamina = (state.stamina + 8.5f * dt).coerceAtMost(100f)
+        }
         if (swimming && state.stamina <= 0f) state.playerHealth -= 5.5f * dt
     }
 
@@ -15717,6 +15720,16 @@ class FirstGameSimulationTest {
         assertEquals(x,s.state.playerX,0f); assertFalse(s.state.gameOver)
     }
 }
+
+    @Test fun idleSwimmingConsumesStaminaAndZeroStaminaCausesDrowningDamage() {
+        val s=FirstGameSimulation(); s.state.playerX=4.2f; s.state.playerZ=4.2f; s.state.stamina=10f
+        repeat(60) { s.advance(1f/60f) }
+        assertTrue(s.state.stamina < 10f)
+        s.state.stamina=0f
+        val health=s.state.playerHealth
+        repeat(60) { s.advance(1f/60f) }
+        assertTrue(s.state.playerHealth < health)
+    }
 @@@END
 @@@FILE {"path":"app/src/test/java/com/ella/ai/ProceduralModelingTest.kt","final_newline":true}
 package com.ella.ai
