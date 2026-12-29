@@ -259,4 +259,19 @@ class ProceduralModelingTest {
         assertTrue(imported[0].mesh.validate().isEmpty())
     }
 
+    @Test fun doorAssemblyBuildsSeparateEditableComponents() {
+        val parts=DoorAssemblyFactory.create(DoorSpec(name="Oak door",width=0.9f,height=2.1f,panelCount=2,hingeCount=3))
+        assertTrue(parts.size>=25)
+        assertTrue(parts.any{it.name=="Door leaf"})
+        assertTrue(parts.any{it.name.contains("Hinge")})
+        assertTrue(parts.any{it.name.contains("Handle")})
+        assertTrue(parts.any{it.material=="metal"})
+        assertTrue(parts.all{it.mesh.validate().isEmpty()})
+    }
+    @Test fun doorAssemblyRejectsImpossibleDimensions() {
+        var rejected=false
+        try{DoorAssemblyFactory.create(DoorSpec(width=3f))}catch(_:IllegalArgumentException){rejected=true}
+        assertTrue(rejected)
+    }
+
 }
