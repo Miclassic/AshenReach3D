@@ -9,9 +9,9 @@ class FirstGameSimulationTest {
         repeat(60) { a.advance(1f/60f,FirstGameInput(moveX=1f)); b.advance(1f/60f,FirstGameInput(moveX=1f)) }
         assertEquals(a.state.playerX,b.state.playerX,1e-6f); assertTrue(a.state.playerX > -2.65f)
     }
-    @Test fun raiderDropsSuppliesAfterFourHits() {
+    @Test fun raiderDropsSuppliesAfterThreeHits() {
         val s=FirstGameSimulation(); s.state.playerX=-0.72f; s.state.playerZ=-1.55f
-        repeat(3) { if(it>0)s.advance(0.5f); assertTrue(s.attack()) }
+        repeat(3) { if(it>0)repeat(5){s.advance(0.1f)}; assertTrue(s.attack()) }
         assertEquals(0f,s.state.enemyHealth,0f); assertEquals(2,s.state.wood); assertEquals(2,s.state.food)
     }
     @Test fun driftwoodPaysForRaftAndModule() {
