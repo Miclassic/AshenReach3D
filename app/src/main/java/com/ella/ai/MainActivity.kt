@@ -1455,6 +1455,18 @@ class MainActivity : Activity() {
                             }
                             val retryAfter = parseRetryAfterMillis(requestConnection.getHeaderField("Retry-After"))
                             if (responseCode == 429) {
+                                val upstreamRateLimited = providerName == "OpenRouter" &&
+                                    responseBody.contains("temporarily rate-limited upstream", ignoreCase = true)
+                                if (upstreamRateLimited && allowTransientRetry) {
+                                    val retryDelay = (retryAfter ?: 2500L).coerceIn(1000L, 8000L)
+                                    runOnUiThread {
+                                        appendLiveActivityLog("ПОВТОР", "OpenRouter сообщил о временном лимите бесплатного upstream. Повторяю один раз через ${retryDelay / 1000} сек.", true)
+                                    }
+                                    Thread.sleep(retryDelay)
+                                    return executeProviderRequest(
+                                        requestBody, allowReducedPayloadRetry, "Groq", false, purpose
+                                    )
+                                }
                                 providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + (retryAfter ?: 30000L)
                             } else if (responseCode in listOf(502, 503, 504)) {
                                 providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(providerName, modelId)] = System.currentTimeMillis() + maxOf(2000L, retryAfter ?: 0L)
