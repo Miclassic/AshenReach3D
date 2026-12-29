@@ -10404,7 +10404,7 @@ class FirstGameSimulation(
     }
 
     private fun onLand(x: Float = state.playerX, z: Float = state.playerZ) =
-        x in -4.08f..-0.35f && z in -3.22f..-0.16f
+        x in -4.08f..-0.35f && z in -3.22f..-0.16f && water.sample(x, z).surfaceHeight < 0.10f
 
     private fun updatePlayer(dt: Float, input: FirstGameInput) {
         if (state.onRaft) {
@@ -10499,7 +10499,7 @@ class FirstGameSimulation(
             state.berriesAvailable = false; state.food += 2
             state.message = "Собраны ягоды: +2 еды."; return true
         }
-        if (state.waterBarrelAvailable && distance(state.playerX, state.playerZ, -3.25f, -0.62f) < 1.18f) {
+        if (state.waterBarrelAvailable && distance(state.playerX, state.playerZ, -3.25f, -0.62f) < 0.78f) {
             state.waterBarrelAvailable = false; state.cleanWater += 2
             state.message = "Найдена чистая вода: +2 запаса."; return true
         }
@@ -10562,13 +10562,41 @@ class FirstGameSimulation(
     fun applyOfflineProgress(seconds: Float) {
         if (!seconds.isFinite() || seconds <= 0f || state.gameOver || state.gameCompleted) return
         val elapsed = seconds.coerceIn(0f, 6f * 60f * 60f)
+        val previousWorldTime = state.elapsedSeconds
         state.elapsedSeconds += elapsed
         state.hunger = (state.hunger - elapsed * 0.022f).coerceAtLeast(0f)
         state.thirst = (state.thirst - elapsed * 0.038f).coerceAtLeast(0f)
         if (state.hunger <= 0f) state.playerHealth -= elapsed * 0.001f
         if (state.thirst <= 0f) state.playerHealth -= elapsed * 0.0018f
+        val exposedSeconds = (min(state.elapsedSeconds, 98f) - max(previousWorldTime, 68f)).coerceAtLeast(0f)
+        if (!state.onRaft) {
+            state.playerHealth -= exposedSeconds * 1.35f
+            state.stamina = (state.stamina - exposedSeconds * 2.8f).coerceAtLeast(0f)
+        } else if (state.raftModules == 0) {
+            state.playerHealth -= exposedSeconds * 0.18f
+        }
         if (state.gardenBuilt && state.gardenWatered)
             state.gardenGrowth = (state.gardenGrowth + elapsed / 90f).coerceAtMost(1f)
+        val activeWaveSeconds = (min(state.elapsedSeconds, 122f) - max(previousWorldTime, 55f)).coerceAtLeast(0f)
+        val t = state.elapsedSeconds
+        val amplitude = when {
+            t < 55f -> 0f
+            t < 68f -> 0.45f * ((t - 55f) / 13f)
+            t < 96f -> 1.85f
+            t < 122f -> 1.85f * (1f - (t - 96f) / 26f)
+            else -> 0f
+        }.coerceAtLeast(0f)
+        val oldWater = water.state
+        water.reset(oldWater.copy(
+            seaState = if (t >= 55f) 0.62f else 0.32f,
+            tsunamiAmplitude = amplitude,
+            tsunamiCenter = oldWater.tsunamiCenter + activeWaveSeconds * 0.42f,
+            tsunamiCenterVelocity = if (t >= 55f && t < 122f) 0.42f else 0f,
+            simulationTimeSeconds = oldWater.simulationTimeSeconds + elapsed
+        ))
+        if (t >= 55f) state.waveStarted = true
+        if (t > 99f && !state.waveSurvived && state.playerHealth > 0f)
+            state.waveSurvived = state.raftBuilt && (state.onRaft || state.raftModules > 0)
         state.playerHealth = state.playerHealth.coerceAtLeast(0f)
         if (state.playerHealth <= 0f) {
             state.gameOver = true; state.message = "Во время отсутствия ты потерял сознание. Начни новое прохождение."
@@ -15598,9 +15626,9 @@ class FirstGameSimulationTest {
         repeat(60) { a.advance(1f/60f,FirstGameInput(moveX=1f)); b.advance(1f/60f,FirstGameInput(moveX=1f)) }
         assertEquals(a.state.playerX,b.state.playerX,1e-6f); assertTrue(a.state.playerX > -2.65f)
     }
-    @Test fun raiderDropsSuppliesAfterFourHits() {
+    @Test fun raiderDropsSuppliesAfterThreeHits() {
         val s=FirstGameSimulation(); s.state.playerX=-0.72f; s.state.playerZ=-1.55f
-        repeat(3) { if(it>0)s.advance(0.5f); assertTrue(s.attack()) }
+        repeat(3) { if(it>0)repeat(5){s.advance(0.1f)}; assertTrue(s.attack()) }
         assertEquals(0f,s.state.enemyHealth,0f); assertEquals(2,s.state.wood); assertEquals(2,s.state.food)
     }
     @Test fun driftwoodPaysForRaftAndModule() {
