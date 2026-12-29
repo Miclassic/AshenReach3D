@@ -16449,5 +16449,346 @@ class EllaSourceBundleTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main()@@@FILE {"path":"app/src/main/java/com/ella/ai/MeshComponentPicker.kt","final_newline":true}
+package com.ella.ai
+
+import kotlin.math.*
+
+enum class MeshComponentMode { VERTEX, EDGE, FACE }
+data class MeshComponentHit(val mode: MeshComponentMode, val elementIndex: Int, val vertexIndices: List<Int>, val depth: Float, val distancePixels: Float)
+
+/** CPU-side viewport component picking using the same transform order as the Vulkan renderer. */
+object MeshComponentPicker {
+    data class ScreenPoint(val x: Float, val y: Float, val depth: Float)
+    private data class V3(val x: Float, val y: Float, val z: Float)
+
+    fun projectVertex(mesh: MeshData, vertexIndex: Int, transform: GizmoTransform, camera: GizmoCamera, width: Int, height: Int): ScreenPoint? {
+        if (vertexIndex !in 0 until mesh.vertexCount || width <= 0 || height <= 0) return null
+        val i = vertexIndex * 3
+        return projectWorld(transformPoint(V3(mesh.positions[i], mesh.positions[i+1], mesh.positions[i+2]), transform), camera, width, height)
+    }
+
+    fun pick(mesh: MeshData, transform: GizmoTransform, camera: GizmoCamera, width: Int, height: Int,
+             sx: Float, sy: Float, mode: MeshComponentMode, tolerance: Float): MeshComponentHit? {
+        if (mesh.validate().isNotEmpty() || width <= 0 || height <= 0 || !sx.isFinite() || !sy.isFinite() || tolerance <= 0f) return null
+        val points = (0 until mesh.vertexCount).map { projectVertex(mesh, it, transform, camera, width, height) }
+        return when (mode) {
+            MeshComponentMode.VERTEX -> {
+                var best: MeshComponentHit? = null
+                points.forEachIndexed { index, p -> if (p != null) {
+                    val d = hypot(p.x-sx,p.y-sy)
+                    if (d <= tolerance && (best == null || p.depth < best!!.depth || (abs(p.depth-best!!.depth)<1e-4f && d<best!!.distancePixels)))
+                        best = MeshComponentHit(mode,index,listOf(index),p.depth,d)
+                } }
+                best
+            }
+            MeshComponentMode.EDGE -> {
+                val edges = linkedMapOf<Long,Pair<Int,Int>>()
+                for (i in mesh.indices.indices step 3) for (j in 0..2) {
+                    val a=mesh.indices[i+j]; val b=mesh.indices[i+(j+1)%3]
+                    val lo=minOf(a,b); val hi=maxOf(a,b)
+                    edges[(lo.toLong() shl 32) or (hi.toLong() and 0xffffffffL)] = lo to hi
+                }
+                var best: MeshComponentHit? = null
+                edges.values.forEach { (a,b) ->
+                    val p=points[a]; val q=points[b]
+                    if (p!=null && q!=null) {
+                        val vx=q.x-p.x; val vy=q.y-p.y; val l2=vx*vx+vy*vy
+                        val t=if(l2<=1e-8f) 0f else (((sx-p.x)*vx+(sy-p.y)*vy)/l2).coerceIn(0f,1f)
+                        val d=hypot(sx-(p.x+vx*t),sy-(p.y+vy*t)); val depth=p.depth+(q.depth-p.depth)*t
+                        if(d<=tolerance && (best==null || depth<best!!.depth || (abs(depth-best!!.depth)<1e-4f && d<best!!.distancePixels)))
+                            best=MeshComponentHit(mode,-1,listOf(a,b),depth,d)
+                    }
+                }
+                best
+            }
+            MeshComponentMode.FACE -> {
+                var best: MeshComponentHit? = null
+                for(i in mesh.indices.indices step 3) {
+                    val ids=listOf(mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2])
+                    val a=points[ids[0]]?:continue; val b=points[ids[1]]?:continue; val c=points[ids[2]]?:continue
+                    val den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y)
+                    if(abs(den)<1e-6f) continue
+                    val u=((b.y-c.y)*(sx-c.x)+(c.x-b.x)*(sy-c.y))/den
+                    val v=((c.y-a.y)*(sx-c.x)+(a.x-c.x)*(sy-c.y))/den
+                    val w=1f-u-v
+                    if(u>=-0.015f && v>=-0.015f && w>=-0.015f) {
+                        val depth=u*a.depth+v*b.depth+w*c.depth
+                        if(best==null || depth<best!!.depth) best=MeshComponentHit(mode,i/3,ids,depth,0f)
+                    }
+                }
+                best
+            }
+        }
+    }
+
+    fun screenDeltaToLocal(dxPixels: Float, dyPixels: Float, depth: Float, camera: GizmoCamera,
+                           transform: GizmoTransform, width: Int, height: Int): List<Float> {
+        if(width<=0 || height<=0 || !depth.isFinite() || depth<=0f || !dxPixels.isFinite() || !dyPixels.isFinite() ||
+            !transform.scale.isFinite() || abs(transform.scale)<1e-6f) return listOf(0f,0f,0f)
+        val f=2f*depth/(1.55f*height)
+        val right=V3(cos(camera.yaw),0f,-sin(camera.yaw))
+        val down=V3(sin(camera.yaw)*sin(camera.pitch),-cos(camera.pitch),cos(camera.yaw)*sin(camera.pitch))
+        val wx=(right.x*dxPixels+down.x*dyPixels)*f
+        val wy=(right.y*dxPixels+down.y*dyPixels)*f
+        val wz=(right.z*dxPixels+down.z*dyPixels)*f
+        // Inverse renderer order: undo Z, then Y, then X rotation and uniform scale.
+        val rz=transform.rotationZ; val x1=wx*cos(rz)+wy*sin(rz); val y1=-wx*sin(rz)+wy*cos(rz)
+        val ry=transform.rotationY; val x2=x1*cos(ry)-wz*sin(ry); val z2=x1*sin(ry)+wz*cos(ry)
+        val rx=transform.rotationX; val y2=y1*cos(rx)+z2*sin(rx); val z3=-y1*sin(rx)+z2*cos(rx)
+        return listOf(x2/transform.scale,y2/transform.scale,z3/transform.scale)
+    }
+
+    private fun transformPoint(p: V3,t: GizmoTransform): V3 {
+        val px=p.x*t.scale; val py=p.y*t.scale; val pz=p.z*t.scale
+        val cx=cos(t.rotationX); val sx=sin(t.rotationX); val y1=py*cx-pz*sx; val z1=py*sx+pz*cx
+        val cy=cos(t.rotationY); val sy=sin(t.rotationY); val x2=px*cy+z1*sy; val z2=-px*sy+z1*cy
+        val cz=cos(t.rotationZ); val sz=sin(t.rotationZ)
+        return V3(x2*cz-y1*sz+t.x,x2*sz+y1*cz+t.y,z2+t.z)
+    }
+    private fun projectWorld(p: V3,c: GizmoCamera,width: Int,height: Int): ScreenPoint? {
+        val x=p.x-c.x; val y=p.y-c.y; val z=p.z-c.z
+        val cy=cos(c.yaw); val sy=sin(c.yaw); val cp=cos(c.pitch); val sp=sin(c.pitch)
+        val rx=x*cy-z*sy; val rz=x*sy+z*cy; val ry=y*cp-rz*sp
+        val depth=4.2f/c.zoom-(y*sp+rz*cp)
+        if(!depth.isFinite() || depth<=0.12f) return null
+        val aspect=width.toFloat()/height.toFloat()
+        val nx=rx*1.55f/(depth*aspect); val ny=-ry*1.55f/depth
+        return ScreenPoint((nx+1f)*width*0.5f,(ny+1f)*height*0.5f,depth)
+    }
+}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/ProceduralModelingTest.kt","final_newline":true}
+package com.ella.ai
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProceduralModelingTest {
+    @Test fun roundedBoxProducesValidIndexedMesh() {
+        val mesh = ProceduralMeshFactory.roundedBox("seat", 1.2f, 0.2f, 1.0f, 0.08f, 4)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+        assertEquals(6 * 4 * 4 * 6, mesh.indices.size)
+    }
+
+    @Test fun latheBuildsTurnedProfile() {
+        val mesh = ProceduralMeshFactory.lathe("leg", listOf(0.12f to 0f, 0.09f to 0.5f, 0.07f to 1f), 24)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals((3 * 25), mesh.vertexCount)
+        assertEquals(2 * 24 * 6, mesh.indices.size)
+    }
+
+    @Test fun sweepBuildsCurvedSupport() {
+        val path = listOf(
+            ProceduralMeshFactory.Vec3(0f, 0f, 0f),
+            ProceduralMeshFactory.Vec3(0.2f, 0.5f, 0f),
+            ProceduralMeshFactory.Vec3(0.5f, 1f, 0.2f)
+        )
+        val mesh = ProceduralMeshFactory.sweep("curved rail", path, 0.04f, 8)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(3 * 9, mesh.vertexCount)
+        assertEquals(2 * 8 * 6, mesh.indices.size)
+    }
+
+    @Test fun smoothSweepInterpolatesCurvedControlPath() {
+        val path = listOf(
+            ProceduralMeshFactory.Vec3(0f, 0f, 0f),
+            ProceduralMeshFactory.Vec3(0.3f, 0.5f, 0f),
+            ProceduralMeshFactory.Vec3(0.8f, 0.7f, 0.2f)
+        )
+        val mesh = ProceduralMeshFactory.smoothSweep("curved arm", path, 0.05f, 8, 4)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(9 * 9, mesh.vertexCount)
+        assertEquals(8 * 8 * 6, mesh.indices.size)
+        assertEquals(0, MeshQualityAnalyzer.inspect(mesh).degenerateTriangles)
+    }
+
+    @Test fun convexExtrusionHasCapsAndSides() {
+        val mesh = ProceduralMeshFactory.extrude(
+            "bracket", listOf(-0.5f to -0.3f, 0.5f to -0.3f, 0.5f to 0.3f, -0.5f to 0.3f), 0.1f
+        )
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+        assertEquals(12 + 4 * 6, mesh.indices.size)
+    }
+
+    @Test fun subdivisionSplitsEachTriangleIntoFour() {
+        val source = ProceduralMeshFactory.extrude(
+            "panel", listOf(-0.5f to -0.5f, 0.5f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f), 0.1f
+        )
+        val refined = ProceduralMeshFactory.subdivide(source)
+        assertEquals(source.triangleCount * 4, refined.triangleCount)
+        assertTrue(refined.validate().isEmpty())
+    }
+
+    @Test fun ellipsoidBuildsClosedSmoothSurface() {
+        val mesh = ProceduralMeshFactory.ellipsoid("cushion", 0.6f, 0.25f, 0.5f, 24, 12)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertTrue(report.surfaceArea > 0f)
+        assertEquals(-0.25f, report.boundsMin[1], 1e-4f)
+        assertEquals(0.25f, report.boundsMax[1], 1e-4f)
+    }
+
+    @Test fun roundedBoxWeldsHardFaceAndUvSeamVerticesForTopology() {
+        val mesh = ProceduralMeshFactory.roundedBox("closed rounded box", 1.2f, 0.8f, 1.0f, 0.08f, 5)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.degenerateTriangles)
+    }
+
+    @Test fun closedExtrusionHasNoBoundaryEdgesDespiteSplitFaceVertices() {
+        val mesh = ProceduralMeshFactory.extrude(
+            "closed extrusion", listOf(-0.5f to -0.3f, 0.5f to -0.3f, 0.5f to 0.3f, -0.5f to 0.3f), 0.1f
+        )
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+    }
+
+    @Test fun torusBuildsRoundedClosedTrim() {
+        val mesh = ProceduralMeshFactory.torus("rounded rail", 0.5f, 0.08f, 24, 8)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.nonManifoldEdges)
+        assertTrue(report.surfaceArea > 0f)
+    }
+
+    @Test fun meshValidationRejectsZeroAreaTriangles() {
+        val mesh = MeshData(
+            name = "invalid",
+            positions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 2f, 0f, 0f),
+            indices = listOf(0, 1, 2)
+        )
+        assertTrue(mesh.validate().any { it.contains("degenerate") })
+    }
+
+    @Test fun roundedBoxNormalsPointOutwardAndUvsAreComplete() {
+        val mesh = ProceduralMeshFactory.roundedBox("outward", 1.2f, 0.8f, 1.0f, 0.08f, 4)
+        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+        for (i in mesh.positions.indices step 3) {
+            val dot = mesh.positions[i] * mesh.normals[i] + mesh.positions[i + 1] * mesh.normals[i + 1] + mesh.positions[i + 2] * mesh.normals[i + 2]
+            assertTrue("normal points inward at vertex ${i / 3}: $dot", dot > 0f)
+        }
+    }
+
+    @Test fun meshEditOperationsRecalculateNormalsAndGenerateUv() {
+        val source = ProceduralMeshFactory.roundedBox("editable", 1f, 1f, 1f, 0f, 1)
+            .copy(normals = emptyList(), uvs = emptyList())
+        val withNormals = MeshEditOperations.apply(source, "recalculate_normals")
+        assertEquals(withNormals.vertexCount * 3, withNormals.normals.size)
+        val withUv = MeshEditOperations.apply(withNormals, "generate_cylindrical_uv")
+        assertEquals(withUv.vertexCount * 2, withUv.uvs.size)
+        assertTrue(withUv.validate().isEmpty())
+    }
+
+    @Test fun meshEditFlipFacesReversesWindingAndNormals() {
+        val source = ProceduralMeshFactory.roundedBox("flip", 1f, 1f, 1f, 0f, 1)
+        val flipped = MeshEditOperations.apply(source, "flip_faces")
+        assertEquals(source.indices.chunked(3).flatMap { listOf(it[0], it[2], it[1]) }, flipped.indices)
+        assertEquals(source.normals.map { -it }, flipped.normals)
+        assertTrue(flipped.validate().isEmpty())
+    }
+
+    @Test fun meshEditSubdivisionPreservesMaterialAssignmentsAndSubmeshes() {
+        val base = ProceduralMeshFactory.roundedBox("slots", 1f, 1f, 1f, 0f, 1)
+        val triangles = base.triangleCount
+        val source = base.copy(
+            triangleMaterialSlots = List(triangles) { it % 2 },
+            submeshes = listOf(MeshSubmesh(0, base.indices.size, 0))
+        )
+        val refined = MeshEditOperations.apply(source, "subdivide")
+        assertEquals(triangles * 4, refined.triangleMaterialSlots.size)
+        assertEquals(source.submeshes.single().indexCount * 4, refined.submeshes.single().indexCount)
+        assertEquals(source.submeshes.single().materialSlot, refined.submeshes.single().materialSlot)
+        assertTrue(refined.validate(materialCount = 2).isEmpty())
+    }
+
+    @Test fun meshEditRejectsUnsupportedOperations() {
+        val source = ProceduralMeshFactory.roundedBox("safe", 1f, 1f, 1f, 0f, 1)
+        try {
+            MeshEditOperations.apply(source, "boolean_union")
+            fail("Unsupported operation must be rejected")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().contains("Unsupported mesh operation"))
+        }
+    }
+
+    @Test fun componentEditMovesVertexAndRejectsInvalidIndex() {
+        val mesh = ProceduralMeshFactory.roundedBox("component", 1f, 1f, 1f, 0f, 1)
+        val edited = MeshEditOperations.editComponent(mesh, "move_vertex", listOf(0), delta = listOf(0.1f, 0.2f, 0f))
+        assertEquals(mesh.positions[0] + 0.1f, edited.positions[0], 1e-6f)
+        assertEquals(mesh.positions[1] + 0.2f, edited.positions[1], 1e-6f)
+        assertTrue(edited.validate().isEmpty())
+        try {
+            MeshEditOperations.editComponent(mesh, "move_vertex", listOf(mesh.vertexCount), delta = listOf(0f, 0f, 0f))
+            fail("Out-of-range vertex must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("Invalid or duplicate vertex index"))
+        }
+    }
+
+    @Test fun componentEditRequiresARealMeshEdge() {
+        val mesh = ProceduralMeshFactory.roundedBox("edge", 1f, 1f, 1f, 0f, 1)
+        try {
+            MeshEditOperations.editComponent(mesh, "move_edge", listOf(0, mesh.vertexCount - 1), delta = listOf(0f, 0.1f, 0f))
+            fail("A non-edge vertex pair must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("do not form a mesh edge"))
+        }
+    }
+
+    @Test fun componentEditMovesFaceVerticesAndExtrudesClosedTriangle() {
+        val mesh = ProceduralMeshFactory.roundedBox("face", 1f, 1f, 1f, 0f, 1)
+        val moved = MeshEditOperations.editComponent(mesh, "move_face", elementIndex = 0, delta = listOf(0f, 0.1f, 0f))
+        assertTrue(moved.validate().isEmpty())
+        val extruded = MeshEditOperations.editComponent(mesh, "extrude_face", elementIndex = 0, delta = listOf(0.2f, 0f, 0f))
+        assertEquals(mesh.triangleCount + 6, extruded.triangleCount)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).boundaryEdges)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).nonManifoldEdges)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).degenerateTriangles)
+    }
+
+    @Test fun qualityAnalyzerReportsBoundsAndArea() {
+        val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(mesh.vertexCount, report.vertexCount)
+        assertEquals(mesh.triangleCount, report.triangleCount)
+        assertTrue(report.surfaceArea > 0f)
+        assertEquals(-0.5f, report.boundsMin[0], 1e-4f)
+        assertEquals(0.5f, report.boundsMax[2], 1e-4f)
+    }
+    @Test fun componentPickerFindsVerticesEdgesAndFacesInViewport() {
+        val mesh=MeshData(name="pick",positions=listOf(-0.5f,-0.5f,0f,0.5f,-0.5f,0f,0f,0.5f,0f),indices=listOf(0,1,2))
+        val transform=GizmoTransform(0f,0f,0f,0f,0f,0f,1f)
+        val camera=GizmoCamera(0f,0f,1f,0f,0f,4.2f)
+        val vertex=MeshComponentPicker.projectVertex(mesh,0,transform,camera,1000,1000)!!
+        assertEquals(0,MeshComponentPicker.pick(mesh,transform,camera,1000,1000,vertex.x,vertex.y,MeshComponentMode.VERTEX,12f)?.elementIndex)
+        val edge=MeshComponentPicker.pick(mesh,transform,camera,1000,1000,500f,vertex.y,MeshComponentMode.EDGE,12f)
+        assertNotNull(edge); assertEquals(2,edge!!.vertexIndices.size)
+        val face=MeshComponentPicker.pick(mesh,transform,camera,1000,1000,500f,500f,MeshComponentMode.FACE,12f)
+        assertNotNull(face); assertEquals(0,face!!.elementIndex)
+    }
+
+    @Test fun componentPickerRejectsMissesAndMapsScreenMotionToLocalDelta() {
+        val mesh=MeshData(name="pick",positions=listOf(-0.5f,-0.5f,0f,0.5f,-0.5f,0f,0f,0.5f,0f),indices=listOf(0,1,2))
+        val transform=GizmoTransform(0f,0f,0f,0f,0f,0f,1f); val camera=GizmoCamera(0f,0f,1f,0f,0f,4.2f)
+        assertNull(MeshComponentPicker.pick(mesh,transform,camera,1000,1000,0f,0f,MeshComponentMode.VERTEX,5f))
+        val delta=MeshComponentPicker.screenDeltaToLocal(10f,0f,4.2f,camera,transform,1000,1000)
+        assertTrue(delta[0]>0f); assertEquals(0f,delta[1],1e-5f); assertEquals(0f,delta[2],1e-5f)
+    }
+
+}
+
 @@@END
