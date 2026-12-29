@@ -209,4 +209,22 @@ class ProceduralModelingTest {
         assertEquals(-0.5f, report.boundsMin[0], 1e-4f)
         assertEquals(0.5f, report.boundsMax[2], 1e-4f)
     }
+    @Test fun componentPickerFindsVerticesEdgesAndFacesInViewport() {
+        val mesh=MeshData(name="pick",positions=listOf(-0.5f,-0.5f,0f,0.5f,-0.5f,0f,0f,0.5f,0f),indices=listOf(0,1,2))
+        val transform=GizmoTransform(0f,0f,0f,0f,0f,0f,1f);val camera=GizmoCamera(0f,0f,1f,0f,0f,4.2f)
+        val vertex=MeshComponentPicker.projectVertex(mesh,0,transform,camera,1000,1000)!!
+        assertEquals(0,MeshComponentPicker.pick(mesh,transform,camera,1000,1000,vertex.x,vertex.y,MeshComponentMode.VERTEX,12f)?.elementIndex)
+        val edge=MeshComponentPicker.pick(mesh,transform,camera,1000,1000,500f,vertex.y,MeshComponentMode.EDGE,12f)
+        assertNotNull(edge);assertEquals(2,edge!!.vertexIndices.size)
+        val face=MeshComponentPicker.pick(mesh,transform,camera,1000,1000,500f,500f,MeshComponentMode.FACE,12f)
+        assertNotNull(face);assertEquals(0,face!!.elementIndex)
+    }
+    @Test fun componentPickerRejectsMissesAndMapsScreenMotionToLocalDelta() {
+        val mesh=MeshData(name="pick",positions=listOf(-0.5f,-0.5f,0f,0.5f,-0.5f,0f,0f,0.5f,0f),indices=listOf(0,1,2))
+        val transform=GizmoTransform(0f,0f,0f,0f,0f,0f,1f);val camera=GizmoCamera(0f,0f,1f,0f,0f,4.2f)
+        assertNull(MeshComponentPicker.pick(mesh,transform,camera,1000,1000,0f,0f,MeshComponentMode.VERTEX,5f))
+        val delta=MeshComponentPicker.screenDeltaToLocal(10f,0f,4.2f,camera,transform,1000,1000)
+        assertTrue(delta[0]>0f);assertEquals(0f,delta[1],1e-5f);assertEquals(0f,delta[2],1e-5f)
+    }
+
 }
