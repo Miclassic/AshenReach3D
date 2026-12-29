@@ -1253,7 +1253,7 @@ class MainActivity : Activity() {
                     val tokenEstimateText = if (imageRequest) {
                         serializedMessages.replace(Regex("data:image/[^;]+;base64,[A-Za-z0-9+/=]+"), "<image_payload>")
                     } else serializedMessages
-                    val imageCount = if (imageRequest) Regex("\"image_url\"").findAll(serializedMessages).count() else 0
+                    val imageCount = if (imageRequest) Regex("\"image_url\"").findAll(serializedMessages).count() / 2 else 0
                     val perImageEstimate = if (imageCount > 1) 1536 else 4096
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
                         (tokenEstimateText.length + 1) / 2 + imageCount * perImageEstimate).coerceAtLeast(1)
