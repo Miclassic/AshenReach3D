@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import android.os.ParcelFileDescriptor
 import android.net.Uri
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -109,6 +111,8 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var visualCapture: Bitmap? = null
+    private var imageAttachmentButton: TextView? = null
+    private val imagePickerRequestCode = 9412
     private val progressHandler by lazy { android.os.Handler(mainLooper) }
     private var activityResumed = false
     private var lastAutonomousProgress = ""
@@ -391,6 +395,17 @@ class MainActivity : Activity() {
                 } else false
             }
         }
+        val attach = TextView(this).apply {
+            text = "＋"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(0xffe6e6e6.toInt())
+            background = rounded(0xff414141.toInt(), 21)
+            contentDescription = "Прикрепить изображение"
+            setOnClickListener { openImagePicker() }
+        }
+        imageAttachmentButton = attach
+        composer.addView(attach, LinearLayout.LayoutParams(dp(40), dp(42)).apply { marginEnd = dp(4) })
         composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         val send = TextView(this).apply {
             text = "↑"
@@ -996,9 +1011,104 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun openImageInputStream(uri: Uri): InputStream {
+        val failures = mutableListOf<String>()
+        fun attempt(label: String, opener: () -> InputStream?): InputStream? = try {
+            opener()
+        } catch (error: Exception) {
+            failures += "$label: ${error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName}"
+            null
+        }
+        attempt("openInputStream") { contentResolver.openInputStream(uri) }?.let { return it }
+        attempt("typed image descriptor") { contentResolver.openTypedAssetFileDescriptor(uri, "image/*", null)?.createInputStream() }?.let { return it }
+        attempt("typed generic descriptor") { contentResolver.openTypedAssetFileDescriptor(uri, "*/*", null)?.createInputStream() }?.let { return it }
+        attempt("asset descriptor") { contentResolver.openAssetFileDescriptor(uri, "r")?.createInputStream() }?.let { return it }
+        attempt("file descriptor") { contentResolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) } }?.let { return it }
+        val provider = uri.authority ?: "unknown"
+        val failureDetails = failures.joinToString(" | ").ifBlank { "провайдер вернул пустой поток" }
+        throw IllegalStateException("Не удалось открыть файл изображения (${uri.scheme}, $provider). $failureDetails")
+    }
+
+    private fun openImagePicker() {
+        if (requestInFlight.get()) {
+            Toast.makeText(this, "Дождись завершения текущего запроса", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, imagePickerRequestCode)
+        } catch (error: Exception) {
+            val reason = error.message ?: "ошибка"
+            Toast.makeText(this, "Не удалось открыть выбор изображений: $reason", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Handled for compatibility with the current Activity-based chat shell")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != imagePickerRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return
+        if (data != null &&
+            (data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 &&
+            (data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0
+        ) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        worker.execute {
+            var decoded: Bitmap? = null
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                openImageInputStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Android не распознал формат изображения" }
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                decoded = openImageInputStream(uri).use { BitmapFactory.decodeStream(it, null, options) }
+                    ?: throw IllegalStateException("Android не смог декодировать изображение")
+                val source = decoded ?: throw IllegalStateException("Пустое изображение")
+                val factor = minOf(1f, 1536f / maxOf(source.width, source.height).toFloat())
+                val prepared = if (factor < 1f) Bitmap.createScaledBitmap(source,
+                    (source.width * factor).toInt().coerceAtLeast(1),
+                    (source.height * factor).toInt().coerceAtLeast(1), true) else source
+                if (prepared !== source) source.recycle()
+                runOnUiThread {
+                    visualCapture?.takeIf { it !== prepared }?.recycle()
+                    visualCapture = prepared
+                    imageAttachmentButton?.apply { text = "✓"; background = rounded(0xff356b70.toInt(), 21) }
+                    if (input.text.isNullOrBlank()) {
+                        input.setText("Проанализируй изображение: определи главный объект, видимые детали и ракурсы. Если это лист с несколькими видами, сопоставь их и отметь неизвестные скрытые области.")
+                    }
+                    Toast.makeText(this, "Изображение прикреплено · ${prepared.width}×${prepared.height}", Toast.LENGTH_SHORT).show()
+                }
+                decoded = null
+            } catch (error: Exception) {
+                runOnUiThread {
+                    val reason = error.message ?: "ошибка"
+                    Toast.makeText(this, "Не удалось загрузить изображение: $reason", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                decoded?.takeIf { !it.isRecycled }?.recycle()
+            }
+        }
+    }
+
     private fun sendRequest() {
-        val prompt = input.text.toString().trim()
-        if (prompt.isEmpty()) return
+        val typedPrompt = input.text.toString().trim()
+        val prompt = typedPrompt.ifBlank {
+            if (visualCapture != null) "Проанализируй прикреплённое изображение. Опиши объект, его видимые части и ракурсы." else return
+        }
         if (requestInFlight.get()) {
             appendLiveActivityLog("СИСТЕМА", "Предыдущий запрос ещё выполняется. Дождись его завершения.")
             return
@@ -1097,6 +1207,7 @@ class MainActivity : Activity() {
         )
         appendLiveActivityLog("СТАРТ", if (imageForRequest != null) "Получено изображение для анализа." else "Сообщение принято.")
         val visualAnalysis = imageForRequest != null
+        val imageModelingRequest = imageForRequest != null && ImageSceneActionPolicy.isModelingPrompt(prompt)
         status.text = if (visualAnalysis) "Изучаю изображение…" else "Анализирую запрос…"
         if (visualAnalysis) beginScan()
         worker.execute {
@@ -1286,7 +1397,17 @@ class MainActivity : Activity() {
                                 val contentIsPresent = contentText.isNotBlank()
                                 val finishReason = choice?.optString("finish_reason").orEmpty()
                                 val jsonContent = extractFirstJsonObject(contentText).orEmpty()
-                                val contentIsValidJson = try { jsonContent.isNotBlank() && JSONObject(jsonContent).length() >= 0 } catch (_: Exception) { false }
+                                val contentIsValidJson = try {
+                                    if (jsonContent.isBlank()) false else {
+                                        val parsedCompletion = JSONObject(jsonContent)
+                                        if (imageModelingRequest) {
+                                            val sceneActions = parsedCompletion.optJSONArray("scene_actions")
+                                            sceneActions != null && (0 until sceneActions.length()).any { index ->
+                                                sceneActions.optJSONObject(index)?.optString("type") == "procedural_mesh"
+                                            }
+                                        } else true
+                                    }
+                                } catch (_: Exception) { false }
                                 if (completion == null || choice == null || !contentIsPresent ||
                                     !contentIsValidJson || finishReason == "length") {
                                     val diagnostic = "Непригодный ответ: finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson"
@@ -1374,12 +1495,15 @@ class MainActivity : Activity() {
                 ).any { prompt.contains(it, ignoreCase = true) }
                 // A keyboard already has a deterministic 66-part scene operation.
                 // Do not download and attach an unrelated web image unless the user explicitly asks for a reference.
-                val wantsReferences = !isViewportReview && (
+                // Image-to-3D already has the user's actual reference attached. Web search,
+                // external reference sheets and unrelated research only inflate the vision
+                // prompt and can make providers truncate the geometry JSON.
+                val wantsReferences = !isViewportReview && !imageModelingRequest && (
                     (ReferenceResearch.shouldSearchForCreation(prompt) &&
                         !(deterministicKeyboardCreation && !explicitReferenceRequest)) ||
                     listOf("референс", "референсы", "найди фото", "найди изображение", "поиск изображений", "создай модель", "смоделируй", "3d модель").any { prompt.contains(it, ignoreCase = true) }
                 )
-                val wantsWebResearch = WebResearch.shouldResearch(prompt) || wantsReferences
+                val wantsWebResearch = !imageModelingRequest && (WebResearch.shouldResearch(prompt) || wantsReferences)
                 runOnUiThread {
                     updateLiveActivity("Элла собирает контекст", if (wantsWebResearch) "Ищу и проверяю доступные источники." else "Дополнительный поиск для этого запроса не требуется.")
                     appendLiveActivityLog("КОНТЕКСТ", if (wantsWebResearch) "Запущен сбор внешнего контекста." else "Использую сообщение и доступный контекст приложения.")
@@ -1403,11 +1527,21 @@ class MainActivity : Activity() {
                 var reviewImageBase64: String? = null
                 val userMessage = JSONObject().put("role", "user")
                 val agentMemory = AgentMemory(this@MainActivity)
-                val memoryContext = if (isViewportReview) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
-                val sceneContext = if (isViewportReview) "" else currentSceneContext(prompt)
-                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
-                val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
-                    else boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
+                val memoryContext = if (isViewportReview || imageModelingRequest) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
+                val sceneContext = if (isViewportReview || imageModelingRequest) "" else currentSceneContext(prompt)
+                val multiViewPanelCount = if (imageForRequest != null && imageForModel != null) {
+                    MultiViewSheetLayout.panelCount(prompt, imageForModel.width, imageForModel.height)
+                } else 1
+                val multiViewImageRequest = multiViewPanelCount > 1
+                val multiViewPanels = if (multiViewImageRequest) imageForModel?.let {
+                    MultiViewSheetLayout.panels(it.width, it.height, multiViewPanelCount)
+                } ?: emptyList() else emptyList()
+                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null && imageModelingRequest) "\n\nВНИМАНИЕ: пользователь просит создать редактируемую 3D-модель по приложенному изображению. Не ограничивайся описанием фотографии: сформируй scene_actions для реальной геометрии, если видимого достаточно. Используй несколько procedural_mesh-компонентов с общим assembly_id, согласованными размерами и координатами; применяй только поддерживаемые движком формы. Не создавай плоскую картинку, случайные кубы или заглушку. Невидимые детали отмечай как предположения. Если данных недостаточно, верни пустой scene_actions и честно объясни почему." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
+                val userContent = when {
+                    isViewportReview -> (prompt.take(1100) + visualInstruction).take(1500)
+                    imageModelingRequest -> prompt.take(700) + "\n\nПострой одну редактируемую сборку по всем приложенным видам одного объекта. Сопоставь ракурсы; не создавай отдельные копии."
+                    else -> boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
+                }
                 if (!isViewportReview) {
                     runOnUiThread {
                         appendLiveActivityLog(
@@ -1418,44 +1552,84 @@ class MainActivity : Activity() {
                 }
                 val model = "openrouter/free" // The selected provider overrides this model.
                 if (imageForModel != null) {
-                    val maxSide = if (isViewportReview) 768 else 1440
-                    val quality = if (isViewportReview) 55 else 82
-                    val scaled = if (imageForModel.width > maxSide || imageForModel.height > maxSide) {
-                        val factor = maxSide.toFloat() / maxOf(imageForModel.width, imageForModel.height)
-                        Bitmap.createScaledBitmap(imageForModel, (imageForModel.width * factor).toInt().coerceAtLeast(1),
-                            (imageForModel.height * factor).toInt().coerceAtLeast(1), true)
-                    } else imageForModel
-                    val bytes = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, bytes)
-                    encodedImageInfo = "${scaled.width}x${scaled.height}, JPEG=${bytes.size()} байт"
-                    val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
-                    reviewImageBase64 = encoded
+                    val panelBitmaps = if (multiViewPanels.isNotEmpty()) multiViewPanels.map {
+                        Bitmap.createBitmap(imageForModel, it.left, it.top, it.width, it.height)
+                    } else listOf(imageForModel)
                     val parts = JSONArray()
-                        .put(JSONObject().put("type", "text").put("text", userContent + when {
-                            imageForRequest != null -> "\n\nЭто изображение экрана пользователя. Описывай только видимое."
-                            directImageBitmap != null -> "\n\nЭто изображение по прямой ссылке пользователя. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
-                            else -> "\n\nЭто найденный интернет-референс. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
-                        }))
-                        .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
+                    val imageDescription = if (multiViewImageRequest) {
+                        userContent + "\n\nЭто один лист с несколькими видами ОДНОГО объекта. Переданные отдельные панели идут в порядке чтения. Сопоставь пропорции и соответствующие части между видами; не создавай отдельные объекты."
+                    } else userContent + if (imageForRequest != null) {
+                        "\n\nЭто изображение, прикреплённое пользователем. Описывай только видимое."
+                    } else if (directImageBitmap != null) {
+                        "\n\nЭто изображение по прямой ссылке пользователя. Отделяй наблюдения от предположений."
+                    } else {
+                        "\n\nЭто найденный интернет-референс. Отделяй наблюдения от предположений."
+                    }
+                    parts.put(JSONObject().put("type", "text").put("text", imageDescription))
+                    try {
+                        panelBitmaps.forEachIndexed { index, bitmap ->
+                            val maxSide = if (isViewportReview) 768 else if (multiViewImageRequest) 1024 else 1440
+                            val quality = if (isViewportReview) 55 else if (multiViewImageRequest) 78 else 82
+                            val factor = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat())
+                            val scaled = if (factor < 1f) Bitmap.createScaledBitmap(bitmap,
+                                (bitmap.width * factor).toInt().coerceAtLeast(1),
+                                (bitmap.height * factor).toInt().coerceAtLeast(1), true) else bitmap
+                            try {
+                                val bytes = ByteArrayOutputStream()
+                                check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, bytes)) { "Не удалось сжать изображение ${index + 1}" }
+                                val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                                parts.put(JSONObject().put("type", "image_url").put(
+                                    "image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
+                                encodedImageInfo = if (index == 0) "${scaled.width}×${scaled.height}, JPEG=${bytes.size()} байт"
+                                    else encodedImageInfo + " · вид ${index + 1}: ${scaled.width}×${scaled.height}, ${bytes.size()} байт"
+                                if (index == 0 && !multiViewImageRequest) reviewImageBase64 = encoded
+                            } finally {
+                                if (scaled !== bitmap) scaled.recycle()
+                            }
+                        }
+                        if (multiViewImageRequest) {
+                            val overviewScale = minOf(1f, 1024f / maxOf(imageForModel.width, imageForModel.height).toFloat())
+                            val overview = if (overviewScale < 1f) Bitmap.createScaledBitmap(imageForModel,
+                                (imageForModel.width * overviewScale).toInt().coerceAtLeast(1),
+                                (imageForModel.height * overviewScale).toInt().coerceAtLeast(1), true) else imageForModel
+                            try {
+                                val bytes = ByteArrayOutputStream()
+                                check(overview.compress(Bitmap.CompressFormat.JPEG, 70, bytes)) { "Не удалось сохранить обзор ракурсов" }
+                                reviewImageBase64 = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                            } finally {
+                                if (overview !== imageForModel) overview.recycle()
+                            }
+                            encodedImageInfo = "$multiViewPanelCount ракурса · " + encodedImageInfo
+                        }
+                    } finally {
+                        if (multiViewPanels.isNotEmpty()) panelBitmaps.forEach { if (!it.isRecycled) it.recycle() }
+                    }
                     userMessage.put("content", parts)
-                    if (scaled !== imageForModel) scaled.recycle()
                     if (directImageBitmap != null) directImageBitmap.recycle()
                     if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
                 val requestSystem = if (isViewportReview) {
                     "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
+                } else if (imageModelingRequest) {
+                    """Ты — Ella, генератор редактируемой 3D-геометрии по нескольким изображениям одного предмета.
+Верни ТОЛЬКО один JSON-объект: {"reply":"...","details":"...","important":"","watch":"","actions":[],"scene_actions":[...],"memory_candidates":[]}.
+Главная задача — СОЗДАТЬ геометрию, а не описывать фото. Если предмет различим, scene_actions ОБЯЗАН содержать несколько операций procedural_mesh: корпус и значимые конструктивные детали. Все части одной модели получают одинаковый assembly_id; каждая часть — своё осмысленное имя, координаты x/y/z, размеры и подходящую форму. Сопоставь все приложенные ракурсы одного объекта; не создавай отдельную модель на каждый ракурс.
+Разрешённые shape: rounded_box, beveled_box, box (width,height,depth,bevel,segments); ellipsoid (radius_x,radius_y,radius_z,segments,rings); torus (major_radius,minor_radius,segments,tube_segments); lathe (profile=[[radius,y],...],segments); sweep/smooth_sweep (path=[[x,y,z],...],radius,segments); extrude (profile=[[x,y],...],depth). Материалы: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow.
+Не создавай плоскую картинку, случайные кубы или заглушку. Используй минимально достаточное число хорошо согласованных мешей, обычно 4–12, чтобы JSON поместился в ответ. Не описывай геометрию длинным текстом: передай её в scene_actions. Невидимые детали можно разумно восстановить и кратко отметить как допущения. Пустой scene_actions допустим только если сам предмет нельзя определить или его невозможно представить доступными формами. Не заявляй о создании, если массив пустой. В reply коротко сообщи о передаче геометрии в редактор."""
                 } else system
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
-                if (!isViewportReview) {
+                if (!isViewportReview && !imageModelingRequest) {
                     val history = recentConversationMessages()
                     for (i in 0 until history.length()) messages.put(history.getJSONObject(i))
                 }
                 messages.put(userMessage)
                 // Keep completion budgets bounded for free OpenRouter routing.
-                val outputTokenBudget = if (imageForModel != null) 1400 else 2000
+                val outputTokenBudget = if (imageModelingRequest) 4600 else if (imageForModel != null) 1400 else 2000
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
-                    .put("response_format", JSONObject().put("type", "json_object"))
+                // Vision endpoints on free routing may reject constrained JSON mode.
+                // The system prompt still requests JSON and the response parser validates it.
+                if (imageForModel == null) body.put("response_format", JSONObject().put("type", "json_object"))
                 runOnUiThread { appendLiveActivityLog("МОДЕЛЬ", "Запрос передан диспетчеру Groq/OpenRouter.") }
                 var (code, raw, activeProvider) = executeProviderRequest(body, allowReducedPayloadRetry = true)
                 runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "$activeProvider · HTTP $code", code !in 200..299) }
@@ -1508,7 +1682,6 @@ class MainActivity : Activity() {
                     val retryBody = JSONObject().put("model", "openrouter/free")
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
                         .put("temperature", 0.2).put("max_tokens", 600)
-                        .put("response_format", JSONObject().put("type", "json_object"))
                     val reducedImageRetryProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
                     val retryResult = executeProviderRequest(retryBody, allowReducedPayloadRetry = true, excludedProvider = reducedImageRetryProvider)
                     code = retryResult.first
@@ -1722,7 +1895,7 @@ class MainActivity : Activity() {
                 } else cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
-                var sceneActions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
+                var sceneActions = if (!ImageSceneActionPolicy.shouldApplySceneActions(imageForRequest != null, imageModelingRequest)) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
                 if (sceneActions.length() > 0) {
                     val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
                     val ack = Regex("(?iu)^\\s*(да|ага|ок|окей|хорошо|верно|именно|yes|yep|okay|ok)[.!?\\s]*$").matches(prompt)
