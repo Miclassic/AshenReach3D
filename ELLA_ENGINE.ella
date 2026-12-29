@@ -1,8 +1,8 @@
 ELLA-SOURCE-BUNDLE/1
-@@@FILE {"path":".github/ella_agent/__init__.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/__init__.py","final_newline":false}
 """Ella Engine GitHub automation tests and helpers."""
 @@@END
-@@@FILE {"path":".github/ella_agent/autonomous.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/autonomous.py","final_newline":false}
 #!/usr/bin/env python3
 """Deterministic, budgeted ELLA coordinator with Groq/OpenRouter failover."""
 import base64, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
@@ -682,7 +682,7 @@ if __name__ == "__main__":
         print("ELLA_AUTONOMOUS_FAILED: "+str(exc),file=sys.stderr)
         sys.exit(1)
 @@@END
-@@@FILE {"path":".github/ella_agent/branch_namespace_migration.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/branch_namespace_migration.py","final_newline":false}
 #!/usr/bin/env python3
 """Safely migrate inactive branch names without closing open pull requests."""
 
@@ -871,7 +871,7 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 @@@END
-@@@FILE {"path":".github/ella_agent/openrouter_client.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/openrouter_client.py","final_newline":false}
 #!/usr/bin/env python3
 """Bounded dual-provider client for the ELLA autonomous coding agent."""
 import json
@@ -1142,7 +1142,7 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer", _all
 
     raise RuntimeError("All configured LLM providers failed: " + "; ".join(failures))
 @@@END
-@@@FILE {"path":".github/ella_agent/repair.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/repair.py","final_newline":false}
 #!/usr/bin/env python3
 """Bounded OpenRouter-powered repair agent for the ELLA ENGINE Android repository."""
 import json, os, pathlib, re, subprocess, sys, time, urllib.request, urllib.error
@@ -1640,7 +1640,7 @@ if __name__=="__main__":
     except Exception as e:
         print("ELLA_AGENT_FAILED:",str(e),file=sys.stderr); sys.exit(1)
 @@@END
-@@@FILE {"path":".github/ella_agent/test_autonomous.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/test_autonomous.py","final_newline":false}
 #!/usr/bin/env python3
 """Offline tests for deterministic task selection and diagnostic routing."""
 import unittest
@@ -1747,7 +1747,7 @@ class DeterministicPlannerTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 @@@END
-@@@FILE {"path":".github/ella_agent/test_branch_namespace_migration.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/test_branch_namespace_migration.py","final_newline":false}
 import unittest
 from urllib.parse import unquote
 
@@ -1831,7 +1831,7 @@ class BranchMigrationTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 @@@END
-@@@FILE {"path":".github/ella_agent/test_openrouter_client.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/test_openrouter_client.py","final_newline":false}
 #!/usr/bin/env python3
 """Offline tests for dual-provider routing and bounded failover."""
 import io
@@ -2007,7 +2007,7 @@ class DualProviderTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 @@@END
-@@@FILE {"path":".github/ella_agent/test_repair_budget.py","final_newline":true}
+@@@FILE {"path":".github/ella_agent/test_repair_budget.py","final_newline":false}
 #!/usr/bin/env python3
 """Offline tests for OpenRouter request-budget safeguards."""
 import unittest
@@ -2158,7 +2158,7 @@ class SceneContextDiagnosticsTest {
 if __name__ == "__main__":
     unittest.main()
 @@@END
-@@@FILE {"path":".github/workflows/android.yml","final_newline":true}
+@@@FILE {"path":".github/workflows/android.yml","final_newline":false}
 name: Build Ella Engine APK
 
 permissions:
@@ -2342,7 +2342,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 @@@END
-@@@FILE {"path":".github/workflows/ella-agent-dispatch.yml","final_newline":true}
+@@@FILE {"path":".github/workflows/ella-agent-dispatch.yml","final_newline":false}
 name: ELLA Autonomous Dispatch Bridge
 
 on:
@@ -2556,7 +2556,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 @@@END
-@@@FILE {"path":".github/workflows/ella-autofix.yml","final_newline":true}
+@@@FILE {"path":".github/workflows/ella-autofix.yml","final_newline":false}
 name: ELLA Autonomous Code Repair
 on:
   workflow_dispatch:
@@ -2644,7 +2644,7 @@ jobs:
           git push origin "$BRANCH"
           gh pr create --draft --base ella/single-source-master --head "$BRANCH" --title "ELLA autonomous repair" --body "Automated repair task:\n\n$TASK\n\nThe agent iteratively edited code and ran the Android/Vulkan build. Review the diff and CI before merging."
 @@@END
-@@@FILE {"path":".github/workflows/ella-autonomous.yml","final_newline":true}
+@@@FILE {"path":".github/workflows/ella-autonomous.yml","final_newline":false}
 name: ELLA Autonomous Development (Groq + OpenRouter)
 
 on:
@@ -2852,7 +2852,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 @@@END
-@@@FILE {"path":".github/workflows/ella-branch-migration.yml","final_newline":true}
+@@@FILE {"path":".github/workflows/ella-branch-migration.yml","final_newline":false}
 name: Ella Branch Namespace Maintenance
 
 on:
@@ -2895,7 +2895,7 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: python3 .github/ella_agent/branch_namespace_migration.py
 @@@END
-@@@FILE {"path":".github/workflows/ella-diagnostics.yml","final_newline":true}
+@@@FILE {"path":".github/workflows/ella-diagnostics.yml","final_newline":false}
 name: ELLA Engine Diagnostics
 
 on:
@@ -2962,7 +2962,306 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 @@@END
-@@@FILE {"path":"app/build.gradle.kts","final_newline":true}
+@@@FILE {"path":"ELLA_AI_HANDOFF.md","final_newline":false}
+# Ella Engine — передача проекта для независимого аудита
+
+**Репозиторий:** https://github.com/Miclassic/EllaEngine  
+**Текущая рабочая версия:** всегда сверяйте HEAD рабочей ветки в GitHub; хеш в этом документе намеренно не фиксируется.  
+**Android package:** `com.ella.ai`
+
+## Назначение
+
+Ella Engine — собственный Android-first 3D-движок с нативным C++/Vulkan-рендерером, сенсорным редактором сцен и ИИ-помощником Эллой. Проект не использует Unity, Unreal Engine или Godot в качестве основы.
+
+## Архитектура
+
+- Kotlin: Android-приложение, чат, настройки, редактор, операции над сценой.
+- C++/Vulkan: нативный графический движок.
+- JNI: передача объектов, мешей, текстур и трансформаций между Kotlin и C++.
+- Элла: координатор, который использует подключённые языковые модели и формирует операции для редактора.
+- GitHub Actions: тестирование, Android-сборка и ограниченный агент разработки.
+
+## Подтверждённые возможности исходников
+
+- Базовые примитивы сцены, выбор объектов, трансформации, камера, переименование и удаление.
+- Сохранение сцены и механизмы отмены/повтора.
+- Индексированные пользовательские сетки с позициями, индексами, нормалями и UV.
+- Процедурные формы: коробчатые сетки со скруглением, эллипсоиды, торы, lathe, sweep, smooth_sweep и выдавливание выпуклого профиля.
+- Базовая проверка геометрии и ограничения размера меша.
+- Импорт изображения для текстурирования сетки с UV; текущий предел — 128 × 128 пикселей.
+- Ограниченный поиск общедоступных страниц и референсов через DuckDuckGo и Wikimedia Commons.
+- Настройки провайдеров Groq и OpenRouter, а также GitHub-токена.
+- Локальная память с проверкой кандидатов перед переводом в подтверждённые знания.
+
+## Ограничения
+
+- Нет полноценного профессионального моделлера, скульптинга, универсального редактирования вершин/граней и автоматической ретопологии.
+- Нет полноценного PBR-рендеринга.
+- Нет готовой автоматической реконструкции 3D-модели по фото.
+- Нет гарантии, что любая составная модель будет создана правильно: результат зависит от планирования, доступных операций и последующей визуальной проверки.
+- Подключённые языковые модели не являются отдельной обученной специализированной 3D-моделью.
+- Любую новую возможность нужно подтверждать исходниками, тестами, успешной сборкой и проверкой на устройстве.
+
+## Правила работы с проектом
+
+1. Перед изменениями читать актуальный HEAD и точные текущие файлы.
+2. Не придумывать команды и возможности, которых нет в приложении.
+3. Не удалять существующие объекты сцены без явного запроса.
+4. После изменений запускать тесты, Android-сборку и проверять все связанные CI-прогоны.
+5. Не считать APK готовым до успешной сборки и проверки артефакта.
+6. Не сливать PR и не публиковать релизы без разрешения владельца проекта.
+7. Не добавлять криптовалютные функции или материалы.
+8. Не помещать секреты в исходники, логи и документацию.
+
+## Приоритетное направление
+
+Развивать универсальную систему моделирования: Элла должна описывать объект через компоненты, геометрию, параметры, материалы и связи, а затем использовать общие операции движка. Не добавлять отдельные жёстко заданные команды под каждый предмет.
+@@@END
+@@@FILE {"path":"ELLA_AI_HANDOFF_CURRENT.md","final_newline":false}
+# Ella Engine — актуальное состояние и контрольный список
+
+**Репозиторий:** https://github.com/Miclassic/EllaEngine  
+**Рабочая ветка:** см. head открытого PR №65  
+**PR №65:** должен оставаться открытым Draft, без слияния и публикации.
+
+## Что изменено
+
+- Приложение, Kotlin-пакеты и Android namespace используют имя Ella и пакет `com.ella.ai`.
+- Настройки, история чата, диагностика, сцены и локальная память используют новые пространства хранения Ella. Старые данные намеренно не мигрируются.
+- Корневой README переписан на русский и разделяет существующие функции и планы.
+- Документы, GitHub Actions, Python-агент и пути файлов переименованы.
+- GitHub-интеграция указывает на `Miclassic/EllaEngine`.
+- Системные инструкции и долговременная память не должны содержать прежнее имя помощника.
+
+## Контроль перед каждым завершением задачи
+
+Не считайте этот файл источником текущего статуса CI: результаты меняются при каждом новом коммите. Проверяйте актуальный HEAD и все связанные push/PR-запуски GitHub Actions.
+
+1. Python syntax и unit tests для `.github/ella_agent/`.
+2. Kotlin unit tests.
+3. Компиляция и валидация Vulkan SPIR-V шейдеров.
+4. Успешная Android debug-сборка.
+5. Проверка APK на наличие нативных библиотек Vulkan для arm64-v8a и armeabi-v7a.
+6. Наличие незавершённых или истёкших артефактов и проверка самого загруженного APK.
+7. Полный поиск старого бренда по содержимому и путям файлов.
+8. Проверка PR №65: открыт, Draft, не слит.
+
+## Подпись APK
+
+Workflow использует секреты `ELLA_KEYSTORE_BASE64`, `ELLA_KEYSTORE_PASSWORD`, `ELLA_KEY_ALIAS` и `ELLA_KEY_PASSWORD`, если они настроены. Если их нет, Gradle использует стандартный временный debug-ключ Android. Это позволяет установить APK для тестирования, но не гарантирует совместимость подписи с ранее установленными сборками.
+
+## Известное ограничение переименования
+
+Содержимое файлов текущей рабочей ветки и пути файлов приведены к Ella. Исторические удалённые ветки GitHub и имя ветки, к которой привязан PR №65, могут всё ещё содержать прежний префикс. Доступный GitHub-инструментарий не предоставляет операции переименования/удаления веток. Не закрывать и не пересоздавать PR автоматически: сначала сохранить его историю и проверки.
+@@@END
+@@@FILE {"path":"README.md","final_newline":false}
+# Ella Engine
+
+**Ella Engine** — собственный мобильный 3D-движок и творческая студия для Android. Проект объединяет нативное графическое ядро на C++/Vulkan, сенсорный редактор сцен и ИИ-помощника **Эллу**, который может анализировать запросы, обращаться к подключённым моделям и выполнять поддерживаемые операции над сценой.
+
+> В этом документе отдельно указано, что уже реализовано в исходном коде, а что остаётся целью разработки. Наличие пункта в планах не означает, что функция уже доступна в приложении.
+
+## Единый редактируемый исходник
+
+В корне репозитория находится **ELLA_ENGINE.ella** — единый текстовый контейнер всех UTF-8 исходников проекта: Kotlin, C++/JNI, GLSL, Python-агент, Gradle-конфигурация, тесты, workflow и документация. Каждый блок начинается строкой `@@@FILE` с путём файла. Найдите нужный путь поиском по документу и редактируйте содержимое соответствующего блока.
+
+Обычные файлы проекта остаются материализованными для Android Studio, CMake и GitHub Actions. После изменения мастер-файла сборочный workflow автоматически раскладывает его блоки по исходным путям, проверяет целостность формата и запускает обычные тесты и сборку. При изменении отдельных исходников инструментарий синхронизирует их обратно в мастер-файл.
+
+Локальные команды (Python 3.10+):
+
+```bash
+python3 tools/ella_source.py extract
+python3 tools/ella_source.py pack
+python3 tools/ella_source.py check
+python3 tools/ella_source.py verify
+```
+
+- `extract` — разложить мастер-файл по исходным путям.
+- `pack` — собрать актуальные текстовые файлы обратно в мастер-файл.
+- `check` — проверить, что мастер-файл и рабочие исходники совпадают.
+- `verify` — проверить формат и детерминированный round-trip.
+
+Бинарные ресурсы (модельные данные, изображения и архивы) намеренно остаются отдельными файлами: они не являются редактируемым исходным кодом и не должны раздувать текстовый контейнер. Генерируемые артефакты можно пересоздать штатными шагами сборки.
+
+## Назначение проекта
+
+Цель Ella Engine — стать самостоятельным AI-first 3D-редактором: создавать, реконструировать, редактировать и экспортировать полноценные 3D-ассеты непосредственно на Android. Элла — AI-агент-координатор.
+
+Элла должна быть не набором команд для заранее известных предметов, а универсальным координатором: понимать задачу, составлять план из доступных операций, использовать подключённые модели и создавать редактируемую геометрию средствами самого движка. Сцена должна сохранять уже существующие объекты, если пользователь явно не попросил их изменить или удалить.
+
+## Что уже реализовано
+
+### Android-приложение и редактор
+
+- Android-приложение с интерфейсом на Kotlin.
+- Чат с Эллой и отображение этапов выполнения задач.
+- Настройки ключей Groq и OpenRouter, а также GitHub-токена. Ключи провайдеров и GitHub-токен хранятся в зашифрованном локальном хранилище Android.
+- Поддержка русского интерфейса и русскоязычных запросов.
+- 3D-сцена с базовыми примитивами: кубом, сферой, цилиндром и плоскостью.
+- Выбор объектов, изменение положения, вращения и масштаба, управление камерой, переименование и удаление объектов.
+- Сохранение и восстановление сцены, а также механизмы отмены и повтора изменений.
+- Режимы gizmo для перемещения, вращения и масштабирования с выбором осей.
+
+### Нативный графический движок
+
+- Собственное ядро на C++ и рендеринг через Vulkan.
+- Передача геометрии и команд между Kotlin и нативным кодом через JNI.
+- Отрисовка базовых объектов и произвольных индексированных треугольных сеток.
+- Передача позиций вершин, индексов, нормалей и UV-координат пользовательских сеток.
+- Проверка геометрии и ограничение размера одной сетки: до 65 536 вершин и 32 768 индексов.
+- Загрузка изображений для текстурирования сетки с UV-развёрткой. Текущий импорт ограничен изображениями размером до 128 × 128 пикселей; Vulkan-шейдер использует загруженную текстуру.
+- Диагностический режим UV-развёртки с шахматным предпросмотром.
+
+### Процедурная геометрия
+
+Элла может передавать редактору универсальные операции создания сеток. В текущем генераторе реализованы:
+
+- коробчатая геометрия с фасками и скруглением;
+- эллипсоиды и торы;
+- тела вращения по профилю (**lathe**);
+- трубчатые формы по ломаной (**sweep**) и сглаженной траектории (**smooth_sweep**);
+- выдавливание выпуклого 2D-профиля (**extrude**);
+- простое подразделение треугольников;
+- генерация нормалей и базовых UV-координат;
+- проверка вырожденных треугольников, неманифолдных рёбер и габаритов сетки.
+
+Операция `procedural_mesh` создаёт редактируемый объект, который можно выбирать, перемещать, сохранять и передавать нативному рендереру. Несколько деталей могут входить в одну сборку. При ошибке сборки предусмотрена очистка неудачно созданных деталей, а существующие объекты сцены не должны удаляться автоматически.
+
+Это начальный процедурный инструментарий, а не полноценная система уровня профессионального 3D-пакета. Пока нет произвольного редактирования каждой вершины/грани, полноценного скульптинга, универсального bevel по выбранным рёбрам, автоматической ретопологии и полного PBR-рендеринга.
+
+### Операции Эллы над сценой
+
+В текущем редакторе предусмотрены универсальные типы действий, включая:
+
+- `add_object` — добавление базового примитива;
+- `procedural_mesh` — создание процедурной сетки;
+- `set_mesh` — передача индексированной геометрии существующему объекту;
+- `transform_object` — изменение трансформации;
+- `select_object` — выбор объекта;
+- `rename_object` — переименование;
+- `delete_object` — удаление указанного объекта;
+- `set_camera` — изменение параметров камеры;
+- `set_material` — назначение поддерживаемого материала;
+
+Набор команд ограничен тем, что действительно реализовано в приложении. Если действие или тип геометрии не поддерживается, его нельзя считать выполненным только на основании ответа языковой модели.
+
+Справочник команд открывается в Studio кнопкой «?» и живёт в `app/src/main/assets/ella_commands.md` (указатель — `docs/ELLA_COMMANDS.md`).
+
+## Направление развития: AI-first 3D-редактор
+
+Базовое рабочее пространство пустое: без игровой сцены, персонажей, воды и демонстрационных моделей. Реконструкция одного объекта по четырём ракурсам одного изображения — целевой pipeline, а не уже реализованная функция.
+
+### Поиск и работа с референсами
+
+В приложении есть ограниченные механизмы сетевого исследования:
+
+- поиск общедоступных страниц через DuckDuckGo;
+- поиск изображений в Wikimedia Commons;
+- получение миниатюр найденных изображений и сведений об источнике и лицензии;
+- извлечение текста с ограниченного числа найденных страниц;
+- обработка явно переданных пользователем HTTPS-ссылок на изображения с проверкой адреса и типа файла.
+
+Это не универсальный браузер и не гарантия нахождения подходящего референса. Доступность зависит от сети, ограничений источника и ответа сервера. Поиск, скачивание и анализ референсов должны подтверждаться фактическим результатом, а не обещанием в чате.
+
+### Память и автоматизация разработки
+
+- Локальная память Эллы для повторно используемых знаний с разделением проверенных и ожидающих проверки записей.
+- GitHub Actions для проверки Python-части агента, Android-сборки и проверки Vulkan-шейдеров.
+- Ограниченный агент разработки, который запускается через GitHub Actions и может готовить изменения в отдельной ветке и Draft PR.
+- Автоматическое слияние изменений и публикация релизов не являются частью этого рабочего процесса.
+
+## Что пока не реализовано
+
+Следующие направления являются планами, а не доступными функциями:
+
+1. Полноценное произвольное полигональное моделирование: редактирование вершин, рёбер и граней, скульптинг, продвинутые bevel/subdivision и ретопология.
+2. Полноценная PBR-система материалов, физически корректное освещение, тени, отражения и постобработка.
+3. Автоматическая реконструкция полноценных 3D-объектов по одной или нескольким фотографиям.
+4. Надёжная сборка сложных высокодетализированных объектов с автоматической визуальной оценкой и исправлением всех дефектов.
+5. Скелетная анимация, деформация, физика, столкновения и разрушаемые объекты.
+6. Кинематографическая студия с временной шкалой, ключевыми кадрами, путями камер, монтажом и экспортом видео.
+7. Полноценный игровой runtime, система логики и экспорт готовых Android-игр.
+8. Специализированная обученная 3D-модель Эллы. Подключённые языковые модели помогают планировать и формировать операции, но сами по себе не являются отдельной обученной моделью, которая гарантированно умеет создавать любые объекты.
+
+## Целевая архитектура
+
+Проект развивается по принципу разделения ответственности:
+
+- **Элла — координатор.** Понимает запрос, формирует план, выбирает подходящие операции и проверяет, какие возможности доступны в текущей версии приложения.
+- **Подключённые модели — интеллектуальные исполнители.** Помогают с анализом, планированием, поиском знаний и подготовкой данных. Используемые провайдеры и модели могут меняться в зависимости от доступности и лимитов.
+- **Ella Engine — исполнитель сцены.** Проверяет команды, создаёт и изменяет геометрию, управляет объектами и сохраняет результат.
+- **Проверка результата — отдельный этап.** Полученный ответ модели, применённая геометрия, назначенный материал и визуальная проверка не должны смешиваться в один статус «готово».
+
+Основной принцип: никаких специальных команд для каждого конкретного предмета. Нужны общие операции, компоненты, геометрические примитивы, параметры, иерархии и проверки. Новые виды объектов должны собираться из универсальных возможностей, а не добавляться в виде бесконечного списка жёстко заданных шаблонов.
+
+## Технические принципы
+
+- Целевая платформа — Android.
+- Kotlin используется для Android-интерфейса и логики редактора.
+- C++ и Vulkan используются для нативного графического ядра.
+- JNI связывает Android-слой с движком.
+- Unity, Unreal Engine и Godot не используются как основа проекта.
+- Геометрия и материалы должны оставаться редактируемыми и пригодными для повторного использования.
+- Создание новых объектов не должно незаметно удалять уже существующие объекты сцены.
+- Любая заявленная функция должна быть подтверждена исходным кодом, тестами, успешной сборкой и проверкой на устройстве, когда она требует визуального подтверждения.
+- Производительность, частота кадров и энергопотребление измеряются на реальных устройствах; целевые показатели не являются гарантией текущей версии.
+
+## Структура репозитория
+
+- `app/src/main/java/com/ella/ai/` — Android-приложение, чат, редактор, логика Эллы и модель данных сеток.
+- `app/src/main/cpp/` — нативный C++/Vulkan-движок и JNI.
+- `app/src/main/shaders/` — исходные Vulkan-шейдеры.
+- `app/src/test/` — модульные тесты Kotlin.
+- `.github/workflows/` — GitHub Actions.
+- `.github/ella_agent/` — агент автоматизации разработки (после завершения переноса каталога).
+- `docs/` — техническая документация и дорожная карта.
+
+## Сборка Android
+
+Основной проверяемый способ сборки — GitHub Actions:
+
+1. Откройте вкладку **Actions** репозитория.
+2. Выберите workflow сборки Ella Engine.
+3. Откройте успешный запуск и убедитесь, что завершились шаги сборки APK, проверки нативного Vulkan-движка и загрузки артефакта.
+4. Скачайте APK из раздела **Artifacts** этого запуска.
+
+GitHub Actions собирает устанавливаемый debug APK. Если все четыре секрета постоянной подписи настроены, workflow восстанавливает тот же keystore и проверяет сертификат APK перед публикацией артефакта. Без постоянной подписи сборка может пройти для CI, но APK не публикуется как готовый к установке артефакт.
+
+Если нужна постоянная подпись одним и тем же ключом, добавьте в Secrets репозитория:
+- `ELLA_KEYSTORE_BASE64`
+- `ELLA_KEYSTORE_PASSWORD`
+- `ELLA_KEY_ALIAS`
+- `ELLA_KEY_PASSWORD`
+
+Не помещайте ключи подписи, API-ключи или GitHub-токены в исходный код, README, задачи и логи.
+
+## Настройка приложения
+
+Откройте настройки Ella и добавьте хотя бы один API-ключ:
+
+- **Groq API Key**;
+- **OpenRouter API Key**.
+
+Если оба ключа заданы, диспетчер может выбирать провайдера с учётом доступности и ограничений. Для запуска агента разработки также используется GitHub-токен с необходимыми правами на Actions и Contents. Не отправляйте секреты в чат и не публикуйте их в репозитории.
+
+После переименования приложения старые локальные настройки, история чата, память и сохранённые сцены намеренно не переносятся в новые пространства хранения. API-ключи потребуется повторно ввести в настройках.
+
+## Документация
+
+- [Обзор документации](docs/README.md)
+- [Техническая спецификация](docs/ELLA_ENGINE_MASTER_SPEC.md)
+- [План развития движка](docs/ELLA_ENGINE_PLAN.md)
+- [Дорожная карта](docs/ELLA_ENGINE_ROADMAP.md)
+- [План автономного моделирования](docs/ELLA_AUTONOMOUS_MODELING_PLAN.md)
+- [Исследование изображений и референсов](docs/ELLA_IMAGE_TO_3D.md)
+
+
+
+---
+
+**Ella Engine находится в активной разработке.** Этот README описывает проверяемое состояние исходного кода и отдельно обозначает будущие цели. Если функция ещё не реализована или не прошла проверку, она не должна представляться как готовая.
+@@@END
+@@@FILE {"path":"app/build.gradle.kts","final_newline":false}
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -3040,7 +3339,7 @@ android {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/AndroidManifest.xml","final_newline":true}
+@@@FILE {"path":"app/src/main/AndroidManifest.xml","final_newline":false}
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
@@ -3056,7 +3355,7 @@ android {
     </application>
 </manifest>
 @@@END
-@@@FILE {"path":"app/src/main/assets/ella_commands.md","final_newline":true}
+@@@FILE {"path":"app/src/main/assets/ella_commands.md","final_newline":false}
 # Команды, которые понимает Элла (Ella Engine)
 
 Живой справочник. Редактируется вместе с кодом; в приложении открывается кнопкой «?» в шапке Studio.
@@ -3109,7 +3408,7 @@ android {
 универсальных `procedural_mesh`-компонентов. Отчёт разделяет: план, применённые операции,
 структурную проверку геометрии и визуальную проверку.
 @@@END
-@@@FILE {"path":"app/src/main/cpp/CMakeLists.txt","final_newline":true}
+@@@FILE {"path":"app/src/main/cpp/CMakeLists.txt","final_newline":false}
 cmake_minimum_required(VERSION 3.22.1)
 project(ella_engine LANGUAGES CXX)
 
@@ -3135,7 +3434,7 @@ target_link_libraries(ella_engine PRIVATE
     ${vulkan-lib}
 )
 @@@END
-@@@FILE {"path":"app/src/main/cpp/embed_shaders.py","final_newline":true}
+@@@FILE {"path":"app/src/main/cpp/embed_shaders.py","final_newline":false}
 #!/usr/bin/env python3
 """Convert validated core Vulkan SPIR-V binaries into a C++ header."""
 import pathlib, struct, sys
@@ -3159,7 +3458,7 @@ def emit(name, values):
 vertex, fragment = words(vertex_path), words(fragment_path)
 output_path.write_text("#pragma once\n#include <cstdint>\nnamespace ella::shaders {\n"+emit("kVertex",vertex)+"\n"+emit("kFragment",fragment)+"\n}\n",encoding="utf-8")
 @@@END
-@@@FILE {"path":"app/src/main/cpp/native_engine.cpp","final_newline":true}
+@@@FILE {"path":"app/src/main/cpp/native_engine.cpp","final_newline":false}
 #include <jni.h>
 #include <android/native_window_jni.h>
 #include <android/log.h>
@@ -4524,7 +4823,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     return env->NewStringUTF(json.c_str());
 }
 @@@END
-@@@FILE {"path":"app/src/main/cpp/shaders_spv.h","final_newline":true}
+@@@FILE {"path":"app/src/main/cpp/shaders_spv.h","final_newline":false}
 #pragma once
 #include <cstdint>
 namespace ella::shaders {
@@ -4632,7 +4931,7 @@ inline constexpr uint32_t kFragment[] = {
 ;
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/AgentAccessibilityService.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/AgentAccessibilityService.kt","final_newline":false}
 package com.ella.ai
 
 import android.accessibilityservice.AccessibilityService
@@ -4838,7 +5137,7 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/AgentMemory.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/AgentMemory.kt","final_newline":false}
 package com.ella.ai
 
 import android.content.ContentValues
@@ -5046,7 +5345,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/AutonomousIntentRouter.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/AutonomousIntentRouter.kt","final_newline":false}
 package com.ella.ai
 
 /**
@@ -5088,7 +5387,7 @@ object AutonomousIntentRouter {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/AutonomousWorkflowStatus.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/AutonomousWorkflowStatus.kt","final_newline":false}
 package com.ella.ai
 
 /** Maps GitHub's authoritative workflow status/conclusion to a terminal UI state. */
@@ -5106,7 +5405,7 @@ object AutonomousWorkflowStatus {
         terminalState(status, conclusion) == "DONE"
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/EllaGitHubConfig.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/EllaGitHubConfig.kt","final_newline":false}
 package com.ella.ai
 
 /**
@@ -5123,7 +5422,7 @@ internal object EllaGitHubConfig {
     const val agentDirectory = ".github/ella_agent"
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/EllaStorageIds.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/EllaStorageIds.kt","final_newline":false}
 package com.ella.ai
 
 /**
@@ -5138,7 +5437,7 @@ internal object EllaStorageIds {
     const val memoryDatabase = "ella_agent_memory.db"
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/EngineStudioActivity.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/EngineStudioActivity.kt","final_newline":false}
 package com.ella.ai
 
 import android.app.Activity
@@ -8027,7 +8326,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/MainActivity.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/MainActivity.kt","final_newline":false}
 package com.ella.ai
 
 import android.app.Activity
@@ -10367,7 +10666,99 @@ class MainActivity : Activity() {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/MeshData.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/MeshComponentPicker.kt","final_newline":true}
+package com.ella.ai
+
+import kotlin.math.*
+
+enum class MeshComponentMode { VERTEX, EDGE, FACE }
+data class MeshComponentHit(val mode: MeshComponentMode,val elementIndex: Int,val vertexIndices: List<Int>,val depth: Float,val distancePixels: Float)
+
+/** CPU-side viewport component picking using the same object and camera transform order as Vulkan. */
+object MeshComponentPicker {
+    data class ScreenPoint(val x: Float,val y: Float,val depth: Float)
+    private data class V3(val x: Float,val y: Float,val z: Float)
+    fun projectVertex(mesh: MeshData,vertexIndex: Int,transform: GizmoTransform,camera: GizmoCamera,width: Int,height: Int): ScreenPoint? {
+        if(vertexIndex !in 0 until mesh.vertexCount || width<=0 || height<=0) return null
+        val i=vertexIndex*3
+        return projectWorld(transformPoint(V3(mesh.positions[i],mesh.positions[i+1],mesh.positions[i+2]),transform),camera,width,height)
+    }
+    fun pick(mesh: MeshData,transform: GizmoTransform,camera: GizmoCamera,width: Int,height: Int,sx: Float,sy: Float,mode: MeshComponentMode,tolerance: Float): MeshComponentHit? {
+        if(mesh.validate().isNotEmpty() || width<=0 || height<=0 || !sx.isFinite() || !sy.isFinite() || tolerance<=0f) return null
+        val points=(0 until mesh.vertexCount).map { projectVertex(mesh,it,transform,camera,width,height) }
+        return when(mode) {
+            MeshComponentMode.VERTEX -> {
+                var best: MeshComponentHit?=null
+                points.forEachIndexed { index,p -> if(p!=null) {
+                    val d=hypot(p.x-sx,p.y-sy)
+                    if(d<=tolerance && (best==null || p.depth<best!!.depth || (abs(p.depth-best!!.depth)<1e-4f && d<best!!.distancePixels)))
+                        best=MeshComponentHit(mode,index,listOf(index),p.depth,d)
+                } }; best
+            }
+            MeshComponentMode.EDGE -> {
+                val edges=linkedMapOf<Long,Pair<Int,Int>>()
+                for(i in mesh.indices.indices step 3) for(j in 0..2) {
+                    val a=mesh.indices[i+j];val b=mesh.indices[i+(j+1)%3];val lo=minOf(a,b);val hi=maxOf(a,b)
+                    edges[(lo.toLong() shl 32) or (hi.toLong() and 0xffffffffL)]=lo to hi
+                }
+                var best: MeshComponentHit?=null
+                edges.values.forEach { (a,b) ->
+                    val p=points[a];val q=points[b]
+                    if(p!=null && q!=null) {
+                        val vx=q.x-p.x;val vy=q.y-p.y;val l2=vx*vx+vy*vy
+                        val t=if(l2<=1e-8f) 0f else (((sx-p.x)*vx+(sy-p.y)*vy)/l2).coerceIn(0f,1f)
+                        val d=hypot(sx-(p.x+vx*t),sy-(p.y+vy*t));val depth=p.depth+(q.depth-p.depth)*t
+                        if(d<=tolerance && (best==null || depth<best!!.depth || (abs(depth-best!!.depth)<1e-4f && d<best!!.distancePixels)))
+                            best=MeshComponentHit(mode,-1,listOf(a,b),depth,d)
+                    }
+                }; best
+            }
+            MeshComponentMode.FACE -> {
+                var best: MeshComponentHit?=null
+                for(i in mesh.indices.indices step 3) {
+                    val ids=listOf(mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2])
+                    val a=points[ids[0]]?:continue;val b=points[ids[1]]?:continue;val c=points[ids[2]]?:continue
+                    val den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y)
+                    if(abs(den)<1e-6f) continue
+                    val u=((b.y-c.y)*(sx-c.x)+(c.x-b.x)*(sy-c.y))/den
+                    val v=((c.y-a.y)*(sx-c.x)+(a.x-c.x)*(sy-c.y))/den;val w=1f-u-v
+                    if(u>=-0.015f && v>=-0.015f && w>=-0.015f) {
+                        val depth=u*a.depth+v*b.depth+w*c.depth
+                        if(best==null || depth<best!!.depth) best=MeshComponentHit(mode,i/3,ids,depth,0f)
+                    }
+                }; best
+            }
+        }
+    }
+    fun screenDeltaToLocal(dxPixels: Float,dyPixels: Float,depth: Float,camera: GizmoCamera,transform: GizmoTransform,width: Int,height: Int): List<Float> {
+        if(width<=0 || height<=0 || !depth.isFinite() || depth<=0f || !dxPixels.isFinite() || !dyPixels.isFinite() || !transform.scale.isFinite() || abs(transform.scale)<1e-6f) return listOf(0f,0f,0f)
+        val f=2f*depth/(1.55f*height);val right=V3(cos(camera.yaw),0f,-sin(camera.yaw))
+        val down=V3(sin(camera.yaw)*sin(camera.pitch),-cos(camera.pitch),cos(camera.yaw)*sin(camera.pitch))
+        val wx=(right.x*dxPixels+down.x*dyPixels)*f;val wy=(right.y*dxPixels+down.y*dyPixels)*f;val wz=(right.z*dxPixels+down.z*dyPixels)*f
+        val rz=transform.rotationZ;val x1=wx*cos(rz)+wy*sin(rz);val y1=-wx*sin(rz)+wy*cos(rz)
+        val ry=transform.rotationY;val x2=x1*cos(ry)-wz*sin(ry);val z2=x1*sin(ry)+wz*cos(ry)
+        val rx=transform.rotationX;val y2=y1*cos(rx)+z2*sin(rx);val z3=-y1*sin(rx)+z2*cos(rx)
+        return listOf(x2/transform.scale,y2/transform.scale,z3/transform.scale)
+    }
+    private fun transformPoint(p: V3,t: GizmoTransform): V3 {
+        val px=p.x*t.scale;val py=p.y*t.scale;val pz=p.z*t.scale
+        val cx=cos(t.rotationX);val sx=sin(t.rotationX);val y1=py*cx-pz*sx;val z1=py*sx+pz*cx
+        val cy=cos(t.rotationY);val sy=sin(t.rotationY);val x2=px*cy+z1*sy;val z2=-px*sy+z1*cy
+        val cz=cos(t.rotationZ);val sz=sin(t.rotationZ)
+        return V3(x2*cz-y1*sz+t.x,x2*sz+y1*cz+t.y,z2+t.z)
+    }
+    private fun projectWorld(p: V3,c: GizmoCamera,width: Int,height: Int): ScreenPoint? {
+        val x=p.x-c.x;val y=p.y-c.y;val z=p.z-c.z
+        val cy=cos(c.yaw);val sy=sin(c.yaw);val cp=cos(c.pitch);val sp=sin(c.pitch)
+        val rx=x*cy-z*sy;val rz=x*sy+z*cy;val ry=y*cp-rz*sp
+        val depth=4.2f/c.zoom-(y*sp+rz*cp)
+        if(!depth.isFinite() || depth<=0.12f) return null
+        val aspect=width.toFloat()/height.toFloat();val nx=rx*1.55f/(depth*aspect);val ny=-ry*1.55f/depth
+        return ScreenPoint((nx+1f)*width*0.5f,(ny+1f)*height*0.5f,depth)
+    }
+}
+@@@END
+@@@FILE {"path":"app/src/main/java/com/ella/ai/MeshData.kt","final_newline":false}
 package com.ella.ai
 
 import org.json.JSONArray
@@ -10738,7 +11129,7 @@ data class SceneGraph(
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/NativeEngineBridge.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/NativeEngineBridge.kt","final_newline":false}
 package com.ella.ai
 
 import android.view.Surface
@@ -10773,7 +11164,7 @@ object NativeEngineBridge {
     fun runtimeInfo(): String = nativeRuntimeInfo()
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/ProceduralModeling.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/ProceduralModeling.kt","final_newline":false}
 package com.ella.ai
 
 import org.json.JSONArray
@@ -11225,7 +11616,7 @@ object MeshQualityAnalyzer {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/ProviderDiagnosticsFormatter.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/ProviderDiagnosticsFormatter.kt","final_newline":false}
 package com.ella.ai
 
 data class ProviderAttemptRecord(
@@ -11338,7 +11729,7 @@ object ProviderDiagnosticsFormatter {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/ReferenceResearch.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/ReferenceResearch.kt","final_newline":false}
 package com.ella.ai
 
 import android.graphics.Bitmap
@@ -11503,7 +11894,7 @@ object ReferenceResearch {
     private fun String.stripHtml(): String = replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " ").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/SceneContextDiagnostics.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/SceneContextDiagnostics.kt","final_newline":false}
 package com.ella.ai
 
 import org.json.JSONArray
@@ -11984,7 +12375,7 @@ internal object SceneContextDiagnostics {
     private const val MAX_OBJECTS = 120
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/StudioDiagnostics.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/StudioDiagnostics.kt","final_newline":false}
 package com.ella.ai
 
 import android.content.Context
@@ -12064,7 +12455,7 @@ object StudioDiagnostics {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/TransformGizmoView.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/TransformGizmoView.kt","final_newline":false}
 package com.ella.ai
 
 import android.content.Context
@@ -12340,7 +12731,7 @@ internal class TransformGizmoView(
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/WebResearch.kt","final_newline":true}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/WebResearch.kt","final_newline":false}
 package com.ella.ai
 
 import android.text.Html
@@ -12554,10 +12945,10 @@ object WebResearch {
             .replace(Regex("\\s+"), " ").trim()
 }
 @@@END
-@@@FILE {"path":"app/src/main/res/values/strings.xml","final_newline":true}
+@@@FILE {"path":"app/src/main/res/values/strings.xml","final_newline":false}
 <resources><string name="app_name">Ella Engine</string><string name="accessibility_description">Позволяет Ella выполнять подтверждённые команды на экране.</string></resources>
 @@@END
-@@@FILE {"path":"app/src/main/res/xml/accessibility_service_config.xml","final_newline":true}
+@@@FILE {"path":"app/src/main/res/xml/accessibility_service_config.xml","final_newline":false}
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/accessibility_description"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
@@ -12568,7 +12959,7 @@ object WebResearch {
     android:canPerformGestures="true"
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"/>
 @@@END
-@@@FILE {"path":"app/src/main/shaders/triangle.frag","final_newline":true}
+@@@FILE {"path":"app/src/main/shaders/triangle.frag","final_newline":false}
 #version 450
 layout(set = 0, binding = 0) uniform sampler2D materialTexture;
 layout(location = 0) in vec3 vertexColor;
@@ -12582,7 +12973,7 @@ void main() {
     outColor = vec4(shadedColor, 1.0);
 }
 @@@END
-@@@FILE {"path":"app/src/main/shaders/triangle.vert","final_newline":true}
+@@@FILE {"path":"app/src/main/shaders/triangle.vert","final_newline":false}
 #version 450
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
@@ -12595,7 +12986,7 @@ void main() {
     uvData = inUvData;
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/AutonomousIntentRouterTest.kt","final_newline":true}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/AutonomousIntentRouterTest.kt","final_newline":false}
 package com.ella.ai
 
 import org.junit.Assert.assertFalse
@@ -12641,7 +13032,7 @@ class AutonomousIntentRouterTest {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/AutonomousWorkflowStatusTest.kt","final_newline":true}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/AutonomousWorkflowStatusTest.kt","final_newline":false}
 package com.ella.ai
 
 import org.junit.Assert.*
@@ -12880,9 +13271,27 @@ class ProceduralModelingTest {
         assertEquals(-0.5f, report.boundsMin[0], 1e-4f)
         assertEquals(0.5f, report.boundsMax[2], 1e-4f)
     }
+    @Test fun componentPickerFindsVerticesEdgesAndFacesInViewport() {
+        val mesh=MeshData(name="pick",positions=listOf(-0.5f,-0.5f,0f,0.5f,-0.5f,0f,0f,0.5f,0f),indices=listOf(0,1,2))
+        val transform=GizmoTransform(0f,0f,0f,0f,0f,0f,1f);val camera=GizmoCamera(0f,0f,1f,0f,0f,4.2f)
+        val vertex=MeshComponentPicker.projectVertex(mesh,0,transform,camera,1000,1000)!!
+        assertEquals(0,MeshComponentPicker.pick(mesh,transform,camera,1000,1000,vertex.x,vertex.y,MeshComponentMode.VERTEX,12f)?.elementIndex)
+        val edge=MeshComponentPicker.pick(mesh,transform,camera,1000,1000,500f,vertex.y,MeshComponentMode.EDGE,12f)
+        assertNotNull(edge);assertEquals(2,edge!!.vertexIndices.size)
+        val face=MeshComponentPicker.pick(mesh,transform,camera,1000,1000,500f,500f,MeshComponentMode.FACE,12f)
+        assertNotNull(face);assertEquals(0,face!!.elementIndex)
+    }
+    @Test fun componentPickerRejectsMissesAndMapsScreenMotionToLocalDelta() {
+        val mesh=MeshData(name="pick",positions=listOf(-0.5f,-0.5f,0f,0.5f,-0.5f,0f,0f,0.5f,0f),indices=listOf(0,1,2))
+        val transform=GizmoTransform(0f,0f,0f,0f,0f,0f,1f);val camera=GizmoCamera(0f,0f,1f,0f,0f,4.2f)
+        assertNull(MeshComponentPicker.pick(mesh,transform,camera,1000,1000,0f,0f,MeshComponentMode.VERTEX,5f))
+        val delta=MeshComponentPicker.screenDeltaToLocal(10f,0f,4.2f,camera,transform,1000,1000)
+        assertTrue(delta[0]>0f);assertEquals(0f,delta[1],1e-5f);assertEquals(0f,delta[2],1e-5f)
+    }
+
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/ProviderDiagnosticsFormatterTest.kt","final_newline":true}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/ProviderDiagnosticsFormatterTest.kt","final_newline":false}
 package com.ella.ai
 
 import org.junit.Assert.assertFalse
@@ -13074,7 +13483,7 @@ class ProviderDiagnosticsFormatterTest {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/ReferenceResearchTest.kt","final_newline":true}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/ReferenceResearchTest.kt","final_newline":false}
 package com.ella.ai
 
 import org.junit.Assert.assertEquals
@@ -13110,7 +13519,7 @@ class ReferenceResearchTest {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/SceneContextDiagnosticsTest.kt","final_newline":true}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/SceneContextDiagnosticsTest.kt","final_newline":false}
 package com.ella.ai
 
 import org.junit.Assert.assertFalse
@@ -13329,7 +13738,7 @@ class SceneContextDiagnosticsTest {
 
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/WebResearchTest.kt","final_newline":true}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/WebResearchTest.kt","final_newline":false}
 package com.ella.ai
 
 import org.junit.Assert.assertFalse
@@ -13360,13 +13769,13 @@ class WebResearchTest {
     }
 }
 @@@END
-@@@FILE {"path":"build.gradle.kts","final_newline":true}
+@@@FILE {"path":"build.gradle.kts","final_newline":false}
 plugins {
     id("com.android.application") version "8.7.3" apply false
     id("org.jetbrains.kotlin.android") version "2.0.21" apply false
 }
 @@@END
-@@@FILE {"path":"docs/ELLA_3D_EDITOR_FOUNDATION.md","final_newline":true}
+@@@FILE {"path":"docs/ELLA_3D_EDITOR_FOUNDATION.md","final_newline":false}
 # Ella Engine — AI-first 3D Editor Foundation
 
 Ella Engine is an AI-first 3D editor and asset creation environment. The baseline workspace is empty: no demo room, character, game level, water, tsunami, gameplay props or pre-populated scene objects.
@@ -13407,7 +13816,7 @@ One black-background image may contain front/back/left/right. Detect and crop ea
 
 Do not claim Blender parity until corresponding capabilities are implemented and tested.
 @@@END
-@@@FILE {"path":"docs/ELLA_AUTONOMOUS_MODELING_PLAN.md","final_newline":true}
+@@@FILE {"path":"docs/ELLA_AUTONOMOUS_MODELING_PLAN.md","final_newline":false}
 # Ella — Autonomous Modeling & Visual Research
 
 **Статус: целевая спецификация, не реализовано.** Документ фиксирует согласованное направление разработки. Функция считается реализованной только после кода, проверок и демонстрации в Android-редакторе.
@@ -13556,7 +13965,7 @@ Ella использует тот же публичный API моделиров�
 
 Первый вертикальный срез следует ограничить одной категорией составного предмета и довести от поиска референсов до редактируемой модели в сцене. После доказательства полного цикла расширять категории и инструменты.
 @@@END
-@@@FILE {"path":"docs/ELLA_COMMANDS.md","final_newline":true}
+@@@FILE {"path":"docs/ELLA_COMMANDS.md","final_newline":false}
 # Команды Эллы — где искать
 
 Актуальный справочник живёт в `app/src/main/assets/ella_commands.md` и открывается
@@ -13567,7 +13976,7 @@ Ella использует тот же публичный API моделиров�
 и системный промпт Эллы в `MainActivity.kt`. План первой игры и требования владельца:
 `docs/ELLA_FIRST_GAME_PLAN.md`.
 @@@END
-@@@FILE {"path":"docs/ELLA_ENGINE_MASTER_SPEC.md","final_newline":true}
+@@@FILE {"path":"docs/ELLA_ENGINE_MASTER_SPEC.md","final_newline":false}
 # ELLA ENGINE — Master Technical Specification
 
 **Статус:** архитектурная спецификация, Draft 1.0  
@@ -13884,7 +14293,7 @@ Viewport, orbit/pan/zoom, примитивы, отдельные сущност�
 
 ELLA успешен не количеством функций, а надёжностью, скоростью и понятностью этой полной цепочки для человека без опыта профессионального 3D-производства.
 @@@END
-@@@FILE {"path":"docs/ELLA_ENGINE_PLAN.md","final_newline":true}
+@@@FILE {"path":"docs/ELLA_ENGINE_PLAN.md","final_newline":false}
 # **ELLA ENGINE — окончательная техническая архитектура**
 
 
@@ -15496,7 +15905,7 @@ ELLA ENGINE должен дать человеку три возможности
 
 Следующим шагом я бы подготовил единый технический документ `ELLA_ENGINE_MASTER_SPEC.md`: зафиксировал архитектуру, модули, форматы данных, интерфейсы между подсистемами, требования к производительности и последовательность разработки. Это станет нашей технической конституцией, по которой будем строить движок, не меняя фундамент на каждом новом этапе.
 @@@END
-@@@FILE {"path":"docs/ELLA_ENGINE_ROADMAP.md","final_newline":true}
+@@@FILE {"path":"docs/ELLA_ENGINE_ROADMAP.md","final_newline":false}
 # ELLA ENGINE — Implementation Roadmap
 
 **Правило:** каждый этап заканчивается запускаемым артефактом, автоматическими тестами и проверкой на реальном Android-устройстве. Не переходить к следующему этапу, если предыдущий не воспроизводим.
@@ -15612,7 +16021,7 @@ After the initial single-object Image-to-3D vertical slice, add a room-scale mul
 
 Treat the art direction of Dishonored 1 and Dishonored 2 as the user's primary visual north star. Develop an original ELLA look aiming for painterly stylized realism, expressive silhouettes and proportions, carefully art-directed architecture/props, rich controlled palettes, hand-crafted surface treatment, dramatic lighting and shadows, atmospheric depth and cinematic framing. Do not copy proprietary game assets, textures, characters, levels or source code; build original content and rendering technology that captures the qualities of the reference. Validate the look through a dedicated art-direction scene and compare screenshots on target Android devices while tracking GPU time, memory, thermals and frame pacing. This is a target, not a currently implemented renderer feature.
 @@@END
-@@@FILE {"path":"docs/ELLA_IMAGE_TO_3D.md","final_newline":true}
+@@@FILE {"path":"docs/ELLA_IMAGE_TO_3D.md","final_newline":false}
 # ELLA Image-to-3D — Product and Technical Pipeline
 
 ## User experience
@@ -15754,7 +16163,7 @@ The first production vertical slice remains a single-object Door Builder. After 
 
 This environment-scale feature is a later milestone after the single-object pipeline, scene mesh/material support and reliable image ingestion. It is not implemented by the current app yet.
 @@@END
-@@@FILE {"path":"docs/README.md","final_newline":true}
+@@@FILE {"path":"docs/README.md","final_newline":false}
 # Документация Ella Engine
 
 Здесь собраны архитектурные документы, планы и технические материалы собственного Android-first 3D-движка Ella Engine и помощника Эллы.
@@ -15771,317 +16180,18 @@ This environment-scale feature is a later milestone after the single-object pipe
 
 При запуске Studio открывается пустая сцена с включённой водной поверхностью. Встроенные демонстрационные объекты и модели удалены; ранее сохранённые объекты очищаются однократно при первом запуске этой версии. Новые объекты создаются только по запросу пользователя.
 @@@END
-@@@FILE {"path":"ELLA_AI_HANDOFF_CURRENT.md","final_newline":true}
-# Ella Engine — актуальное состояние и контрольный список
-
-**Репозиторий:** https://github.com/Miclassic/EllaEngine  
-**Рабочая ветка:** см. head открытого PR №65  
-**PR №65:** должен оставаться открытым Draft, без слияния и публикации.
-
-## Что изменено
-
-- Приложение, Kotlin-пакеты и Android namespace используют имя Ella и пакет `com.ella.ai`.
-- Настройки, история чата, диагностика, сцены и локальная память используют новые пространства хранения Ella. Старые данные намеренно не мигрируются.
-- Корневой README переписан на русский и разделяет существующие функции и планы.
-- Документы, GitHub Actions, Python-агент и пути файлов переименованы.
-- GitHub-интеграция указывает на `Miclassic/EllaEngine`.
-- Системные инструкции и долговременная память не должны содержать прежнее имя помощника.
-
-## Контроль перед каждым завершением задачи
-
-Не считайте этот файл источником текущего статуса CI: результаты меняются при каждом новом коммите. Проверяйте актуальный HEAD и все связанные push/PR-запуски GitHub Actions.
-
-1. Python syntax и unit tests для `.github/ella_agent/`.
-2. Kotlin unit tests.
-3. Компиляция и валидация Vulkan SPIR-V шейдеров.
-4. Успешная Android debug-сборка.
-5. Проверка APK на наличие нативных библиотек Vulkan для arm64-v8a и armeabi-v7a.
-6. Наличие незавершённых или истёкших артефактов и проверка самого загруженного APK.
-7. Полный поиск старого бренда по содержимому и путям файлов.
-8. Проверка PR №65: открыт, Draft, не слит.
-
-## Подпись APK
-
-Workflow использует секреты `ELLA_KEYSTORE_BASE64`, `ELLA_KEYSTORE_PASSWORD`, `ELLA_KEY_ALIAS` и `ELLA_KEY_PASSWORD`, если они настроены. Если их нет, Gradle использует стандартный временный debug-ключ Android. Это позволяет установить APK для тестирования, но не гарантирует совместимость подписи с ранее установленными сборками.
-
-## Известное ограничение переименования
-
-Содержимое файлов текущей рабочей ветки и пути файлов приведены к Ella. Исторические удалённые ветки GitHub и имя ветки, к которой привязан PR №65, могут всё ещё содержать прежний префикс. Доступный GitHub-инструментарий не предоставляет операции переименования/удаления веток. Не закрывать и не пересоздавать PR автоматически: сначала сохранить его историю и проверки.
-@@@END
-@@@FILE {"path":"ELLA_AI_HANDOFF.md","final_newline":true}
-# Ella Engine — передача проекта для независимого аудита
-
-**Репозиторий:** https://github.com/Miclassic/EllaEngine  
-**Текущая рабочая версия:** всегда сверяйте HEAD рабочей ветки в GitHub; хеш в этом документе намеренно не фиксируется.  
-**Android package:** `com.ella.ai`
-
-## Назначение
-
-Ella Engine — собственный Android-first 3D-движок с нативным C++/Vulkan-рендерером, сенсорным редактором сцен и ИИ-помощником Эллой. Проект не использует Unity, Unreal Engine или Godot в качестве основы.
-
-## Архитектура
-
-- Kotlin: Android-приложение, чат, настройки, редактор, операции над сценой.
-- C++/Vulkan: нативный графический движок.
-- JNI: передача объектов, мешей, текстур и трансформаций между Kotlin и C++.
-- Элла: координатор, который использует подключённые языковые модели и формирует операции для редактора.
-- GitHub Actions: тестирование, Android-сборка и ограниченный агент разработки.
-
-## Подтверждённые возможности исходников
-
-- Базовые примитивы сцены, выбор объектов, трансформации, камера, переименование и удаление.
-- Сохранение сцены и механизмы отмены/повтора.
-- Индексированные пользовательские сетки с позициями, индексами, нормалями и UV.
-- Процедурные формы: коробчатые сетки со скруглением, эллипсоиды, торы, lathe, sweep, smooth_sweep и выдавливание выпуклого профиля.
-- Базовая проверка геометрии и ограничения размера меша.
-- Импорт изображения для текстурирования сетки с UV; текущий предел — 128 × 128 пикселей.
-- Ограниченный поиск общедоступных страниц и референсов через DuckDuckGo и Wikimedia Commons.
-- Настройки провайдеров Groq и OpenRouter, а также GitHub-токена.
-- Локальная память с проверкой кандидатов перед переводом в подтверждённые знания.
-
-## Ограничения
-
-- Нет полноценного профессионального моделлера, скульптинга, универсального редактирования вершин/граней и автоматической ретопологии.
-- Нет полноценного PBR-рендеринга.
-- Нет готовой автоматической реконструкции 3D-модели по фото.
-- Нет гарантии, что любая составная модель будет создана правильно: результат зависит от планирования, доступных операций и последующей визуальной проверки.
-- Подключённые языковые модели не являются отдельной обученной специализированной 3D-моделью.
-- Любую новую возможность нужно подтверждать исходниками, тестами, успешной сборкой и проверкой на устройстве.
-
-## Правила работы с проектом
-
-1. Перед изменениями читать актуальный HEAD и точные текущие файлы.
-2. Не придумывать команды и возможности, которых нет в приложении.
-3. Не удалять существующие объекты сцены без явного запроса.
-4. После изменений запускать тесты, Android-сборку и проверять все связанные CI-прогоны.
-5. Не считать APK готовым до успешной сборки и проверки артефакта.
-6. Не сливать PR и не публиковать релизы без разрешения владельца проекта.
-7. Не добавлять криптовалютные функции или материалы.
-8. Не помещать секреты в исходники, логи и документацию.
-
-## Приоритетное направление
-
-Развивать универсальную систему моделирования: Элла должна описывать объект через компоненты, геометрию, параметры, материалы и связи, а затем использовать общие операции движка. Не добавлять отдельные жёстко заданные команды под каждый предмет.
-@@@END
-@@@FILE {"path":"gradle.properties","final_newline":true}
+@@@FILE {"path":"gradle.properties","final_newline":false}
 android.useAndroidX=true
 org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
 kotlin.code.style=official
 @@@END
-@@@FILE {"path":"README.md","final_newline":true}
-# Ella Engine
-
-**Ella Engine** — собственный мобильный 3D-движок и творческая студия для Android. Проект объединяет нативное графическое ядро на C++/Vulkan, сенсорный редактор сцен и ИИ-помощника **Эллу**, который может анализировать запросы, обращаться к подключённым моделям и выполнять поддерживаемые операции над сценой.
-
-> В этом документе отдельно указано, что уже реализовано в исходном коде, а что остаётся целью разработки. Наличие пункта в планах не означает, что функция уже доступна в приложении.
-
-## Единый редактируемый исходник
-
-В корне репозитория находится **ELLA_ENGINE.ella** — единый текстовый контейнер всех UTF-8 исходников проекта: Kotlin, C++/JNI, GLSL, Python-агент, Gradle-конфигурация, тесты, workflow и документация. Каждый блок начинается строкой `@@@FILE` с путём файла. Найдите нужный путь поиском по документу и редактируйте содержимое соответствующего блока.
-
-Обычные файлы проекта остаются материализованными для Android Studio, CMake и GitHub Actions. После изменения мастер-файла сборочный workflow автоматически раскладывает его блоки по исходным путям, проверяет целостность формата и запускает обычные тесты и сборку. При изменении отдельных исходников инструментарий синхронизирует их обратно в мастер-файл.
-
-Локальные команды (Python 3.10+):
-
-```bash
-python3 tools/ella_source.py extract
-python3 tools/ella_source.py pack
-python3 tools/ella_source.py check
-python3 tools/ella_source.py verify
-```
-
-- `extract` — разложить мастер-файл по исходным путям.
-- `pack` — собрать актуальные текстовые файлы обратно в мастер-файл.
-- `check` — проверить, что мастер-файл и рабочие исходники совпадают.
-- `verify` — проверить формат и детерминированный round-trip.
-
-Бинарные ресурсы (модельные данные, изображения и архивы) намеренно остаются отдельными файлами: они не являются редактируемым исходным кодом и не должны раздувать текстовый контейнер. Генерируемые артефакты можно пересоздать штатными шагами сборки.
-
-## Назначение проекта
-
-Цель Ella Engine — стать самостоятельным AI-first 3D-редактором: создавать, реконструировать, редактировать и экспортировать полноценные 3D-ассеты непосредственно на Android. Элла — AI-агент-координатор.
-
-Элла должна быть не набором команд для заранее известных предметов, а универсальным координатором: понимать задачу, составлять план из доступных операций, использовать подключённые модели и создавать редактируемую геометрию средствами самого движка. Сцена должна сохранять уже существующие объекты, если пользователь явно не попросил их изменить или удалить.
-
-## Что уже реализовано
-
-### Android-приложение и редактор
-
-- Android-приложение с интерфейсом на Kotlin.
-- Чат с Эллой и отображение этапов выполнения задач.
-- Настройки ключей Groq и OpenRouter, а также GitHub-токена. Ключи провайдеров и GitHub-токен хранятся в зашифрованном локальном хранилище Android.
-- Поддержка русского интерфейса и русскоязычных запросов.
-- 3D-сцена с базовыми примитивами: кубом, сферой, цилиндром и плоскостью.
-- Выбор объектов, изменение положения, вращения и масштаба, управление камерой, переименование и удаление объектов.
-- Сохранение и восстановление сцены, а также механизмы отмены и повтора изменений.
-- Режимы gizmo для перемещения, вращения и масштабирования с выбором осей.
-
-### Нативный графический движок
-
-- Собственное ядро на C++ и рендеринг через Vulkan.
-- Передача геометрии и команд между Kotlin и нативным кодом через JNI.
-- Отрисовка базовых объектов и произвольных индексированных треугольных сеток.
-- Передача позиций вершин, индексов, нормалей и UV-координат пользовательских сеток.
-- Проверка геометрии и ограничение размера одной сетки: до 65 536 вершин и 32 768 индексов.
-- Загрузка изображений для текстурирования сетки с UV-развёрткой. Текущий импорт ограничен изображениями размером до 128 × 128 пикселей; Vulkan-шейдер использует загруженную текстуру.
-- Диагностический режим UV-развёртки с шахматным предпросмотром.
-
-### Процедурная геометрия
-
-Элла может передавать редактору универсальные операции создания сеток. В текущем генераторе реализованы:
-
-- коробчатая геометрия с фасками и скруглением;
-- эллипсоиды и торы;
-- тела вращения по профилю (**lathe**);
-- трубчатые формы по ломаной (**sweep**) и сглаженной траектории (**smooth_sweep**);
-- выдавливание выпуклого 2D-профиля (**extrude**);
-- простое подразделение треугольников;
-- генерация нормалей и базовых UV-координат;
-- проверка вырожденных треугольников, неманифолдных рёбер и габаритов сетки.
-
-Операция `procedural_mesh` создаёт редактируемый объект, который можно выбирать, перемещать, сохранять и передавать нативному рендереру. Несколько деталей могут входить в одну сборку. При ошибке сборки предусмотрена очистка неудачно созданных деталей, а существующие объекты сцены не должны удаляться автоматически.
-
-Это начальный процедурный инструментарий, а не полноценная система уровня профессионального 3D-пакета. Пока нет произвольного редактирования каждой вершины/грани, полноценного скульптинга, универсального bevel по выбранным рёбрам, автоматической ретопологии и полного PBR-рендеринга.
-
-### Операции Эллы над сценой
-
-В текущем редакторе предусмотрены универсальные типы действий, включая:
-
-- `add_object` — добавление базового примитива;
-- `procedural_mesh` — создание процедурной сетки;
-- `set_mesh` — передача индексированной геометрии существующему объекту;
-- `transform_object` — изменение трансформации;
-- `select_object` — выбор объекта;
-- `rename_object` — переименование;
-- `delete_object` — удаление указанного объекта;
-- `set_camera` — изменение параметров камеры;
-- `set_material` — назначение поддерживаемого материала;
-
-Набор команд ограничен тем, что действительно реализовано в приложении. Если действие или тип геометрии не поддерживается, его нельзя считать выполненным только на основании ответа языковой модели.
-
-Справочник команд открывается в Studio кнопкой «?» и живёт в `app/src/main/assets/ella_commands.md` (указатель — `docs/ELLA_COMMANDS.md`).
-
-## Направление развития: AI-first 3D-редактор
-
-Базовое рабочее пространство пустое: без игровой сцены, персонажей, воды и демонстрационных моделей. Реконструкция одного объекта по четырём ракурсам одного изображения — целевой pipeline, а не уже реализованная функция.
-
-### Поиск и работа с референсами
-
-В приложении есть ограниченные механизмы сетевого исследования:
-
-- поиск общедоступных страниц через DuckDuckGo;
-- поиск изображений в Wikimedia Commons;
-- получение миниатюр найденных изображений и сведений об источнике и лицензии;
-- извлечение текста с ограниченного числа найденных страниц;
-- обработка явно переданных пользователем HTTPS-ссылок на изображения с проверкой адреса и типа файла.
-
-Это не универсальный браузер и не гарантия нахождения подходящего референса. Доступность зависит от сети, ограничений источника и ответа сервера. Поиск, скачивание и анализ референсов должны подтверждаться фактическим результатом, а не обещанием в чате.
-
-### Память и автоматизация разработки
-
-- Локальная память Эллы для повторно используемых знаний с разделением проверенных и ожидающих проверки записей.
-- GitHub Actions для проверки Python-части агента, Android-сборки и проверки Vulkan-шейдеров.
-- Ограниченный агент разработки, который запускается через GitHub Actions и может готовить изменения в отдельной ветке и Draft PR.
-- Автоматическое слияние изменений и публикация релизов не являются частью этого рабочего процесса.
-
-## Что пока не реализовано
-
-Следующие направления являются планами, а не доступными функциями:
-
-1. Полноценное произвольное полигональное моделирование: редактирование вершин, рёбер и граней, скульптинг, продвинутые bevel/subdivision и ретопология.
-2. Полноценная PBR-система материалов, физически корректное освещение, тени, отражения и постобработка.
-3. Автоматическая реконструкция полноценных 3D-объектов по одной или нескольким фотографиям.
-4. Надёжная сборка сложных высокодетализированных объектов с автоматической визуальной оценкой и исправлением всех дефектов.
-5. Скелетная анимация, деформация, физика, столкновения и разрушаемые объекты.
-6. Кинематографическая студия с временной шкалой, ключевыми кадрами, путями камер, монтажом и экспортом видео.
-7. Полноценный игровой runtime, система логики и экспорт готовых Android-игр.
-8. Специализированная обученная 3D-модель Эллы. Подключённые языковые модели помогают планировать и формировать операции, но сами по себе не являются отдельной обученной моделью, которая гарантированно умеет создавать любые объекты.
-
-## Целевая архитектура
-
-Проект развивается по принципу разделения ответственности:
-
-- **Элла — координатор.** Понимает запрос, формирует план, выбирает подходящие операции и проверяет, какие возможности доступны в текущей версии приложения.
-- **Подключённые модели — интеллектуальные исполнители.** Помогают с анализом, планированием, поиском знаний и подготовкой данных. Используемые провайдеры и модели могут меняться в зависимости от доступности и лимитов.
-- **Ella Engine — исполнитель сцены.** Проверяет команды, создаёт и изменяет геометрию, управляет объектами и сохраняет результат.
-- **Проверка результата — отдельный этап.** Полученный ответ модели, применённая геометрия, назначенный материал и визуальная проверка не должны смешиваться в один статус «готово».
-
-Основной принцип: никаких специальных команд для каждого конкретного предмета. Нужны общие операции, компоненты, геометрические примитивы, параметры, иерархии и проверки. Новые виды объектов должны собираться из универсальных возможностей, а не добавляться в виде бесконечного списка жёстко заданных шаблонов.
-
-## Технические принципы
-
-- Целевая платформа — Android.
-- Kotlin используется для Android-интерфейса и логики редактора.
-- C++ и Vulkan используются для нативного графического ядра.
-- JNI связывает Android-слой с движком.
-- Unity, Unreal Engine и Godot не используются как основа проекта.
-- Геометрия и материалы должны оставаться редактируемыми и пригодными для повторного использования.
-- Создание новых объектов не должно незаметно удалять уже существующие объекты сцены.
-- Любая заявленная функция должна быть подтверждена исходным кодом, тестами, успешной сборкой и проверкой на устройстве, когда она требует визуального подтверждения.
-- Производительность, частота кадров и энергопотребление измеряются на реальных устройствах; целевые показатели не являются гарантией текущей версии.
-
-## Структура репозитория
-
-- `app/src/main/java/com/ella/ai/` — Android-приложение, чат, редактор, логика Эллы и модель данных сеток.
-- `app/src/main/cpp/` — нативный C++/Vulkan-движок и JNI.
-- `app/src/main/shaders/` — исходные Vulkan-шейдеры.
-- `app/src/test/` — модульные тесты Kotlin.
-- `.github/workflows/` — GitHub Actions.
-- `.github/ella_agent/` — агент автоматизации разработки (после завершения переноса каталога).
-- `docs/` — техническая документация и дорожная карта.
-
-## Сборка Android
-
-Основной проверяемый способ сборки — GitHub Actions:
-
-1. Откройте вкладку **Actions** репозитория.
-2. Выберите workflow сборки Ella Engine.
-3. Откройте успешный запуск и убедитесь, что завершились шаги сборки APK, проверки нативного Vulkan-движка и загрузки артефакта.
-4. Скачайте APK из раздела **Artifacts** этого запуска.
-
-GitHub Actions собирает устанавливаемый debug APK. Если все четыре секрета постоянной подписи настроены, workflow восстанавливает тот же keystore и проверяет сертификат APK перед публикацией артефакта. Без постоянной подписи сборка может пройти для CI, но APK не публикуется как готовый к установке артефакт.
-
-Если нужна постоянная подпись одним и тем же ключом, добавьте в Secrets репозитория:
-- `ELLA_KEYSTORE_BASE64`
-- `ELLA_KEYSTORE_PASSWORD`
-- `ELLA_KEY_ALIAS`
-- `ELLA_KEY_PASSWORD`
-
-Не помещайте ключи подписи, API-ключи или GitHub-токены в исходный код, README, задачи и логи.
-
-## Настройка приложения
-
-Откройте настройки Ella и добавьте хотя бы один API-ключ:
-
-- **Groq API Key**;
-- **OpenRouter API Key**.
-
-Если оба ключа заданы, диспетчер может выбирать провайдера с учётом доступности и ограничений. Для запуска агента разработки также используется GitHub-токен с необходимыми правами на Actions и Contents. Не отправляйте секреты в чат и не публикуйте их в репозитории.
-
-После переименования приложения старые локальные настройки, история чата, память и сохранённые сцены намеренно не переносятся в новые пространства хранения. API-ключи потребуется повторно ввести в настройках.
-
-## Документация
-
-- [Обзор документации](docs/README.md)
-- [Техническая спецификация](docs/ELLA_ENGINE_MASTER_SPEC.md)
-- [План развития движка](docs/ELLA_ENGINE_PLAN.md)
-- [Дорожная карта](docs/ELLA_ENGINE_ROADMAP.md)
-- [План автономного моделирования](docs/ELLA_AUTONOMOUS_MODELING_PLAN.md)
-- [Исследование изображений и референсов](docs/ELLA_IMAGE_TO_3D.md)
-
-
-
----
-
-**Ella Engine находится в активной разработке.** Этот README описывает проверяемое состояние исходного кода и отдельно обозначает будущие цели. Если функция ещё не реализована или не прошла проверку, она не должна представляться как готовая.
-@@@END
-@@@FILE {"path":"settings.gradle.kts","final_newline":true}
+@@@FILE {"path":"settings.gradle.kts","final_newline":false}
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
 rootProject.name = "EllaEngine"
 include(":app")
 @@@END
-@@@FILE {"path":"tools/ella_source.py","final_newline":true}
+@@@FILE {"path":"tools/ella_source.py","final_newline":false}
 #!/usr/bin/env python3
 """Pack and materialize the complete UTF-8 source tree in ELLA_ENGINE.ella.
 
@@ -16449,346 +16559,5 @@ class EllaSourceBundleTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()@@@FILE {"path":"app/src/main/java/com/ella/ai/MeshComponentPicker.kt","final_newline":true}
-package com.ella.ai
-
-import kotlin.math.*
-
-enum class MeshComponentMode { VERTEX, EDGE, FACE }
-data class MeshComponentHit(val mode: MeshComponentMode, val elementIndex: Int, val vertexIndices: List<Int>, val depth: Float, val distancePixels: Float)
-
-/** CPU-side viewport component picking using the same transform order as the Vulkan renderer. */
-object MeshComponentPicker {
-    data class ScreenPoint(val x: Float, val y: Float, val depth: Float)
-    private data class V3(val x: Float, val y: Float, val z: Float)
-
-    fun projectVertex(mesh: MeshData, vertexIndex: Int, transform: GizmoTransform, camera: GizmoCamera, width: Int, height: Int): ScreenPoint? {
-        if (vertexIndex !in 0 until mesh.vertexCount || width <= 0 || height <= 0) return null
-        val i = vertexIndex * 3
-        return projectWorld(transformPoint(V3(mesh.positions[i], mesh.positions[i+1], mesh.positions[i+2]), transform), camera, width, height)
-    }
-
-    fun pick(mesh: MeshData, transform: GizmoTransform, camera: GizmoCamera, width: Int, height: Int,
-             sx: Float, sy: Float, mode: MeshComponentMode, tolerance: Float): MeshComponentHit? {
-        if (mesh.validate().isNotEmpty() || width <= 0 || height <= 0 || !sx.isFinite() || !sy.isFinite() || tolerance <= 0f) return null
-        val points = (0 until mesh.vertexCount).map { projectVertex(mesh, it, transform, camera, width, height) }
-        return when (mode) {
-            MeshComponentMode.VERTEX -> {
-                var best: MeshComponentHit? = null
-                points.forEachIndexed { index, p -> if (p != null) {
-                    val d = hypot(p.x-sx,p.y-sy)
-                    if (d <= tolerance && (best == null || p.depth < best!!.depth || (abs(p.depth-best!!.depth)<1e-4f && d<best!!.distancePixels)))
-                        best = MeshComponentHit(mode,index,listOf(index),p.depth,d)
-                } }
-                best
-            }
-            MeshComponentMode.EDGE -> {
-                val edges = linkedMapOf<Long,Pair<Int,Int>>()
-                for (i in mesh.indices.indices step 3) for (j in 0..2) {
-                    val a=mesh.indices[i+j]; val b=mesh.indices[i+(j+1)%3]
-                    val lo=minOf(a,b); val hi=maxOf(a,b)
-                    edges[(lo.toLong() shl 32) or (hi.toLong() and 0xffffffffL)] = lo to hi
-                }
-                var best: MeshComponentHit? = null
-                edges.values.forEach { (a,b) ->
-                    val p=points[a]; val q=points[b]
-                    if (p!=null && q!=null) {
-                        val vx=q.x-p.x; val vy=q.y-p.y; val l2=vx*vx+vy*vy
-                        val t=if(l2<=1e-8f) 0f else (((sx-p.x)*vx+(sy-p.y)*vy)/l2).coerceIn(0f,1f)
-                        val d=hypot(sx-(p.x+vx*t),sy-(p.y+vy*t)); val depth=p.depth+(q.depth-p.depth)*t
-                        if(d<=tolerance && (best==null || depth<best!!.depth || (abs(depth-best!!.depth)<1e-4f && d<best!!.distancePixels)))
-                            best=MeshComponentHit(mode,-1,listOf(a,b),depth,d)
-                    }
-                }
-                best
-            }
-            MeshComponentMode.FACE -> {
-                var best: MeshComponentHit? = null
-                for(i in mesh.indices.indices step 3) {
-                    val ids=listOf(mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2])
-                    val a=points[ids[0]]?:continue; val b=points[ids[1]]?:continue; val c=points[ids[2]]?:continue
-                    val den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y)
-                    if(abs(den)<1e-6f) continue
-                    val u=((b.y-c.y)*(sx-c.x)+(c.x-b.x)*(sy-c.y))/den
-                    val v=((c.y-a.y)*(sx-c.x)+(a.x-c.x)*(sy-c.y))/den
-                    val w=1f-u-v
-                    if(u>=-0.015f && v>=-0.015f && w>=-0.015f) {
-                        val depth=u*a.depth+v*b.depth+w*c.depth
-                        if(best==null || depth<best!!.depth) best=MeshComponentHit(mode,i/3,ids,depth,0f)
-                    }
-                }
-                best
-            }
-        }
-    }
-
-    fun screenDeltaToLocal(dxPixels: Float, dyPixels: Float, depth: Float, camera: GizmoCamera,
-                           transform: GizmoTransform, width: Int, height: Int): List<Float> {
-        if(width<=0 || height<=0 || !depth.isFinite() || depth<=0f || !dxPixels.isFinite() || !dyPixels.isFinite() ||
-            !transform.scale.isFinite() || abs(transform.scale)<1e-6f) return listOf(0f,0f,0f)
-        val f=2f*depth/(1.55f*height)
-        val right=V3(cos(camera.yaw),0f,-sin(camera.yaw))
-        val down=V3(sin(camera.yaw)*sin(camera.pitch),-cos(camera.pitch),cos(camera.yaw)*sin(camera.pitch))
-        val wx=(right.x*dxPixels+down.x*dyPixels)*f
-        val wy=(right.y*dxPixels+down.y*dyPixels)*f
-        val wz=(right.z*dxPixels+down.z*dyPixels)*f
-        // Inverse renderer order: undo Z, then Y, then X rotation and uniform scale.
-        val rz=transform.rotationZ; val x1=wx*cos(rz)+wy*sin(rz); val y1=-wx*sin(rz)+wy*cos(rz)
-        val ry=transform.rotationY; val x2=x1*cos(ry)-wz*sin(ry); val z2=x1*sin(ry)+wz*cos(ry)
-        val rx=transform.rotationX; val y2=y1*cos(rx)+z2*sin(rx); val z3=-y1*sin(rx)+z2*cos(rx)
-        return listOf(x2/transform.scale,y2/transform.scale,z3/transform.scale)
-    }
-
-    private fun transformPoint(p: V3,t: GizmoTransform): V3 {
-        val px=p.x*t.scale; val py=p.y*t.scale; val pz=p.z*t.scale
-        val cx=cos(t.rotationX); val sx=sin(t.rotationX); val y1=py*cx-pz*sx; val z1=py*sx+pz*cx
-        val cy=cos(t.rotationY); val sy=sin(t.rotationY); val x2=px*cy+z1*sy; val z2=-px*sy+z1*cy
-        val cz=cos(t.rotationZ); val sz=sin(t.rotationZ)
-        return V3(x2*cz-y1*sz+t.x,x2*sz+y1*cz+t.y,z2+t.z)
-    }
-    private fun projectWorld(p: V3,c: GizmoCamera,width: Int,height: Int): ScreenPoint? {
-        val x=p.x-c.x; val y=p.y-c.y; val z=p.z-c.z
-        val cy=cos(c.yaw); val sy=sin(c.yaw); val cp=cos(c.pitch); val sp=sin(c.pitch)
-        val rx=x*cy-z*sy; val rz=x*sy+z*cy; val ry=y*cp-rz*sp
-        val depth=4.2f/c.zoom-(y*sp+rz*cp)
-        if(!depth.isFinite() || depth<=0.12f) return null
-        val aspect=width.toFloat()/height.toFloat()
-        val nx=rx*1.55f/(depth*aspect); val ny=-ry*1.55f/depth
-        return ScreenPoint((nx+1f)*width*0.5f,(ny+1f)*height*0.5f,depth)
-    }
-}
-@@@FILE {"path":"app/src/test/java/com/ella/ai/ProceduralModelingTest.kt","final_newline":true}
-package com.ella.ai
-
-import org.junit.Assert.*
-import org.junit.Test
-
-class ProceduralModelingTest {
-    @Test fun roundedBoxProducesValidIndexedMesh() {
-        val mesh = ProceduralMeshFactory.roundedBox("seat", 1.2f, 0.2f, 1.0f, 0.08f, 4)
-        assertTrue(mesh.validate().isEmpty())
-        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
-        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
-        assertEquals(6 * 4 * 4 * 6, mesh.indices.size)
-    }
-
-    @Test fun latheBuildsTurnedProfile() {
-        val mesh = ProceduralMeshFactory.lathe("leg", listOf(0.12f to 0f, 0.09f to 0.5f, 0.07f to 1f), 24)
-        assertTrue(mesh.validate().isEmpty())
-        assertEquals((3 * 25), mesh.vertexCount)
-        assertEquals(2 * 24 * 6, mesh.indices.size)
-    }
-
-    @Test fun sweepBuildsCurvedSupport() {
-        val path = listOf(
-            ProceduralMeshFactory.Vec3(0f, 0f, 0f),
-            ProceduralMeshFactory.Vec3(0.2f, 0.5f, 0f),
-            ProceduralMeshFactory.Vec3(0.5f, 1f, 0.2f)
-        )
-        val mesh = ProceduralMeshFactory.sweep("curved rail", path, 0.04f, 8)
-        assertTrue(mesh.validate().isEmpty())
-        assertEquals(3 * 9, mesh.vertexCount)
-        assertEquals(2 * 8 * 6, mesh.indices.size)
-    }
-
-    @Test fun smoothSweepInterpolatesCurvedControlPath() {
-        val path = listOf(
-            ProceduralMeshFactory.Vec3(0f, 0f, 0f),
-            ProceduralMeshFactory.Vec3(0.3f, 0.5f, 0f),
-            ProceduralMeshFactory.Vec3(0.8f, 0.7f, 0.2f)
-        )
-        val mesh = ProceduralMeshFactory.smoothSweep("curved arm", path, 0.05f, 8, 4)
-        assertTrue(mesh.validate().isEmpty())
-        assertEquals(9 * 9, mesh.vertexCount)
-        assertEquals(8 * 8 * 6, mesh.indices.size)
-        assertEquals(0, MeshQualityAnalyzer.inspect(mesh).degenerateTriangles)
-    }
-
-    @Test fun convexExtrusionHasCapsAndSides() {
-        val mesh = ProceduralMeshFactory.extrude(
-            "bracket", listOf(-0.5f to -0.3f, 0.5f to -0.3f, 0.5f to 0.3f, -0.5f to 0.3f), 0.1f
-        )
-        assertTrue(mesh.validate().isEmpty())
-        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
-        assertEquals(12 + 4 * 6, mesh.indices.size)
-    }
-
-    @Test fun subdivisionSplitsEachTriangleIntoFour() {
-        val source = ProceduralMeshFactory.extrude(
-            "panel", listOf(-0.5f to -0.5f, 0.5f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f), 0.1f
-        )
-        val refined = ProceduralMeshFactory.subdivide(source)
-        assertEquals(source.triangleCount * 4, refined.triangleCount)
-        assertTrue(refined.validate().isEmpty())
-    }
-
-    @Test fun ellipsoidBuildsClosedSmoothSurface() {
-        val mesh = ProceduralMeshFactory.ellipsoid("cushion", 0.6f, 0.25f, 0.5f, 24, 12)
-        assertTrue(mesh.validate().isEmpty())
-        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
-        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
-        val report = MeshQualityAnalyzer.inspect(mesh)
-        assertEquals(0, report.degenerateTriangles)
-        assertEquals(0, report.boundaryEdges)
-        assertEquals(0, report.nonManifoldEdges)
-        assertTrue(report.surfaceArea > 0f)
-        assertEquals(-0.25f, report.boundsMin[1], 1e-4f)
-        assertEquals(0.25f, report.boundsMax[1], 1e-4f)
-    }
-
-    @Test fun roundedBoxWeldsHardFaceAndUvSeamVerticesForTopology() {
-        val mesh = ProceduralMeshFactory.roundedBox("closed rounded box", 1.2f, 0.8f, 1.0f, 0.08f, 5)
-        val report = MeshQualityAnalyzer.inspect(mesh)
-        assertEquals(0, report.boundaryEdges)
-        assertEquals(0, report.nonManifoldEdges)
-        assertEquals(0, report.degenerateTriangles)
-    }
-
-    @Test fun closedExtrusionHasNoBoundaryEdgesDespiteSplitFaceVertices() {
-        val mesh = ProceduralMeshFactory.extrude(
-            "closed extrusion", listOf(-0.5f to -0.3f, 0.5f to -0.3f, 0.5f to 0.3f, -0.5f to 0.3f), 0.1f
-        )
-        val report = MeshQualityAnalyzer.inspect(mesh)
-        assertEquals(0, report.boundaryEdges)
-        assertEquals(0, report.nonManifoldEdges)
-    }
-
-    @Test fun torusBuildsRoundedClosedTrim() {
-        val mesh = ProceduralMeshFactory.torus("rounded rail", 0.5f, 0.08f, 24, 8)
-        assertTrue(mesh.validate().isEmpty())
-        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
-        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
-        val report = MeshQualityAnalyzer.inspect(mesh)
-        assertEquals(0, report.degenerateTriangles)
-        assertEquals(0, report.nonManifoldEdges)
-        assertTrue(report.surfaceArea > 0f)
-    }
-
-    @Test fun meshValidationRejectsZeroAreaTriangles() {
-        val mesh = MeshData(
-            name = "invalid",
-            positions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 2f, 0f, 0f),
-            indices = listOf(0, 1, 2)
-        )
-        assertTrue(mesh.validate().any { it.contains("degenerate") })
-    }
-
-    @Test fun roundedBoxNormalsPointOutwardAndUvsAreComplete() {
-        val mesh = ProceduralMeshFactory.roundedBox("outward", 1.2f, 0.8f, 1.0f, 0.08f, 4)
-        assertEquals(mesh.vertexCount * 3, mesh.normals.size)
-        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
-        for (i in mesh.positions.indices step 3) {
-            val dot = mesh.positions[i] * mesh.normals[i] + mesh.positions[i + 1] * mesh.normals[i + 1] + mesh.positions[i + 2] * mesh.normals[i + 2]
-            assertTrue("normal points inward at vertex ${i / 3}: $dot", dot > 0f)
-        }
-    }
-
-    @Test fun meshEditOperationsRecalculateNormalsAndGenerateUv() {
-        val source = ProceduralMeshFactory.roundedBox("editable", 1f, 1f, 1f, 0f, 1)
-            .copy(normals = emptyList(), uvs = emptyList())
-        val withNormals = MeshEditOperations.apply(source, "recalculate_normals")
-        assertEquals(withNormals.vertexCount * 3, withNormals.normals.size)
-        val withUv = MeshEditOperations.apply(withNormals, "generate_cylindrical_uv")
-        assertEquals(withUv.vertexCount * 2, withUv.uvs.size)
-        assertTrue(withUv.validate().isEmpty())
-    }
-
-    @Test fun meshEditFlipFacesReversesWindingAndNormals() {
-        val source = ProceduralMeshFactory.roundedBox("flip", 1f, 1f, 1f, 0f, 1)
-        val flipped = MeshEditOperations.apply(source, "flip_faces")
-        assertEquals(source.indices.chunked(3).flatMap { listOf(it[0], it[2], it[1]) }, flipped.indices)
-        assertEquals(source.normals.map { -it }, flipped.normals)
-        assertTrue(flipped.validate().isEmpty())
-    }
-
-    @Test fun meshEditSubdivisionPreservesMaterialAssignmentsAndSubmeshes() {
-        val base = ProceduralMeshFactory.roundedBox("slots", 1f, 1f, 1f, 0f, 1)
-        val triangles = base.triangleCount
-        val source = base.copy(
-            triangleMaterialSlots = List(triangles) { it % 2 },
-            submeshes = listOf(MeshSubmesh(0, base.indices.size, 0))
-        )
-        val refined = MeshEditOperations.apply(source, "subdivide")
-        assertEquals(triangles * 4, refined.triangleMaterialSlots.size)
-        assertEquals(source.submeshes.single().indexCount * 4, refined.submeshes.single().indexCount)
-        assertEquals(source.submeshes.single().materialSlot, refined.submeshes.single().materialSlot)
-        assertTrue(refined.validate(materialCount = 2).isEmpty())
-    }
-
-    @Test fun meshEditRejectsUnsupportedOperations() {
-        val source = ProceduralMeshFactory.roundedBox("safe", 1f, 1f, 1f, 0f, 1)
-        try {
-            MeshEditOperations.apply(source, "boolean_union")
-            fail("Unsupported operation must be rejected")
-        } catch (expected: IllegalStateException) {
-            assertTrue(expected.message.orEmpty().contains("Unsupported mesh operation"))
-        }
-    }
-
-    @Test fun componentEditMovesVertexAndRejectsInvalidIndex() {
-        val mesh = ProceduralMeshFactory.roundedBox("component", 1f, 1f, 1f, 0f, 1)
-        val edited = MeshEditOperations.editComponent(mesh, "move_vertex", listOf(0), delta = listOf(0.1f, 0.2f, 0f))
-        assertEquals(mesh.positions[0] + 0.1f, edited.positions[0], 1e-6f)
-        assertEquals(mesh.positions[1] + 0.2f, edited.positions[1], 1e-6f)
-        assertTrue(edited.validate().isEmpty())
-        try {
-            MeshEditOperations.editComponent(mesh, "move_vertex", listOf(mesh.vertexCount), delta = listOf(0f, 0f, 0f))
-            fail("Out-of-range vertex must be rejected")
-        } catch (expected: IllegalArgumentException) {
-            assertTrue(expected.message.orEmpty().contains("Invalid or duplicate vertex index"))
-        }
-    }
-
-    @Test fun componentEditRequiresARealMeshEdge() {
-        val mesh = ProceduralMeshFactory.roundedBox("edge", 1f, 1f, 1f, 0f, 1)
-        try {
-            MeshEditOperations.editComponent(mesh, "move_edge", listOf(0, mesh.vertexCount - 1), delta = listOf(0f, 0.1f, 0f))
-            fail("A non-edge vertex pair must be rejected")
-        } catch (expected: IllegalArgumentException) {
-            assertTrue(expected.message.orEmpty().contains("do not form a mesh edge"))
-        }
-    }
-
-    @Test fun componentEditMovesFaceVerticesAndExtrudesClosedTriangle() {
-        val mesh = ProceduralMeshFactory.roundedBox("face", 1f, 1f, 1f, 0f, 1)
-        val moved = MeshEditOperations.editComponent(mesh, "move_face", elementIndex = 0, delta = listOf(0f, 0.1f, 0f))
-        assertTrue(moved.validate().isEmpty())
-        val extruded = MeshEditOperations.editComponent(mesh, "extrude_face", elementIndex = 0, delta = listOf(0.2f, 0f, 0f))
-        assertEquals(mesh.triangleCount + 6, extruded.triangleCount)
-        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).boundaryEdges)
-        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).nonManifoldEdges)
-        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).degenerateTriangles)
-    }
-
-    @Test fun qualityAnalyzerReportsBoundsAndArea() {
-        val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
-        val report = MeshQualityAnalyzer.inspect(mesh)
-        assertEquals(mesh.vertexCount, report.vertexCount)
-        assertEquals(mesh.triangleCount, report.triangleCount)
-        assertTrue(report.surfaceArea > 0f)
-        assertEquals(-0.5f, report.boundsMin[0], 1e-4f)
-        assertEquals(0.5f, report.boundsMax[2], 1e-4f)
-    }
-    @Test fun componentPickerFindsVerticesEdgesAndFacesInViewport() {
-        val mesh=MeshData(name="pick",positions=listOf(-0.5f,-0.5f,0f,0.5f,-0.5f,0f,0f,0.5f,0f),indices=listOf(0,1,2))
-        val transform=GizmoTransform(0f,0f,0f,0f,0f,0f,1f)
-        val camera=GizmoCamera(0f,0f,1f,0f,0f,4.2f)
-        val vertex=MeshComponentPicker.projectVertex(mesh,0,transform,camera,1000,1000)!!
-        assertEquals(0,MeshComponentPicker.pick(mesh,transform,camera,1000,1000,vertex.x,vertex.y,MeshComponentMode.VERTEX,12f)?.elementIndex)
-        val edge=MeshComponentPicker.pick(mesh,transform,camera,1000,1000,500f,vertex.y,MeshComponentMode.EDGE,12f)
-        assertNotNull(edge); assertEquals(2,edge!!.vertexIndices.size)
-        val face=MeshComponentPicker.pick(mesh,transform,camera,1000,1000,500f,500f,MeshComponentMode.FACE,12f)
-        assertNotNull(face); assertEquals(0,face!!.elementIndex)
-    }
-
-    @Test fun componentPickerRejectsMissesAndMapsScreenMotionToLocalDelta() {
-        val mesh=MeshData(name="pick",positions=listOf(-0.5f,-0.5f,0f,0.5f,-0.5f,0f,0f,0.5f,0f),indices=listOf(0,1,2))
-        val transform=GizmoTransform(0f,0f,0f,0f,0f,0f,1f); val camera=GizmoCamera(0f,0f,1f,0f,0f,4.2f)
-        assertNull(MeshComponentPicker.pick(mesh,transform,camera,1000,1000,0f,0f,MeshComponentMode.VERTEX,5f))
-        val delta=MeshComponentPicker.screenDeltaToLocal(10f,0f,4.2f,camera,transform,1000,1000)
-        assertTrue(delta[0]>0f); assertEquals(0f,delta[1],1e-5f); assertEquals(0f,delta[2],1e-5f)
-    }
-
-}
-
+    unittest.main()
 @@@END
