@@ -10755,7 +10755,7 @@ object MeshEditOperations {
             )
             else -> error("Unsupported mesh operation: $operation")
         }
-        val errors = edited.validate()
+        val errors = edited.validate(materialCount)
         require(errors.isEmpty()) { errors.joinToString("; ") }
         return edited
     }
@@ -11333,7 +11333,8 @@ data class MeshQualityReport(
 
 object MeshQualityAnalyzer {
     fun inspect(mesh:MeshData):MeshQualityReport {
-        require(mesh.validate().isEmpty()){mesh.validate().joinToString("; ")}
+        val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
+        require(mesh.validate(materialCount).isEmpty()){mesh.validate(materialCount).joinToString("; ")}
         val p=mesh.positions.chunked(3)
         val min=listOf(0,1,2).map{axis->p.minOf{it[axis]}}
         val max=listOf(0,1,2).map{axis->p.maxOf{it[axis]}}
