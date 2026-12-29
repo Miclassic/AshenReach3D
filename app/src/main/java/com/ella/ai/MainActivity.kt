@@ -1560,8 +1560,6 @@ class MainActivity : Activity() {
                                     normalizedSceneActions != null && (0 until normalizedSceneActions.length()).count { index ->
                                         normalizedSceneActions.optJSONObject(index)?.optString("type") == "procedural_mesh"
                                     } >= 3
-                                        normalizedSceneActions.optJSONObject(index)?.optString("type") == "procedural_mesh"
-                                    }
                                 } else normalizedCompletion != null
                                 val recoverableTruncation = imageModelingRequest && finishReason == "length" && contentIsValidJson
                                 if (completion == null || choice == null || !contentIsPresent ||
