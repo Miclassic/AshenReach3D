@@ -3608,6 +3608,7 @@ float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
 float g_cameraX=0.0f,g_cameraY=0.0f,g_cameraZ=0.0f;
 std::mutex g_cameraMutex;
 float g_viewportAspect = 1.0f;
+bool g_cameraOrtho = false;
 struct ObjectTransform {
     float x=0.0f,y=0.0f,z=0.0f;
     float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
