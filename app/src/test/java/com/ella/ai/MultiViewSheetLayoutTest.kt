@@ -13,6 +13,7 @@ class MultiViewSheetLayoutTest {
         assertTrue(MultiViewSheetLayout.isFourViewRequest("Build a four-view character", 900, 900))
         assertTrue(MultiViewSheetLayout.isFourViewRequest("Проанализируй лист с несколькими видами и сопоставь ракурсы", 900, 900))
         assertTrue(MultiViewSheetLayout.isFourViewRequest("Сопоставь ракурсы с нескольких сторон", 900, 900))
+        assertTrue(MultiViewSheetLayout.isFourViewRequest("Проанализируй изображение: если это лист с несколькими видами, сопоставь их и отметь скрытые области", 1440, 630))
     }
 
     @Test
