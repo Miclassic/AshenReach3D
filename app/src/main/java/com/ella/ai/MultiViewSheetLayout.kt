@@ -12,7 +12,7 @@ object MultiViewSheetLayout {
         "(?iu)(?:\\b4\\s*(?:х|x|-)\\s*(?:ракурс|вид)|\\bчетыр[её]х\\s*(?:ракурс|вид)|four\\s*[- ]?view|turnaround|multi[- ]view|front\\s*[/,].*back|нескольк[а-яё]*\\s+(?:ракурс[а-яё]*|вид[а-яё]*))"
     )
     private val explicitTwoView = Regex(
-        "(?iu)(?:\\b2\\s*(?:х|x|-)\\s*(?:ракурс|вид)|двух\\s+(?:ракурс[а-яё]*|вид[а-яё]*)|две\\s+(?:ракурс[а-яё]*|вид[а-яё]*)|two\\s*[- ]?view|front\\s*(?:and|и|/)\\s*back)"
+        "(?iu)(?:\\b2\\s*(?:(?:х|x|-)\\s*)?(?:ракурс|вид)|дву[хм]\\s+(?:ракурс[а-яё]*|вид[а-яё]*)|две\\s+(?:ракурс[а-яё]*|вид[а-яё]*)|two\\s*[- ]?view|front\\s*(?:and|и|/)\\s*back)"
     )
 
     fun panelCount(prompt: String, imageWidth: Int, imageHeight: Int): Int {
