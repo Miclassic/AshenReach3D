@@ -11262,7 +11262,18 @@ object ProceduralMeshFactory {
             outI.addAll(listOf(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca))
         }
         require(outP.size<=MAX_VERTICES && outI.size<=MAX_INDICES) { "Subdivision exceeds editor mesh limits" }
-        return withComputedNormals(MeshData(name=mesh.name,positions=outP.flatMap{it.floats()},indices=outI,uvs=outUv.flatMap{listOf(it.first,it.second)}),true)
+        val subdivided = MeshData(
+            name = mesh.name,
+            positions = outP.flatMap { it.floats() },
+            indices = outI,
+            uvs = outUv.flatMap { listOf(it.first, it.second) },
+            triangleMaterialSlots = if (mesh.triangleMaterialSlots.isEmpty()) emptyList()
+                else mesh.triangleMaterialSlots.flatMap { slot -> List(4) { slot } },
+            submeshes = mesh.submeshes.map { submesh ->
+                submesh.copy(firstIndex = submesh.firstIndex * 4, indexCount = submesh.indexCount * 4)
+            }
+        )
+        return withComputedNormals(subdivided, true)
     }
 
     /** Cylindrical UV projection for arbitrary meshes; seams are kept at U=0/1. */
