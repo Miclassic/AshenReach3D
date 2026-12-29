@@ -1358,7 +1358,7 @@ class MainActivity : Activity() {
                     val tokenEstimateText = if (imageRequest) {
                         serializedMessages.replace(Regex("data:image/[^;]+;base64,[A-Za-z0-9+/=]+"), "<image_payload>")
                     } else serializedMessages
-                    val imageCount = if (imageRequest) Regex("\\\"type\\\"\\\\s*:\\\\s*\\\"image_url\\\"").findAll(serializedMessages).count() else 0
+                    val imageCount = if (imageRequest) Regex("\"type\"\\s*:\\s*\"image_url\"").findAll(serializedMessages).count() else 0
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
                         (tokenEstimateText.length + 1) / 2 + imageCount * 4096).coerceAtLeast(1)
                     val providers = mutableListOf<Triple<String, String, String>>()
@@ -1496,12 +1496,12 @@ class MainActivity : Activity() {
                                     }
                                 }
                             }
-                            val imageCountForLog = Regex("\\\"type\\\"\\\\s*:\\\\s*\\\"image_url\\\"").findAll(serializedProviderBody).count()
+                            val imageCountForLog = Regex("\"type\"\\s*:\\s*\"image_url\"").findAll(serializedProviderBody).count()
                             val imageApproxBytes = (imageBase64Chars.toLong() * 3L) / 4L
                             runOnUiThread {
                                 appendLiveActivityLog(
                                     "РАЗМЕР ЗАПРОСА",
-                                    "$providerName · JSON=${payloadBytes.size} байт · system=$systemChars симв. · история=$historyMessages сообщ./$historyChars симв. · текущий текст=$userChars симв. · изображения=$imageCountForLog · Base64=$imageBase64Chars симв. (~$imageApproxBytes байт JPEG) · $encodedImageInfo · output_tokens=${providerBody.optInt(\"max_completion_tokens\", providerBody.optInt(\"max_tokens\", 0))}"
+                                    "$providerName · JSON=${payloadBytes.size} байт · system=$systemChars симв. · история=$historyMessages сообщ./$historyChars симв. · текущий текст=$userChars симв. · изображения=$imageCountForLog · Base64=$imageBase64Chars симв. (~$imageApproxBytes байт JPEG) · $encodedImageInfo · output_tokens=${providerBody.optInt("max_completion_tokens", providerBody.optInt("max_tokens", 0))}"
                                 )
                             }
                             requestConnection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
