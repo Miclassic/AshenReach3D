@@ -19,6 +19,7 @@ class MultiViewSheetLayoutTest {
     fun wideTurnaroundSheetCanBeDetectedWithoutExplicitPrompt() {
         assertTrue(MultiViewSheetLayout.isFourViewRequest("Создай 3D модель", 1800, 900))
         assertFalse(MultiViewSheetLayout.isFourViewRequest("Создай 3D модель", 1200, 900))
+        assertFalse(MultiViewSheetLayout.isFourViewRequest("Проанализируй обычную панораму", 1800, 900))
     }
 
     @Test
