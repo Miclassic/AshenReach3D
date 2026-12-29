@@ -1598,7 +1598,7 @@ class MainActivity : Activity() {
                     val imageDescription = when {
                         fourViewModelingRequest -> userContent +
                             "\n\nЭто лист одного персонажа/объекта с четырьмя ракурсами. Ниже переданы четыре отдельные обрезанные панели в порядке чтения: " +
-                            multiViewPanels.mapIndexed { index, panel -> "вид ${index + 1} (${panel.width}×${panel.height})" }.joinToString(", ") +
+                            multiViewPanels.mapIndexed { index, panel -> "вид " + (index + 1) + " (" + panel.width + "×" + panel.height + ")" }.joinToString(", ") +
                             ". Это четыре вида ОДНОГО объекта, а не разные объекты. Сопоставь пропорции и соответствующие части между видами."
                         fourViewImageRequest -> userContent +
                             "\n\nЭто один лист с четырьмя ракурсами ОДНОГО объекта/персонажа. Ниже переданы четыре отдельные панели в порядке чтения: " +
