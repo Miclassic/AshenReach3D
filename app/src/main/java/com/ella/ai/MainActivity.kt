@@ -1388,7 +1388,7 @@ class MainActivity : Activity() {
                             runOnUiThread {
                                 appendLiveActivityLog(
                                     "РАЗМЕР ЗАПРОСА",
-                                    "$providerName · JSON=${payloadBytes.size} байт · system=$systemChars симв. · история=$historyMessages сообщ./$historyChars симв. · текущий текст=$userChars симв. · изображения=$imageCountForLog · Base64=$imageBase64Chars симв. (~$imageApproxBytes байт JPEG) · $encodedImageInfo · max_tokens=${providerBody.optInt("max_tokens", 0)}"
+                                    "$providerName · JSON=${payloadBytes.size} байт · system=$systemChars симв. · история=$historyMessages сообщ./$historyChars симв. · текущий текст=$userChars симв. · изображения=$imageCountForLog · Base64=$imageBase64Chars симв. (~$imageApproxBytes байт JPEG) · $encodedImageInfo · max_tokens=${providerBody.optInt("max_tokens", providerBody.optInt("max_completion_tokens", 0))}"
                                 )
                             }
                             requestConnection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
