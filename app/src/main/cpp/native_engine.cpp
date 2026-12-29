@@ -141,6 +141,7 @@ float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
 float g_cameraX=0.0f,g_cameraY=0.0f,g_cameraZ=0.0f;
 std::mutex g_cameraMutex;
 float g_viewportAspect = 1.0f;
+bool g_cameraOrtho = false;
 struct ObjectTransform {
     float x=0.0f,y=0.0f,z=0.0f;
     float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
@@ -165,7 +166,7 @@ std::vector<SceneObject> g_sceneObjects;
 int g_selectedObjectId = -1;
 std::vector<int> g_selectedObjectIds;
 int g_contactObjectId = -1;
-// One local lamp light for the room demo. Access is protected by g_sceneMutex.
+// Optional editor point light. Access is protected by g_sceneMutex.
 bool g_pointLightEnabled = false;
 float g_pointLightX=0.0f,g_pointLightY=0.0f,g_pointLightZ=0.0f;
 std::array<float,3> g_pointLightColor{1.0f,0.78f,0.48f};
@@ -969,7 +970,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
     if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
     // Vertex data and texture uploads are prepared before acquiring a swapchain image.
-    VkClearValue clears[2]{}; clears[0].color = {{0.42f, 0.68f, 0.88f, 1.0f}};
+    VkClearValue clears[2]{}; clears[0].color = {{0.055f, 0.060f, 0.070f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
