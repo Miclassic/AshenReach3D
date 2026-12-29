@@ -1,8 +1,8 @@
 ELLA-SOURCE-BUNDLE/1
-@@@FILE {"path":".github/ella_agent/__init__.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/__init__.py","final_newline":true}
 """Ella Engine GitHub automation tests and helpers."""
 @@@END
-@@@FILE {"path":".github/ella_agent/autonomous.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/autonomous.py","final_newline":true}
 #!/usr/bin/env python3
 """Deterministic, budgeted ELLA coordinator with Groq/OpenRouter failover."""
 import base64, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
@@ -682,7 +682,7 @@ if __name__ == "__main__":
         print("ELLA_AUTONOMOUS_FAILED: "+str(exc),file=sys.stderr)
         sys.exit(1)
 @@@END
-@@@FILE {"path":".github/ella_agent/branch_namespace_migration.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/branch_namespace_migration.py","final_newline":true}
 #!/usr/bin/env python3
 """Safely migrate inactive branch names without closing open pull requests."""
 
@@ -871,7 +871,7 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 @@@END
-@@@FILE {"path":".github/ella_agent/openrouter_client.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/openrouter_client.py","final_newline":true}
 #!/usr/bin/env python3
 """Bounded dual-provider client for the ELLA autonomous coding agent."""
 import json
@@ -1142,7 +1142,7 @@ def chat_completion(messages, max_tokens, temperature, purpose="developer", _all
 
     raise RuntimeError("All configured LLM providers failed: " + "; ".join(failures))
 @@@END
-@@@FILE {"path":".github/ella_agent/repair.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/repair.py","final_newline":true}
 #!/usr/bin/env python3
 """Bounded OpenRouter-powered repair agent for the ELLA ENGINE Android repository."""
 import json, os, pathlib, re, subprocess, sys, time, urllib.request, urllib.error
@@ -1640,7 +1640,7 @@ if __name__=="__main__":
     except Exception as e:
         print("ELLA_AGENT_FAILED:",str(e),file=sys.stderr); sys.exit(1)
 @@@END
-@@@FILE {"path":".github/ella_agent/test_autonomous.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/test_autonomous.py","final_newline":true}
 #!/usr/bin/env python3
 """Offline tests for deterministic task selection and diagnostic routing."""
 import unittest
@@ -1747,7 +1747,7 @@ class DeterministicPlannerTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 @@@END
-@@@FILE {"path":".github/ella_agent/test_branch_namespace_migration.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/test_branch_namespace_migration.py","final_newline":true}
 import unittest
 from urllib.parse import unquote
 
@@ -1831,7 +1831,7 @@ class BranchMigrationTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 @@@END
-@@@FILE {"path":".github/ella_agent/test_openrouter_client.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/test_openrouter_client.py","final_newline":true}
 #!/usr/bin/env python3
 """Offline tests for dual-provider routing and bounded failover."""
 import io
@@ -2007,7 +2007,7 @@ class DualProviderTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 @@@END
-@@@FILE {"path":".github/ella_agent/test_repair_budget.py","final_newline":false}
+@@@FILE {"path":".github/ella_agent/test_repair_budget.py","final_newline":true}
 #!/usr/bin/env python3
 """Offline tests for OpenRouter request-budget safeguards."""
 import unittest
@@ -2158,7 +2158,7 @@ class SceneContextDiagnosticsTest {
 if __name__ == "__main__":
     unittest.main()
 @@@END
-@@@FILE {"path":".github/workflows/android.yml","final_newline":false}
+@@@FILE {"path":".github/workflows/android.yml","final_newline":true}
 name: Build Ella Engine APK
 
 permissions:
@@ -2342,7 +2342,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 @@@END
-@@@FILE {"path":".github/workflows/ella-agent-dispatch.yml","final_newline":false}
+@@@FILE {"path":".github/workflows/ella-agent-dispatch.yml","final_newline":true}
 name: ELLA Autonomous Dispatch Bridge
 
 on:
@@ -2556,7 +2556,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 @@@END
-@@@FILE {"path":".github/workflows/ella-autofix.yml","final_newline":false}
+@@@FILE {"path":".github/workflows/ella-autofix.yml","final_newline":true}
 name: ELLA Autonomous Code Repair
 on:
   workflow_dispatch:
@@ -2644,7 +2644,7 @@ jobs:
           git push origin "$BRANCH"
           gh pr create --draft --base ella/single-source-master --head "$BRANCH" --title "ELLA autonomous repair" --body "Automated repair task:\n\n$TASK\n\nThe agent iteratively edited code and ran the Android/Vulkan build. Review the diff and CI before merging."
 @@@END
-@@@FILE {"path":".github/workflows/ella-autonomous.yml","final_newline":false}
+@@@FILE {"path":".github/workflows/ella-autonomous.yml","final_newline":true}
 name: ELLA Autonomous Development (Groq + OpenRouter)
 
 on:
@@ -2852,7 +2852,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 @@@END
-@@@FILE {"path":".github/workflows/ella-branch-migration.yml","final_newline":false}
+@@@FILE {"path":".github/workflows/ella-branch-migration.yml","final_newline":true}
 name: Ella Branch Namespace Maintenance
 
 on:
@@ -2895,7 +2895,7 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: python3 .github/ella_agent/branch_namespace_migration.py
 @@@END
-@@@FILE {"path":".github/workflows/ella-diagnostics.yml","final_newline":false}
+@@@FILE {"path":".github/workflows/ella-diagnostics.yml","final_newline":true}
 name: ELLA Engine Diagnostics
 
 on:
@@ -2962,7 +2962,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 @@@END
-@@@FILE {"path":"ELLA_AI_HANDOFF.md","final_newline":false}
+@@@FILE {"path":"ELLA_AI_HANDOFF.md","final_newline":true}
 # Ella Engine — передача проекта для независимого аудита
 
 **Репозиторий:** https://github.com/Miclassic/EllaEngine  
@@ -3017,7 +3017,7 @@ Ella Engine — собственный Android-first 3D-движок с нати
 
 Развивать универсальную систему моделирования: Элла должна описывать объект через компоненты, геометрию, параметры, материалы и связи, а затем использовать общие операции движка. Не добавлять отдельные жёстко заданные команды под каждый предмет.
 @@@END
-@@@FILE {"path":"ELLA_AI_HANDOFF_CURRENT.md","final_newline":false}
+@@@FILE {"path":"ELLA_AI_HANDOFF_CURRENT.md","final_newline":true}
 # Ella Engine — актуальное состояние и контрольный список
 
 **Репозиторий:** https://github.com/Miclassic/EllaEngine  
@@ -3054,7 +3054,7 @@ Workflow использует секреты `ELLA_KEYSTORE_BASE64`, `ELLA_KEYST
 
 Содержимое файлов текущей рабочей ветки и пути файлов приведены к Ella. Исторические удалённые ветки GitHub и имя ветки, к которой привязан PR №65, могут всё ещё содержать прежний префикс. Доступный GitHub-инструментарий не предоставляет операции переименования/удаления веток. Не закрывать и не пересоздавать PR автоматически: сначала сохранить его историю и проверки.
 @@@END
-@@@FILE {"path":"README.md","final_newline":false}
+@@@FILE {"path":"README.md","final_newline":true}
 # Ella Engine
 
 **Ella Engine** — собственный мобильный 3D-движок и творческая студия для Android. Проект объединяет нативное графическое ядро на C++/Vulkan, сенсорный редактор сцен и ИИ-помощника **Эллу**, который может анализировать запросы, обращаться к подключённым моделям и выполнять поддерживаемые операции над сценой.
@@ -3261,7 +3261,7 @@ GitHub Actions собирает устанавливаемый debug APK. Есл
 
 **Ella Engine находится в активной разработке.** Этот README описывает проверяемое состояние исходного кода и отдельно обозначает будущие цели. Если функция ещё не реализована или не прошла проверку, она не должна представляться как готовая.
 @@@END
-@@@FILE {"path":"app/build.gradle.kts","final_newline":false}
+@@@FILE {"path":"app/build.gradle.kts","final_newline":true}
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -3339,7 +3339,7 @@ android {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/AndroidManifest.xml","final_newline":false}
+@@@FILE {"path":"app/src/main/AndroidManifest.xml","final_newline":true}
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
@@ -3355,7 +3355,7 @@ android {
     </application>
 </manifest>
 @@@END
-@@@FILE {"path":"app/src/main/assets/ella_commands.md","final_newline":false}
+@@@FILE {"path":"app/src/main/assets/ella_commands.md","final_newline":true}
 # Команды, которые понимает Элла (Ella Engine)
 
 Живой справочник. Редактируется вместе с кодом; в приложении открывается кнопкой «?» в шапке Studio.
@@ -3408,7 +3408,7 @@ android {
 универсальных `procedural_mesh`-компонентов. Отчёт разделяет: план, применённые операции,
 структурную проверку геометрии и визуальную проверку.
 @@@END
-@@@FILE {"path":"app/src/main/cpp/CMakeLists.txt","final_newline":false}
+@@@FILE {"path":"app/src/main/cpp/CMakeLists.txt","final_newline":true}
 cmake_minimum_required(VERSION 3.22.1)
 project(ella_engine LANGUAGES CXX)
 
@@ -3434,7 +3434,7 @@ target_link_libraries(ella_engine PRIVATE
     ${vulkan-lib}
 )
 @@@END
-@@@FILE {"path":"app/src/main/cpp/embed_shaders.py","final_newline":false}
+@@@FILE {"path":"app/src/main/cpp/embed_shaders.py","final_newline":true}
 #!/usr/bin/env python3
 """Convert validated core Vulkan SPIR-V binaries into a C++ header."""
 import pathlib, struct, sys
@@ -3458,7 +3458,7 @@ def emit(name, values):
 vertex, fragment = words(vertex_path), words(fragment_path)
 output_path.write_text("#pragma once\n#include <cstdint>\nnamespace ella::shaders {\n"+emit("kVertex",vertex)+"\n"+emit("kFragment",fragment)+"\n}\n",encoding="utf-8")
 @@@END
-@@@FILE {"path":"app/src/main/cpp/native_engine.cpp","final_newline":false}
+@@@FILE {"path":"app/src/main/cpp/native_engine.cpp","final_newline":true}
 #include <jni.h>
 #include <android/native_window_jni.h>
 #include <android/log.h>
@@ -4823,7 +4823,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRuntimeInfo(JNIEnv* env, jobject) {
     return env->NewStringUTF(json.c_str());
 }
 @@@END
-@@@FILE {"path":"app/src/main/cpp/shaders_spv.h","final_newline":false}
+@@@FILE {"path":"app/src/main/cpp/shaders_spv.h","final_newline":true}
 #pragma once
 #include <cstdint>
 namespace ella::shaders {
@@ -4931,7 +4931,7 @@ inline constexpr uint32_t kFragment[] = {
 ;
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/AgentAccessibilityService.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/AgentAccessibilityService.kt","final_newline":true}
 package com.ella.ai
 
 import android.accessibilityservice.AccessibilityService
@@ -5137,7 +5137,7 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/AgentMemory.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/AgentMemory.kt","final_newline":true}
 package com.ella.ai
 
 import android.content.ContentValues
@@ -5345,7 +5345,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/AutonomousIntentRouter.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/AutonomousIntentRouter.kt","final_newline":true}
 package com.ella.ai
 
 /**
@@ -5387,7 +5387,7 @@ object AutonomousIntentRouter {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/AutonomousWorkflowStatus.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/AutonomousWorkflowStatus.kt","final_newline":true}
 package com.ella.ai
 
 /** Maps GitHub's authoritative workflow status/conclusion to a terminal UI state. */
@@ -5405,7 +5405,7 @@ object AutonomousWorkflowStatus {
         terminalState(status, conclusion) == "DONE"
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/EllaGitHubConfig.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/EllaGitHubConfig.kt","final_newline":true}
 package com.ella.ai
 
 /**
@@ -5422,7 +5422,7 @@ internal object EllaGitHubConfig {
     const val agentDirectory = ".github/ella_agent"
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/EllaStorageIds.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/EllaStorageIds.kt","final_newline":true}
 package com.ella.ai
 
 /**
@@ -5437,7 +5437,7 @@ internal object EllaStorageIds {
     const val memoryDatabase = "ella_agent_memory.db"
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/EngineStudioActivity.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/EngineStudioActivity.kt","final_newline":true}
 package com.ella.ai
 
 import android.app.Activity
@@ -8326,7 +8326,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/MainActivity.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/MainActivity.kt","final_newline":true}
 package com.ella.ai
 
 import android.app.Activity
@@ -10714,7 +10714,7 @@ object MeshComponentPicker {
  private fun project(p:V,c:GizmoCamera,w:Int,h:Int):ScreenPoint?{val x=p.x-c.x;val y=p.y-c.y;val z=p.z-c.z;val cy=cos(c.yaw);val sy=sin(c.yaw);val cp=cos(c.pitch);val sp=sin(c.pitch);val rx=x*cy-z*sy;val rz=x*sy+z*cy;val ry=y*cp-rz*sp;val depth=4.2f/c.zoom-(y*sp+rz*cp);if(!depth.isFinite()||depth<=0.12f)return null;val aspect=w.toFloat()/h;return ScreenPoint((rx*1.55f/(depth*aspect)+1f)*w*0.5f,(-ry*1.55f/depth+1f)*h*0.5f,depth)}
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/MeshData.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/MeshData.kt","final_newline":true}
 package com.ella.ai
 
 import org.json.JSONArray
@@ -11085,7 +11085,7 @@ data class SceneGraph(
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/NativeEngineBridge.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/NativeEngineBridge.kt","final_newline":true}
 package com.ella.ai
 
 import android.view.Surface
@@ -11120,7 +11120,7 @@ object NativeEngineBridge {
     fun runtimeInfo(): String = nativeRuntimeInfo()
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/ProceduralModeling.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/ProceduralModeling.kt","final_newline":true}
 package com.ella.ai
 
 import org.json.JSONArray
@@ -11572,7 +11572,7 @@ object MeshQualityAnalyzer {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/ProviderDiagnosticsFormatter.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/ProviderDiagnosticsFormatter.kt","final_newline":true}
 package com.ella.ai
 
 data class ProviderAttemptRecord(
@@ -11685,7 +11685,7 @@ object ProviderDiagnosticsFormatter {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/ReferenceResearch.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/ReferenceResearch.kt","final_newline":true}
 package com.ella.ai
 
 import android.graphics.Bitmap
@@ -11850,7 +11850,7 @@ object ReferenceResearch {
     private fun String.stripHtml(): String = replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " ").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/SceneContextDiagnostics.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/SceneContextDiagnostics.kt","final_newline":true}
 package com.ella.ai
 
 import org.json.JSONArray
@@ -12331,7 +12331,7 @@ internal object SceneContextDiagnostics {
     private const val MAX_OBJECTS = 120
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/StudioDiagnostics.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/StudioDiagnostics.kt","final_newline":true}
 package com.ella.ai
 
 import android.content.Context
@@ -12411,7 +12411,7 @@ object StudioDiagnostics {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/TransformGizmoView.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/TransformGizmoView.kt","final_newline":true}
 package com.ella.ai
 
 import android.content.Context
@@ -12687,7 +12687,7 @@ internal class TransformGizmoView(
     }
 }
 @@@END
-@@@FILE {"path":"app/src/main/java/com/ella/ai/WebResearch.kt","final_newline":false}
+@@@FILE {"path":"app/src/main/java/com/ella/ai/WebResearch.kt","final_newline":true}
 package com.ella.ai
 
 import android.text.Html
@@ -12901,10 +12901,10 @@ object WebResearch {
             .replace(Regex("\\s+"), " ").trim()
 }
 @@@END
-@@@FILE {"path":"app/src/main/res/values/strings.xml","final_newline":false}
+@@@FILE {"path":"app/src/main/res/values/strings.xml","final_newline":true}
 <resources><string name="app_name">Ella Engine</string><string name="accessibility_description">Позволяет Ella выполнять подтверждённые команды на экране.</string></resources>
 @@@END
-@@@FILE {"path":"app/src/main/res/xml/accessibility_service_config.xml","final_newline":false}
+@@@FILE {"path":"app/src/main/res/xml/accessibility_service_config.xml","final_newline":true}
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/accessibility_description"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
@@ -12915,7 +12915,7 @@ object WebResearch {
     android:canPerformGestures="true"
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"/>
 @@@END
-@@@FILE {"path":"app/src/main/shaders/triangle.frag","final_newline":false}
+@@@FILE {"path":"app/src/main/shaders/triangle.frag","final_newline":true}
 #version 450
 layout(set = 0, binding = 0) uniform sampler2D materialTexture;
 layout(location = 0) in vec3 vertexColor;
@@ -12929,7 +12929,7 @@ void main() {
     outColor = vec4(shadedColor, 1.0);
 }
 @@@END
-@@@FILE {"path":"app/src/main/shaders/triangle.vert","final_newline":false}
+@@@FILE {"path":"app/src/main/shaders/triangle.vert","final_newline":true}
 #version 450
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
@@ -12942,7 +12942,7 @@ void main() {
     uvData = inUvData;
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/AutonomousIntentRouterTest.kt","final_newline":false}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/AutonomousIntentRouterTest.kt","final_newline":true}
 package com.ella.ai
 
 import org.junit.Assert.assertFalse
@@ -12988,7 +12988,7 @@ class AutonomousIntentRouterTest {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/AutonomousWorkflowStatusTest.kt","final_newline":false}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/AutonomousWorkflowStatusTest.kt","final_newline":true}
 package com.ella.ai
 
 import org.junit.Assert.*
@@ -13247,7 +13247,7 @@ class ProceduralModelingTest {
 
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/ProviderDiagnosticsFormatterTest.kt","final_newline":false}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/ProviderDiagnosticsFormatterTest.kt","final_newline":true}
 package com.ella.ai
 
 import org.junit.Assert.assertFalse
@@ -13439,7 +13439,7 @@ class ProviderDiagnosticsFormatterTest {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/ReferenceResearchTest.kt","final_newline":false}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/ReferenceResearchTest.kt","final_newline":true}
 package com.ella.ai
 
 import org.junit.Assert.assertEquals
@@ -13475,7 +13475,7 @@ class ReferenceResearchTest {
     }
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/SceneContextDiagnosticsTest.kt","final_newline":false}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/SceneContextDiagnosticsTest.kt","final_newline":true}
 package com.ella.ai
 
 import org.junit.Assert.assertFalse
@@ -13694,7 +13694,7 @@ class SceneContextDiagnosticsTest {
 
 }
 @@@END
-@@@FILE {"path":"app/src/test/java/com/ella/ai/WebResearchTest.kt","final_newline":false}
+@@@FILE {"path":"app/src/test/java/com/ella/ai/WebResearchTest.kt","final_newline":true}
 package com.ella.ai
 
 import org.junit.Assert.assertFalse
@@ -13725,13 +13725,13 @@ class WebResearchTest {
     }
 }
 @@@END
-@@@FILE {"path":"build.gradle.kts","final_newline":false}
+@@@FILE {"path":"build.gradle.kts","final_newline":true}
 plugins {
     id("com.android.application") version "8.7.3" apply false
     id("org.jetbrains.kotlin.android") version "2.0.21" apply false
 }
 @@@END
-@@@FILE {"path":"docs/ELLA_3D_EDITOR_FOUNDATION.md","final_newline":false}
+@@@FILE {"path":"docs/ELLA_3D_EDITOR_FOUNDATION.md","final_newline":true}
 # Ella Engine — AI-first 3D Editor Foundation
 
 Ella Engine is an AI-first 3D editor and asset creation environment. The baseline workspace is empty: no demo room, character, game level, water, tsunami, gameplay props or pre-populated scene objects.
@@ -13772,7 +13772,7 @@ One black-background image may contain front/back/left/right. Detect and crop ea
 
 Do not claim Blender parity until corresponding capabilities are implemented and tested.
 @@@END
-@@@FILE {"path":"docs/ELLA_AUTONOMOUS_MODELING_PLAN.md","final_newline":false}
+@@@FILE {"path":"docs/ELLA_AUTONOMOUS_MODELING_PLAN.md","final_newline":true}
 # Ella — Autonomous Modeling & Visual Research
 
 **Статус: целевая спецификация, не реализовано.** Документ фиксирует согласованное направление разработки. Функция считается реализованной только после кода, проверок и демонстрации в Android-редакторе.
@@ -13921,7 +13921,7 @@ Ella использует тот же публичный API моделиров�
 
 Первый вертикальный срез следует ограничить одной категорией составного предмета и довести от поиска референсов до редактируемой модели в сцене. После доказательства полного цикла расширять категории и инструменты.
 @@@END
-@@@FILE {"path":"docs/ELLA_COMMANDS.md","final_newline":false}
+@@@FILE {"path":"docs/ELLA_COMMANDS.md","final_newline":true}
 # Команды Эллы — где искать
 
 Актуальный справочник живёт в `app/src/main/assets/ella_commands.md` и открывается
@@ -13932,7 +13932,7 @@ Ella использует тот же публичный API моделиров�
 и системный промпт Эллы в `MainActivity.kt`. План первой игры и требования владельца:
 `docs/ELLA_FIRST_GAME_PLAN.md`.
 @@@END
-@@@FILE {"path":"docs/ELLA_ENGINE_MASTER_SPEC.md","final_newline":false}
+@@@FILE {"path":"docs/ELLA_ENGINE_MASTER_SPEC.md","final_newline":true}
 # ELLA ENGINE — Master Technical Specification
 
 **Статус:** архитектурная спецификация, Draft 1.0  
@@ -14249,7 +14249,7 @@ Viewport, orbit/pan/zoom, примитивы, отдельные сущност�
 
 ELLA успешен не количеством функций, а надёжностью, скоростью и понятностью этой полной цепочки для человека без опыта профессионального 3D-производства.
 @@@END
-@@@FILE {"path":"docs/ELLA_ENGINE_PLAN.md","final_newline":false}
+@@@FILE {"path":"docs/ELLA_ENGINE_PLAN.md","final_newline":true}
 # **ELLA ENGINE — окончательная техническая архитектура**
 
 
@@ -15861,7 +15861,7 @@ ELLA ENGINE должен дать человеку три возможности
 
 Следующим шагом я бы подготовил единый технический документ `ELLA_ENGINE_MASTER_SPEC.md`: зафиксировал архитектуру, модули, форматы данных, интерфейсы между подсистемами, требования к производительности и последовательность разработки. Это станет нашей технической конституцией, по которой будем строить движок, не меняя фундамент на каждом новом этапе.
 @@@END
-@@@FILE {"path":"docs/ELLA_ENGINE_ROADMAP.md","final_newline":false}
+@@@FILE {"path":"docs/ELLA_ENGINE_ROADMAP.md","final_newline":true}
 # ELLA ENGINE — Implementation Roadmap
 
 **Правило:** каждый этап заканчивается запускаемым артефактом, автоматическими тестами и проверкой на реальном Android-устройстве. Не переходить к следующему этапу, если предыдущий не воспроизводим.
@@ -15977,7 +15977,7 @@ After the initial single-object Image-to-3D vertical slice, add a room-scale mul
 
 Treat the art direction of Dishonored 1 and Dishonored 2 as the user's primary visual north star. Develop an original ELLA look aiming for painterly stylized realism, expressive silhouettes and proportions, carefully art-directed architecture/props, rich controlled palettes, hand-crafted surface treatment, dramatic lighting and shadows, atmospheric depth and cinematic framing. Do not copy proprietary game assets, textures, characters, levels or source code; build original content and rendering technology that captures the qualities of the reference. Validate the look through a dedicated art-direction scene and compare screenshots on target Android devices while tracking GPU time, memory, thermals and frame pacing. This is a target, not a currently implemented renderer feature.
 @@@END
-@@@FILE {"path":"docs/ELLA_IMAGE_TO_3D.md","final_newline":false}
+@@@FILE {"path":"docs/ELLA_IMAGE_TO_3D.md","final_newline":true}
 # ELLA Image-to-3D — Product and Technical Pipeline
 
 ## User experience
@@ -16119,7 +16119,7 @@ The first production vertical slice remains a single-object Door Builder. After 
 
 This environment-scale feature is a later milestone after the single-object pipeline, scene mesh/material support and reliable image ingestion. It is not implemented by the current app yet.
 @@@END
-@@@FILE {"path":"docs/README.md","final_newline":false}
+@@@FILE {"path":"docs/README.md","final_newline":true}
 # Документация Ella Engine
 
 Здесь собраны архитектурные документы, планы и технические материалы собственного Android-first 3D-движка Ella Engine и помощника Эллы.
@@ -16136,18 +16136,18 @@ This environment-scale feature is a later milestone after the single-object pipe
 
 При запуске Studio открывается пустая сцена с включённой водной поверхностью. Встроенные демонстрационные объекты и модели удалены; ранее сохранённые объекты очищаются однократно при первом запуске этой версии. Новые объекты создаются только по запросу пользователя.
 @@@END
-@@@FILE {"path":"gradle.properties","final_newline":false}
+@@@FILE {"path":"gradle.properties","final_newline":true}
 android.useAndroidX=true
 org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
 kotlin.code.style=official
 @@@END
-@@@FILE {"path":"settings.gradle.kts","final_newline":false}
+@@@FILE {"path":"settings.gradle.kts","final_newline":true}
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
 rootProject.name = "EllaEngine"
 include(":app")
 @@@END
-@@@FILE {"path":"tools/ella_source.py","final_newline":false}
+@@@FILE {"path":"tools/ella_source.py","final_newline":true}
 #!/usr/bin/env python3
 """Pack and materialize the complete UTF-8 source tree in ELLA_ENGINE.ella.
 
