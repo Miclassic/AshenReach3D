@@ -25,6 +25,27 @@ class SceneActionNormalizerTest {
         assertFalse(action.has("rotation"))
     }
 
+    @Test fun normalizedPhotoActionsProduceValidatedEditableMeshes() {
+        val raw = JSONArray()
+            .put(JSONObject().put("action", "procedural_mesh").put("shape", "ellipsoid")
+                .put("name", "head").put("position", JSONArray(listOf(0.0, 1.6, 0.0)))
+                .put("radius_x", 0.09).put("radius_y", 0.11).put("radius_z", 0.09))
+            .put(JSONObject().put("action", "procedural_mesh").put("shape", "rounded_box")
+                .put("name", "jacket").put("position", JSONArray(listOf(0.0, 1.2, 0.0)))
+                .put("width", 0.36).put("height", 0.32).put("depth", 0.2).put("bevel", 0.04))
+            .put(JSONObject().put("action", "procedural_mesh").put("shape", "torus")
+                .put("name", "scarf").put("position", JSONArray(listOf(0.0, 1.45, 0.0)))
+                .put("rotation", JSONArray(listOf(90, 0, 0)))
+                .put("major_radius", 0.08).put("minor_radius", 0.025))
+        val normalized = SceneActionNormalizer.normalizeSceneActions(raw)
+        assertEquals(3, normalized.length())
+        for (index in 0 until normalized.length()) {
+            val mesh = ProceduralMeshFactory.fromAction(normalized.getJSONObject(index))
+            assertTrue(mesh.validate().isEmpty())
+            assertTrue(MeshQualityAnalyzer.inspect(mesh).isUsable)
+        }
+    }
+
     @Test fun acceptsAlreadyNativeTypeAndCoordinatesWithoutChangingRadians() {
         val source = JSONArray().put(JSONObject()
             .put("type", "procedural_mesh").put("shape", "box")
