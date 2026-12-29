@@ -47,8 +47,15 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
     private val playerBody=1300
     private val playerHead=1301
     private val playerLegs=1302
+    private val playerRightLeg=1303
+    private val playerLeftArm=1304
+    private val playerRightArm=1305
     private val enemyBody=1310
     private val enemyHead=1311
+    private val enemyLeftLeg=1312
+    private val enemyRightLeg=1313
+    private val enemyLeftArm=1314
+    private val enemyRightArm=1315
     private val raftDeck=1400
     private val gardenBed=1500
     private val plants=intArrayOf(1501,1502,1503,1504)
@@ -132,15 +139,22 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
         box(1100,-3.45f,0.18f,-2.55f,0.48f,0.12f,0.16f,0.40f,0.24f,0.13f,0.42f)
         primitive(1101,1,-1.05f,0.34f,-2.75f,0.30f,0.55f,0.14f,0.17f,0.46f)
         primitive(1102,2,-3.25f,0.30f,-0.62f,0.27f,0.17f,0.30f,0.48f,0.62f)
-        primitive(enemyBody,2,simulation.state.enemyX,0.70f,simulation.state.enemyZ,0.25f,0.34f,0.10f,0.07f,0.10f)
-        primitive(enemyHead,1,simulation.state.enemyX,1.16f,simulation.state.enemyZ,0.15f,0.48f,0.27f,0.17f,0.08f)
+        box(enemyBody,simulation.state.enemyX,0.70f,simulation.state.enemyZ,0.16f,0.24f,0.11f,0.16f,0.055f,0.035f,0.035f)
+        primitive(enemyHead,1,simulation.state.enemyX,1.08f,simulation.state.enemyZ,0.13f,0.42f,0.25f,0.16f,0.035f)
+        box(enemyLeftLeg,simulation.state.enemyX-0.085f,0.39f,simulation.state.enemyZ,0.07f,0.17f,0.075f,0.08f,0.055f,0.04f,0.025f)
+        box(enemyRightLeg,simulation.state.enemyX+0.085f,0.39f,simulation.state.enemyZ,0.07f,0.17f,0.075f,0.08f,0.055f,0.04f,0.025f)
+        box(enemyLeftArm,simulation.state.enemyX-0.22f,0.70f,simulation.state.enemyZ,0.065f,0.19f,0.075f,0.12f,0.065f,0.045f,0.025f)
+        box(enemyRightArm,simulation.state.enemyX+0.22f,0.70f,simulation.state.enemyZ,0.065f,0.19f,0.075f,0.12f,0.065f,0.045f,0.025f)
         box(1200,3.72f,-0.22f,-3.62f,0.68f,0.25f,0.68f,0.34f,0.38f,0.34f,0.32f)
         primitive(1201,2,3.72f,0.48f,-3.62f,0.12f,0.34f,0.16f,0.15f,0.58f)
         primitive(1202,1,3.72f,0.93f,-3.62f,0.21f,0.88f,0.52f,0.18f,0.9f)
         val s=simulation.state
-        primitive(playerBody,2,s.playerX,s.playerY,s.playerZ,0.22f,0.12f,0.25f,0.34f,0.10f)
-        primitive(playerHead,1,s.playerX,s.playerY+0.31f,s.playerZ,0.14f,0.52f,0.34f,0.22f,0.08f)
-        primitive(playerLegs,2,s.playerX,s.playerY-0.27f,s.playerZ,0.13f,0.10f,0.12f,0.14f,0.08f)
+        box(playerBody,s.playerX,s.playerY,s.playerZ,0.15f,0.23f,0.11f,0.10f,0.16f,0.19f,0.025f)
+        primitive(playerHead,1,s.playerX,s.playerY+0.34f,s.playerZ,0.12f,0.46f,0.30f,0.20f,0.025f)
+        box(playerLegs,s.playerX-0.08f,s.playerY-0.27f,s.playerZ,0.07f,0.17f,0.075f,0.06f,0.05f,0.04f,0.02f)
+        box(playerRightLeg,s.playerX+0.08f,s.playerY-0.27f,s.playerZ,0.07f,0.17f,0.075f,0.06f,0.05f,0.04f,0.02f)
+        box(playerLeftArm,s.playerX-0.21f,s.playerY+0.015f,s.playerZ,0.06f,0.18f,0.07f,0.07f,0.12f,0.15f,0.02f)
+        box(playerRightArm,s.playerX+0.21f,s.playerY+0.015f,s.playerZ,0.06f,0.18f,0.07f,0.07f,0.12f,0.15f,0.02f)
         if(s.raftBuilt)createRaft();if(s.gardenBuilt)createGarden()
         NativeEngineBridge.nativeSetActiveObject(-1)
     }
@@ -214,6 +228,10 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
             id == 1010 -> intArrayOf(128, 83, 53)
             id == 1011 -> intArrayOf(57, 75, 82)
             id == 1012 -> intArrayOf(62, 44, 32)
+            id == playerBody -> intArrayOf(56, 83, 91)
+            id in playerLegs..playerRightArm -> intArrayOf(57, 48, 39)
+            id == enemyBody -> intArrayOf(112, 58, 42)
+            id in enemyLeftLeg..enemyRightArm -> intArrayOf(63, 49, 39)
             id == 1100 -> intArrayOf(145, 102, 58)
             id == 1200 -> intArrayOf(80, 101, 91)
             id == raftDeck || id in 1421..1422 -> intArrayOf(146, 99, 58)
@@ -348,11 +366,21 @@ class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
 
     private fun updateScene(){
         val s=simulation.state
-        NativeEngineBridge.nativeSetObjectTransform(playerBody,s.playerX,s.playerY,s.playerZ,0f,0f,0f,0.22f)
-        NativeEngineBridge.nativeSetObjectTransform(playerHead,s.playerX,s.playerY+0.31f,s.playerZ,0f,0f,0f,0.14f)
-        NativeEngineBridge.nativeSetObjectTransform(playerLegs,s.playerX,s.playerY-0.27f,s.playerZ,0f,0f,0f,0.13f)
-        if(s.enemyHealth<=0f&&!enemyRemoved){enemyRemoved=true;NativeEngineBridge.nativeRemoveObject(enemyBody);NativeEngineBridge.nativeRemoveObject(enemyHead)}
-        else if(!enemyRemoved){NativeEngineBridge.nativeSetObjectTransform(enemyBody,s.enemyX,0.70f,s.enemyZ,0f,0f,0f,0.25f);NativeEngineBridge.nativeSetObjectTransform(enemyHead,s.enemyX,1.16f,s.enemyZ,0f,0f,0f,0.15f)}
+        NativeEngineBridge.nativeSetObjectTransform(playerBody,s.playerX,s.playerY,s.playerZ,0f,0f,0f,1f)
+        NativeEngineBridge.nativeSetObjectTransform(playerHead,s.playerX,s.playerY+0.34f,s.playerZ,0f,0f,0f,0.12f)
+        NativeEngineBridge.nativeSetObjectTransform(playerLegs,s.playerX-0.08f,s.playerY-0.27f,s.playerZ,0f,0f,0f,1f)
+        NativeEngineBridge.nativeSetObjectTransform(playerRightLeg,s.playerX+0.08f,s.playerY-0.27f,s.playerZ,0f,0f,0f,1f)
+        NativeEngineBridge.nativeSetObjectTransform(playerLeftArm,s.playerX-0.21f,s.playerY+0.015f,s.playerZ,0f,0f,0f,1f)
+        NativeEngineBridge.nativeSetObjectTransform(playerRightArm,s.playerX+0.21f,s.playerY+0.015f,s.playerZ,0f,0f,0f,1f)
+        if(s.enemyHealth<=0f&&!enemyRemoved){enemyRemoved=true;listOf(enemyBody,enemyHead,enemyLeftLeg,enemyRightLeg,enemyLeftArm,enemyRightArm).forEach{NativeEngineBridge.nativeRemoveObject(it)}}
+        else if(!enemyRemoved){
+            NativeEngineBridge.nativeSetObjectTransform(enemyBody,s.enemyX,0.70f,s.enemyZ,0f,0f,0f,1f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyHead,s.enemyX,1.08f,s.enemyZ,0f,0f,0f,0.13f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyLeftLeg,s.enemyX-0.085f,0.39f,s.enemyZ,0f,0f,0f,1f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyRightLeg,s.enemyX+0.085f,0.39f,s.enemyZ,0f,0f,0f,1f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyLeftArm,s.enemyX-0.22f,0.70f,s.enemyZ,0f,0f,0f,1f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyRightArm,s.enemyX+0.22f,0.70f,s.enemyZ,0f,0f,0f,1f)
+        }
         if(!s.driftwoodAvailable&&!removedDriftwood){removedDriftwood=true;NativeEngineBridge.nativeRemoveObject(1100)}
         if(!s.berriesAvailable&&!removedBerries){removedBerries=true;NativeEngineBridge.nativeRemoveObject(1101)}
         if(!s.waterBarrelAvailable&&!removedBarrel){removedBarrel=true;NativeEngineBridge.nativeRemoveObject(1102)}
