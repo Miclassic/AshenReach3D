@@ -1017,7 +1017,7 @@ class MainActivity : Activity() {
         fun attempt(label: String, opener: () -> InputStream?): InputStream? = try {
             opener()
         } catch (error: Exception) {
-            failures += "$label: \${error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName}"
+            failures += "$label: ${error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName}"
             null
         }
         attempt("openInputStream") { contentResolver.openInputStream(uri) }?.let { return it }
@@ -1025,7 +1025,7 @@ class MainActivity : Activity() {
         attempt("typed generic descriptor") { contentResolver.openTypedAssetFileDescriptor(uri, "*/*", null)?.createInputStream() }?.let { return it }
         attempt("asset descriptor") { contentResolver.openAssetFileDescriptor(uri, "r")?.createInputStream() }?.let { return it }
         attempt("file descriptor") { contentResolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) } }?.let { return it }
-        throw IllegalStateException("Не удалось открыть файл изображения (\${uri.scheme}, \${uri.authority ?: "unknown"}). " +
+        throw IllegalStateException("Не удалось открыть файл изображения (${uri.scheme}, ${uri.authority ?: "unknown"}). " +
             failures.joinToString(" | ").ifBlank { "провайдер вернул пустой поток" })
     }
 
@@ -1042,7 +1042,7 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(intent, imagePickerRequestCode)
         } catch (error: Exception) {
-            Toast.makeText(this, "Не удалось открыть выбор изображений: \${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Не удалось открыть выбор изображений: ${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1088,12 +1088,12 @@ class MainActivity : Activity() {
                     if (input.text.isNullOrBlank()) {
                         input.setText("Проанализируй изображение: определи главный объект, видимые детали и ракурсы. Если это лист с несколькими видами, сопоставь их и отметь неизвестные скрытые области.")
                     }
-                    Toast.makeText(this, "Изображение прикреплено · \${prepared.width}×\${prepared.height}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Изображение прикреплено · ${prepared.width}×${prepared.height}", Toast.LENGTH_SHORT).show()
                 }
                 decoded = null
             } catch (error: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, "Не удалось загрузить изображение: \${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Не удалось загрузить изображение: ${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
                 }
             } finally {
                 decoded?.takeIf { !it.isRecycled }?.recycle()
@@ -1556,12 +1556,12 @@ class MainActivity : Activity() {
                                 (bitmap.height * factor).toInt().coerceAtLeast(1), true) else bitmap
                             try {
                                 val bytes = ByteArrayOutputStream()
-                                check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, bytes)) { "Не удалось сжать изображение \${index + 1}" }
+                                check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, bytes)) { "Не удалось сжать изображение ${index + 1}" }
                                 val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
                                 parts.put(JSONObject().put("type", "image_url").put(
                                     "image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
-                                encodedImageInfo = if (index == 0) "\${scaled.width}×\${scaled.height}, JPEG=\${bytes.size()} байт"
-                                    else encodedImageInfo + " · вид \${index + 1}: \${scaled.width}×\${scaled.height}, \${bytes.size()} байт"
+                                encodedImageInfo = if (index == 0) "${scaled.width}×${scaled.height}, JPEG=${bytes.size()} байт"
+                                    else encodedImageInfo + " · вид ${index + 1}: ${scaled.width}×${scaled.height}, ${bytes.size()} байт"
                                 if (index == 0 && !fourViewImageRequest) reviewImageBase64 = encoded
                             } finally {
                                 if (scaled !== bitmap) scaled.recycle()
