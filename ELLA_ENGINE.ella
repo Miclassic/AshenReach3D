@@ -11852,7 +11852,7 @@ data class MultiViewPanel(
 
 object MultiViewSheetLayout {
     private val explicitFourView = Regex(
-        "(?iu)(?:\\b4\\s*(?:х|x|-)\\s*(?:ракурс|вид)|\\bчетыр[её]х\\s*(?:ракурс|вид)|four\\s*[- ]?view|turnaround|multi[- ]view|front\\s*[/,].*back|нескольк\\w*\\s+(?:ракурс\\w*|вид\\w*)|(?:ракурс\\w*|вид\\w*)\\s+(?:с\\s+нескольк\\w*|нескольк\\w*))"
+        "(?iu)(?:\\b4\\s*(?:х|x|-)\\s*(?:ракурс|вид)|\\bчетыр[её]х\\s*(?:ракурс|вид)|four\\s*[- ]?view|turnaround|multi[- ]view|front\\s*[/,].*back|нескольк[а-яё]*\\s+(?:ракурс[а-яё]*|вид[а-яё]*)|(?:ракурс[а-яё]*|вид[а-яё]*)\\s+(?:с\\s+нескольк[а-яё]*|нескольк[а-яё]*))"
     )
 
     fun isFourViewRequest(prompt: String, imageWidth: Int, imageHeight: Int): Boolean {
@@ -13831,6 +13831,7 @@ class MultiViewSheetLayoutTest {
         assertTrue(MultiViewSheetLayout.isFourViewRequest("Build a four-view character", 900, 900))
         assertTrue(MultiViewSheetLayout.isFourViewRequest("Проанализируй лист с несколькими видами и сопоставь ракурсы", 900, 900))
         assertTrue(MultiViewSheetLayout.isFourViewRequest("Сопоставь ракурсы с нескольких сторон", 900, 900))
+        assertTrue(MultiViewSheetLayout.isFourViewRequest("Проанализируй изображение: если это лист с несколькими видами, сопоставь их и отметь скрытые области", 1440, 630))
     }
 
     @Test
