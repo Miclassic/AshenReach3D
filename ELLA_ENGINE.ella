@@ -10746,10 +10746,10 @@ class MainActivity : Activity() {
 @@@FILE {"path":"app/src/main/java/com/ella/ai/MeshComponentPicker.kt","final_newline":true}
 package com.ella.ai
 import kotlin.math.*
-enum class MeshComponentMode { VERTEX, EDGE, FACE }
-data class MeshComponentHit(val mode:MeshComponentMode,val elementIndex:Int,val vertexIndices:List<Int>,val depth:Float,val distancePixels:Float)
+internal enum class MeshComponentMode { VERTEX, EDGE, FACE }
+internal data class MeshComponentHit(val mode:MeshComponentMode,val elementIndex:Int,val vertexIndices:List<Int>,val depth:Float,val distancePixels:Float)
 /** CPU viewport component picking, matching the native renderer's object rotation order. */
-object MeshComponentPicker {
+internal object MeshComponentPicker {
  data class ScreenPoint(val x:Float,val y:Float,val depth:Float)
  private data class V(val x:Float,val y:Float,val z:Float)
  fun projectVertex(mesh:MeshData,index:Int,t:GizmoTransform,c:GizmoCamera,w:Int,h:Int):ScreenPoint? {
