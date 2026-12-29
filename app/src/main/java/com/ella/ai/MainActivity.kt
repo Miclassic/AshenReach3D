@@ -1013,36 +1013,41 @@ class MainActivity : Activity() {
 
 
     /**
-     * Some document providers (including OEM gallery/cloud providers) do not expose
-     * a stream through openInputStream even though they support file descriptors.
-     * Try all ContentResolver read paths and always close the descriptor with its stream.
+     * Android gallery and cloud providers may expose media only through a typed
+     * asset descriptor (for example Google Photos), not openInputStream().
+     * Try typed and untyped ContentResolver APIs before failing. Every returned
+     * descriptor is wrapped in a stream that owns and closes it.
      */
     private fun openImageInputStream(uri: Uri): InputStream {
-        var lastFailure: Exception? = null
-        try {
-            contentResolver.openInputStream(uri)?.let { return it }
-        } catch (error: Exception) {
-            lastFailure = error
-        }
-        try {
-            contentResolver.openAssetFileDescriptor(uri, "r")?.let { descriptor ->
-                return descriptor.createInputStream()
+        val failures = mutableListOf<String>()
+        fun attempt(label: String, opener: () -> InputStream?): InputStream? {
+            return try {
+                opener()
+            } catch (error: Exception) {
+                val reason = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                failures += "$label: $reason"
+                null
             }
-        } catch (error: Exception) {
-            lastFailure = error
         }
-        try {
-            contentResolver.openFileDescriptor(uri, "r")?.let { descriptor ->
-                return ParcelFileDescriptor.AutoCloseInputStream(descriptor)
-            }
-        } catch (error: Exception) {
-            lastFailure = error
-        }
-        val detail = lastFailure?.message?.takeIf { it.isNotBlank() }
+
+        attempt("openInputStream") { contentResolver.openInputStream(uri) }?.let { return it }
+        attempt("openTypedAssetFileDescriptor(image/*)") {
+            contentResolver.openTypedAssetFileDescriptor(uri, "image/*", null)?.createInputStream()
+        }?.let { return it }
+        attempt("openTypedAssetFileDescriptor(*/*)") {
+            contentResolver.openTypedAssetFileDescriptor(uri, "*/*", null)?.createInputStream()
+        }?.let { return it }
+        attempt("openAssetFileDescriptor") {
+            contentResolver.openAssetFileDescriptor(uri, "r")?.createInputStream()
+        }?.let { return it }
+        attempt("openFileDescriptor") {
+            contentResolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) }
+        }?.let { return it }
+
+        val provider = uri.authority ?: "unknown"
+        val detail = failures.joinToString(" | ").ifBlank { "провайдер вернул пустой поток/дескриптор" }
         throw IllegalStateException(
-            if (detail == null) "Провайдер Android не предоставил поток или файловый дескриптор для URI: ${uri.scheme}"
-            else "Android не открыл URI изображения (${uri.scheme}): $detail",
-            lastFailure
+            "Не удалось открыть файл изображения (scheme=${uri.scheme}, provider=$provider). $detail"
         )
     }
 
