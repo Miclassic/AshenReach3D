@@ -1254,8 +1254,9 @@ class MainActivity : Activity() {
                         serializedMessages.replace(Regex("data:image/[^;]+;base64,[A-Za-z0-9+/=]+"), "<image_payload>")
                     } else serializedMessages
                     val imageCount = if (imageRequest) Regex("\"image_url\"").findAll(serializedMessages).count() else 0
+                    val perImageEstimate = if (imageCount > 1) 1536 else 4096
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
-                        (tokenEstimateText.length + 1) / 2 + imageCount * 4096).coerceAtLeast(1)
+                        (tokenEstimateText.length + 1) / 2 + imageCount * perImageEstimate).coerceAtLeast(1)
                     val providers = mutableListOf<Triple<String, String, String>>()
                     if (groqKey.isNotBlank()) {
                         val groqModel = if (imageRequest) "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
@@ -1543,6 +1544,7 @@ class MainActivity : Activity() {
                 val referenceBitmap = if (imageForRequest == null && directImageBitmap == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnailSheet(references) else null
                 val imageForModel = imageForRequest ?: directImageBitmap ?: referenceBitmap
                 var reviewImageBase64: String? = null
+                val requestImageBase64 = mutableListOf<String>()
                 val userMessage = JSONObject().put("role", "user")
                 val agentMemory = AgentMemory(this@MainActivity)
                 val memoryContext = if (isViewportReview) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
@@ -1550,6 +1552,12 @@ class MainActivity : Activity() {
                 val imageModelingRequest = imageForRequest != null && Regex(
                     "(?iu)(создай|создать|сделай|сделать|построй|построить|смоделируй|сгенерируй|create|make|build|model).*?(3d|3\\s*d|модел|объект|mesh)"
                 ).containsMatchIn(prompt)
+                val fourViewModelingRequest = imageModelingRequest && MultiViewSheetLayout.isFourViewRequest(
+                    prompt, imageForModel.width, imageForModel.height
+                )
+                val multiViewPanels = if (fourViewModelingRequest) {
+                    MultiViewSheetLayout.panels(imageForModel.width, imageForModel.height)
+                } else emptyList()
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null && imageModelingRequest) "\n\nВНИМАНИЕ: пользователь просит создать редактируемую 3D-модель по приложенному изображению. Сначала определи, является ли оно одним ракурсом или листом с несколькими видами. Если видны front/back/left/right или другие ракурсы одного объекта, сопоставь их как виды ОДНОГО объекта, используй общие пропорции и систему координат; не создавай отдельные плоскости или четыре несвязанных модели. Построй одну связную polygon mesh-сборку через несколько осмысленных procedural_mesh-компонентов с одним assembly_id. Включай конструктивно обоснованные детали и реальные профили; используй rounded_box/beveled_box, ellipsoid, torus, lathe, sweep и extrude там, где они подходят. Не заменяй сложный объект примитивным кубом или случайной сеткой кубов. Разделяй действительно независимые части отдельными редактируемыми mesh-компонентами. Размеры и невидимые участки оценивай осторожно; предположительные детали перечисли в details и не выдавай их за достоверно восстановленные. Если изображение недостаточно понятно или геометрии не хватает, не создавай заглушку — объясни ограничение и верни пустые scene_actions." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
                     else boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
@@ -1563,27 +1571,75 @@ class MainActivity : Activity() {
                 }
                 val model = "openrouter/free" // The selected provider overrides this model.
                 if (imageForModel != null) {
-                    val maxSide = if (isViewportReview) 768 else 1440
-                    val quality = if (isViewportReview) 55 else 82
-                    val scaled = if (imageForModel.width > maxSide || imageForModel.height > maxSide) {
-                        val factor = maxSide.toFloat() / maxOf(imageForModel.width, imageForModel.height)
-                        Bitmap.createScaledBitmap(imageForModel, (imageForModel.width * factor).toInt().coerceAtLeast(1),
-                            (imageForModel.height * factor).toInt().coerceAtLeast(1), true)
-                    } else imageForModel
-                    val bytes = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, bytes)
-                    encodedImageInfo = "${scaled.width}x${scaled.height}, JPEG=${bytes.size()} байт"
-                    val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
-                    reviewImageBase64 = encoded
+                    val panelBitmaps = if (multiViewPanels.isNotEmpty()) {
+                        multiViewPanels.map { panel ->
+                            Bitmap.createBitmap(imageForModel, panel.left, panel.top, panel.width, panel.height)
+                        }
+                    } else listOf(imageForModel)
                     val parts = JSONArray()
-                        .put(JSONObject().put("type", "text").put("text", userContent + when {
-                            imageForRequest != null -> "\n\nЭто изображение экрана пользователя. Описывай только видимое."
-                            directImageBitmap != null -> "\n\nЭто изображение по прямой ссылке пользователя. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
-                            else -> "\n\nЭто найденный интернет-референс. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
-                        }))
-                        .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
+                    val imageDescription = when {
+                        fourViewModelingRequest -> userContent +
+                            "\\n\\nЭто лист одного персонажа/объекта с четырьмя ракурсами. Ниже переданы четыре отдельные обрезанные панели в порядке чтения: " +
+                            multiViewPanels.mapIndexed { index, panel -> "вид ${index + 1} (${panel.width}×${panel.height})" }.joinToString(", ") +
+                            ". Это четыре вида ОДНОГО объекта, а не разные объекты. Сопоставь пропорции и соответствующие части между видами."
+                        imageForRequest != null -> userContent + "\\n\\nЭто изображение-референс, загруженное пользователем. Описывай только видимое."
+                        directImageBitmap != null -> userContent + "\\n\\nЭто изображение по прямой ссылке пользователя. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
+                        else -> userContent + "\\n\\nЭто найденный интернет-референс. Анализируй только видимые детали объекта, отделяй наблюдения от предположений и не считай один ракурс полным чертежом."
+                    }
+                    parts.put(JSONObject().put("type", "text").put("text", imageDescription))
+                    try {
+                        panelBitmaps.forEachIndexed { index, panelBitmap ->
+                            val maxSide = if (isViewportReview) 768 else if (fourViewModelingRequest) 1024 else 1440
+                            val quality = if (isViewportReview) 55 else if (fourViewModelingRequest) 78 else 82
+                            val scaled = if (panelBitmap.width > maxSide || panelBitmap.height > maxSide) {
+                                val factor = maxSide.toFloat() / maxOf(panelBitmap.width, panelBitmap.height)
+                                Bitmap.createScaledBitmap(
+                                    panelBitmap,
+                                    (panelBitmap.width * factor).toInt().coerceAtLeast(1),
+                                    (panelBitmap.height * factor).toInt().coerceAtLeast(1),
+                                    true
+                                )
+                            } else panelBitmap
+                            val bytes = ByteArrayOutputStream()
+                            check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, bytes)) {
+                                "Не удалось сжать изображение ${index + 1}"
+                            }
+                            val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                            requestImageBase64 += encoded
+                            parts.put(JSONObject().put("type", "image_url").put(
+                                "image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)
+                            ))
+                            if (index == 0 && !fourViewModelingRequest) reviewImageBase64 = encoded
+                            encodedImageInfo = if (encodedImageInfo == "нет") {
+                                "${scaled.width}×${scaled.height}, JPEG=${bytes.size()} байт"
+                            } else {
+                                encodedImageInfo + " · вид ${index + 1}: ${scaled.width}×${scaled.height}, ${bytes.size()} байт"
+                            }
+                            if (scaled !== panelBitmap) scaled.recycle()
+                        }
+                        if (fourViewModelingRequest) {
+                            val overview = ByteArrayOutputStream()
+                            val overviewScale = minOf(1f, 1024f / maxOf(imageForModel.width, imageForModel.height).toFloat())
+                            val overviewBitmap = if (overviewScale < 1f) Bitmap.createScaledBitmap(
+                                imageForModel,
+                                (imageForModel.width * overviewScale).toInt().coerceAtLeast(1),
+                                (imageForModel.height * overviewScale).toInt().coerceAtLeast(1),
+                                true
+                            ) else imageForModel
+                            try {
+                                check(overviewBitmap.compress(Bitmap.CompressFormat.JPEG, 70, overview)) {
+                                    "Не удалось сохранить обзорный лист ракурсов"
+                                }
+                                reviewImageBase64 = Base64.encodeToString(overview.toByteArray(), Base64.NO_WRAP)
+                            } finally {
+                                if (overviewBitmap !== imageForModel) overviewBitmap.recycle()
+                            }
+                            encodedImageInfo = "4 ракурса · " + encodedImageInfo
+                        }
+                    } finally {
+                        if (multiViewPanels.isNotEmpty()) panelBitmaps.forEach { if (!it.isRecycled) it.recycle() }
+                    }
                     userMessage.put("content", parts)
-                    if (scaled !== imageForModel) scaled.recycle()
                     if (directImageBitmap != null) directImageBitmap.recycle()
                     if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
@@ -1620,42 +1676,51 @@ class MainActivity : Activity() {
                     activeProvider = compactResult.third
                 }
                 if (code == 413 && imageForModel != null) {
-                    // imageForModel may already have been recycled after payload encoding.
-                    // Reconstruct from the retained encoded source before reducing it.
-                    val originalImage = reviewImageBase64?.let { encoded ->
-                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    } ?: throw Exception("IMAGE_RETRY_SOURCE_UNAVAILABLE")
-                    // A 512x512 source produces factor=1; Android may return the same
-                    // Bitmap instance from createScaledBitmap. Never recycle the source
-                    // before compression or the fallback path will throw
-                    // "Can't compress a recycled bitmap" and hide the original HTTP 413.
-                    val targetSide = 384f
-                    val factor = minOf(1f, targetSide / maxOf(originalImage.width, originalImage.height).toFloat())
-                    val retryBitmap = if (factor < 1f) Bitmap.createScaledBitmap(originalImage,
-                        (originalImage.width * factor).toInt().coerceAtLeast(1),
-                        (originalImage.height * factor).toInt().coerceAtLeast(1), true)
-                    else originalImage
-                    val retryBytes = ByteArrayOutputStream()
-                    try {
-                        check(retryBitmap.compress(Bitmap.CompressFormat.JPEG, 35, retryBytes)) {
-                            "Не удалось сжать уменьшенное изображение для повторного запроса"
+                    if (requestImageBase64.isEmpty()) throw Exception("IMAGE_RETRY_SOURCE_UNAVAILABLE")
+                    val retryParts = JSONArray().put(JSONObject().put("type", "text").put(
+                        "text", userContent.take(1800) +
+                            if (fourViewModelingRequest) "\\n\\nПовторная облегчённая отправка: те же четыре отдельные панели одного объекта, уменьшенные для проверки. Не смешивай ракурсы и не делай выводов по отсутствующим деталям."
+                            else "\\n\\nПовторная облегчённая проверка изображения. Если лимит снова превышен, не делай выводов."
+                    ))
+                    requestImageBase64.forEachIndexed { index, encoded ->
+                        val sourceBytes = Base64.decode(encoded, Base64.DEFAULT)
+                        val originalImage = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+                            ?: throw Exception("IMAGE_RETRY_SOURCE_UNAVAILABLE_${index + 1}")
+                        try {
+                            val targetSide = 512f
+                            val factor = minOf(1f, targetSide / maxOf(originalImage.width, originalImage.height).toFloat())
+                            val resized = if (factor < 1f) Bitmap.createScaledBitmap(
+                                originalImage,
+                                (originalImage.width * factor).toInt().coerceAtLeast(1),
+                                (originalImage.height * factor).toInt().coerceAtLeast(1),
+                                true
+                            ) else originalImage
+                            try {
+                                val retryBytes = ByteArrayOutputStream()
+                                check(resized.compress(Bitmap.CompressFormat.JPEG, 42, retryBytes)) {
+                                    "Не удалось сжать уменьшенное изображение ${index + 1}"
+                                }
+                                val retryEncoded = Base64.encodeToString(retryBytes.toByteArray(), Base64.NO_WRAP)
+                                retryParts.put(JSONObject().put("type", "image_url").put(
+                                    "image_url", JSONObject().put("url", "data:image/jpeg;base64," + retryEncoded)
+                                ))
+                            } finally {
+                                if (resized !== originalImage) resized.recycle()
+                            }
+                        } finally {
+                            if (!originalImage.isRecycled) originalImage.recycle()
                         }
-                    } finally {
-                        if (retryBitmap !== originalImage && !retryBitmap.isRecycled) retryBitmap.recycle()
-                        if (!originalImage.isRecycled) originalImage.recycle()
                     }
-                    val retryEncoded = Base64.encodeToString(retryBytes.toByteArray(), Base64.NO_WRAP)
-                    val retryMessage = JSONObject().put("role", "user").put("content", JSONArray()
-                        .put(JSONObject().put("type", "text").put("text", userContent.take(1800) +
-                            "\\n\\nПовторная облегчённая проверка изображения. Если лимит снова превышен, не делай выводов."))
-                        .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + retryEncoded))))
                     val retryBody = JSONObject().put("model", "openrouter/free")
-                        .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem)).put(retryMessage))
-                        .put("temperature", 0.2).put("max_tokens", 600)
+                        .put("messages", JSONArray()
+                            .put(JSONObject().put("role", "system").put("content", requestSystem))
+                            .put(JSONObject().put("role", "user").put("content", retryParts)))
+                        .put("temperature", 0.2).put("max_tokens", if (fourViewModelingRequest) 1800 else 600)
                         .put("response_format", JSONObject().put("type", "json_object"))
                     val reducedImageRetryProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
-                    val retryResult = executeProviderRequest(retryBody, allowReducedPayloadRetry = true, excludedProvider = reducedImageRetryProvider)
+                    val retryResult = executeProviderRequest(
+                        retryBody, allowReducedPayloadRetry = true, excludedProvider = reducedImageRetryProvider
+                    )
                     code = retryResult.first
                     raw = retryResult.second
                     activeProvider = retryResult.third
