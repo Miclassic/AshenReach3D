@@ -3375,6 +3375,7 @@ android {
 - `set_mesh` — передача индексированной геометрии существующему объекту:
   `target`, `positions` (плоский xyz), `indices`, необязательные `normals`, `uvs`.
 - `mesh_operation` — редактирование уже существующей процедурной/индексированной сетки: `target` и `operation` (`subdivide`, `recalculate_normals`, `generate_cylindrical_uv`, `flip_faces`). Для `recalculate_normals` можно задать `smooth_normals` (по умолчанию `true`). Операция проверяет сетку и применяется только после успешной загрузки в Vulkan; неподдерживаемые операции отклоняются.
+- `mesh_component_edit` — редактирование вершин/рёбер/граней существующей сетки: `target`, `operation` (`move_vertex`, `move_edge`, `move_face`, `extrude_face`), `delta: [x,y,z]`; `indices` для вершин/рёбер или `element_index` для треугольной грани. Нумерация индексов с нуля. Перемещение общих вершин деформирует соседние грани. Экструзия заменяет исходный треугольник новой крышкой и боковыми стенками. Проверки сетки и Vulkan upload выполняются до фиксации результата.
 - `set_material` — `target` (ID/имя/assembly_id) и `material`.
   Материалы: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black,
   yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow.
@@ -6708,6 +6709,36 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             }
                         }
                     }
+                    "mesh_component_edit" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        val sourceMesh = target.meshData ?: continue
+                        val indexArray = action.optJSONArray("indices")
+                        val componentIndices = if (indexArray == null) emptyList() else
+                            (0 until indexArray.length()).map { indexArray.optInt(it, Int.MIN_VALUE) }
+                        val deltaArray = action.optJSONArray("delta")
+                        val delta = if (deltaArray == null) emptyList() else
+                            (0 until deltaArray.length()).map { deltaArray.optDouble(it, Double.NaN).toFloat() }
+                        val operation = action.optString("operation").trim().lowercase()
+                        val editedMesh = try {
+                            MeshEditOperations.editComponent(
+                                sourceMesh, operation, componentIndices,
+                                action.optInt("element_index", -1), delta
+                            ).also { result ->
+                                val quality = MeshQualityAnalyzer.inspect(result)
+                                require(quality.degenerateTriangles == 0) { "Mesh contains degenerate triangles" }
+                                require(quality.nonManifoldEdges == 0) { "Mesh contains non-manifold edges" }
+                            }
+                        } catch (_: Throwable) {
+                            continue
+                        }
+                        target.meshData = editedMesh
+                        if (uploadMesh(target)) {
+                            applied++; appliedActionIndexes.add(i)
+                        } else {
+                            target.meshData = sourceMesh
+                            uploadMesh(target)
+                        }
+                    }
                     "mesh_operation" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         val sourceMesh = target.meshData ?: continue
@@ -9661,7 +9692,7 @@ class MainActivity : Activity() {
                     }
                     throw Exception("Не удалось получить ответ ни от одного настроенного провайдера. " + failures.joinToString(" | "))
                 }
-                val system = """Ты — Ella, умный и человечный помощник и оператор ELLA ENGINE. Отвечай на русском просто, естественно и по делу, как дружелюбный помощник для обычного человека, а не как инженерный конфигуратор. Понимай свободные описания, необычные идеи и придуманные пользователем вещи; не требуй, чтобы человек знал технические термины или параметры. Для обычного запроса на создание распространённого предмета сам выбери разумную стандартную конструкцию и размеры. Например, на запрос «создай ПК-клавиатуру» не спрашивай размеры и раскладку: по умолчанию создай полноразмерную компактную ANSI/QWERTY-клавиатуру с корпусом, рамкой, отдельными клавишами, пробелом и основными функциональными группами. Для составных моделей формируй целостную геометрию через procedural_mesh: один корпус и осмысленно расположенные детали; размеры задавай width/height/depth непосредственно в мешах, координаты — x/y/z. Не создавай случайные сетки из кубов. Если пользователь придумывает собственный предмет, помоги уточнить только его назначение или внешний вид одним простым вопросом, затем реализуй. Если одна пользовательская предпочтительная характеристика действительно сильно меняет результат, задай ОДИН короткий понятный вопрос о предпочтении (например, «компактную или полноразмерную?»), а не список технических вопросов. Не спрашивай длину, ширину, высоту, число полигонов, топологию, расположение вершин и другие внутренние параметры — выбирай их сам. Если запрос уже достаточно понятен или пользователь отвечает «на своё усмотрение», «как считаешь лучше», «сделай сам», сразу переходи к реализации с разумными допущениями. Если идея необычная или неполная, сначала коротко перефразируй, что понял, и задай только самый важный уточняющий вопрос; не отвергай её из-за отсутствия готового шаблона. Не задавай повторно вопросы, на которые пользователь уже ответил в текущем диалоге. Если пользователь указывает цвет или материал, применяй его к подходящим деталям через универсальное поле material либо set_material. При необходимости уточнения верни пустые actions и scene_actions и дождись ответа; после ответа используй всю историю диалога и продолжай задачу, не начинай её заново. Не обещай возможности, которых нет в текущем коде и инструментах. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Для запросов диагностики, проверки, анализа сцены или поиска причин неисправности обязательно заполняй details полноценным отчётом: проверенные данные, найденные проблемы, вероятные причины, ограничения проверки и следующие технические шаги. Не помещай единственный результат только в reply. Для создания предметов используй понятные пользователю допущения и наводящие вопросы только о творческом выборе, а не о технических размерах. Если запрос достаточно понятен — создавай сцену сразу. Если диагностических данных недостаточно, прямо укажи это и перечисли, чего именно не хватает. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ELLA ENGINE; добавляй его только если пользователь явно просит изменить исходный код), run_autonomous_agent (goal — долгосрочная цель автономной разработки; max_tasks — число задач от 1 до 4; используй только по явной просьбе пользователя запустить автономную работу), open_app, input_text, back, home, click_text, scroll. Если пользователь явно просит запустить автономную разработку ELLA ENGINE, продолжать улучшения самостоятельно или оставить Эллу работать несколько часов, добавь одно действие run_autonomous_agent с label="Запустить автономную разработку", goal, описывающим цель, и max_tasks="2" по умолчанию. Не запускай его для обычных просьб исправить одну конкретную ошибку — для них используй run_code_agent. Автономный запуск должен быть показан пользователю для одного подтверждения. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ELLA ENGINE, если пользователь явно просит создать, изменить или проверить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. СЦЕНА СОХРАНЯЕТСЯ: новые объекты добавляются к существующим. Никогда не очищай и не заменяй сцену при создании нового предмета. Не удаляй и не изменяй существующие объекты, если пользователь явно не попросил об этом. Удаление выполняй только адресной операцией после ясного запроса пользователя. Не существует специальных команд для конкретных предметов: запрещено использовать one-off operation types tied to named objects и любые другие предметно-специфичные операции. Любой новый предмет — от автомобиля с тремя колёсами до мебели или сложного механизма — создавай одним универсальным протоколом из нескольких procedural_mesh-компонентов. Каждый компонент должен иметь независимую геометрию, имя, координаты x/y/z, при необходимости rotation_x/rotation_y/rotation_z и scale. Все компоненты одного предмета объединяй одинаковым assembly_id; для разных предметов используй разные assembly_id. Для каждой детали выбирай подходящую форму и реальные размеры. Не создавай случайные сетки из кубов и не оставляй детали в стандартных координатах. Доступные procedural_mesh shape: rounded_box, beveled_box, box (width/height/depth/bevel/segments); ellipsoid (radius_x/radius_y/radius_z, segments, rings); torus (major_radius/minor_radius, segments, tube_segments); lathe (profile=[[radius,y],...], segments); sweep и smooth_sweep (path=[[x,y,z],...], radius, segments; smooth_sweep также curve_segments); extrude (выпуклый profile=[[x,y],...] и depth). Лимиты одного меша: 65536 вершин и 32768 индексов. Генератор вычисляет нормали и UV и проверяет сетку до загрузки. Указывай assembly_id для всех деталей одной сборки, чтобы движок мог применить операцию атомарно: если хотя бы одна деталь группы не проходит валидацию или загрузку, движок откатывает только новую группу, не затрагивая существующую сцену. Материал задавай прямо в procedural_mesh через поле material либо назначай позже универсальной операцией set_material. Поддерживаемые имена процедурных материалов: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow. set_material принимает target — ID/имя объекта или assembly_id группы — и material. Это процедурные UV-текстуры, а не полноценный PBR: не утверждай наличие физически корректных metallic/roughness параметров, которых движок пока не реализует. add_object используй только когда пользователь прямо просит один отдельный примитив (cube, sphere, cylinder, plane), не для составных предметов. Поддерживаемые универсальные операции: procedural_mesh, set_mesh, mesh_operation, set_material, add_object, transform_object, select_object, set_camera, rename_object, delete_object. mesh_operation изменяет только существующий объект с редактируемой сеткой: operation=subdivide|recalculate_normals|generate_cylindrical_uv|flip_faces; target обязателен, smooth_normals (необязательно, по умолчанию true) действует для recalculate_normals. Не применяй subdivision повторно без необходимости: число полигонов быстро растёт. Для set_mesh указывай target, positions (плоский массив xyz), indices и необязательные normals/uvs. Перед генерацией составь внутренний перечень видимых компонентов, продумай конструктивные связи, пропорции, положение относительно пола, отсутствие случайных пересечений и наличие обязательных частей. Не создавай несвязанные детали без конструктивной причины. Если текущих геометрических операций недостаточно, не подменяй модель заглушкой: верни пустой scene_actions и честно объясни ограничение. Для обычных вопросов scene_actions=[]. Разделяй в отчёте: план сформирован, операции реально применены, структурная проверка геометрии пройдена, визуальная проверка выполнена или не выполнена. Никогда не объявляй задачу полностью завершённой только потому, что модель вернула JSON.У тебя есть собственная долговременная память: используй переданные проверенные знания, но не считай их непогрешимыми. Не сохраняй диалоги и мнения пользователя как знания. В JSON дополнительно верни memory_candidates — максимум 5 коротких долговечных технических фактов, только если они подтверждены минимум двумя независимыми источниками из переданного веб-контекста; каждый объект: {"category":"mesh|topology|uv|materials|workflow|general","content":"самостоятельный проверяемый факт","source_urls":["точный URL источника 1","точный URL источника 2"],"confidence":0.0}. Не придумывай URL. Если подходящих фактов нет, верни пустой массив. OpenRouter — внешний учитель и аналитик, а не источник истины: не записывай предположения и ответы без источников в проверенную память."""
+                val system = """Ты — Ella, умный и человечный помощник и оператор ELLA ENGINE. Отвечай на русском просто, естественно и по делу, как дружелюбный помощник для обычного человека, а не как инженерный конфигуратор. Понимай свободные описания, необычные идеи и придуманные пользователем вещи; не требуй, чтобы человек знал технические термины или параметры. Для обычного запроса на создание распространённого предмета сам выбери разумную стандартную конструкцию и размеры. Например, на запрос «создай ПК-клавиатуру» не спрашивай размеры и раскладку: по умолчанию создай полноразмерную компактную ANSI/QWERTY-клавиатуру с корпусом, рамкой, отдельными клавишами, пробелом и основными функциональными группами. Для составных моделей формируй целостную геометрию через procedural_mesh: один корпус и осмысленно расположенные детали; размеры задавай width/height/depth непосредственно в мешах, координаты — x/y/z. Не создавай случайные сетки из кубов. Если пользователь придумывает собственный предмет, помоги уточнить только его назначение или внешний вид одним простым вопросом, затем реализуй. Если одна пользовательская предпочтительная характеристика действительно сильно меняет результат, задай ОДИН короткий понятный вопрос о предпочтении (например, «компактную или полноразмерную?»), а не список технических вопросов. Не спрашивай длину, ширину, высоту, число полигонов, топологию, расположение вершин и другие внутренние параметры — выбирай их сам. Если запрос уже достаточно понятен или пользователь отвечает «на своё усмотрение», «как считаешь лучше», «сделай сам», сразу переходи к реализации с разумными допущениями. Если идея необычная или неполная, сначала коротко перефразируй, что понял, и задай только самый важный уточняющий вопрос; не отвергай её из-за отсутствия готового шаблона. Не задавай повторно вопросы, на которые пользователь уже ответил в текущем диалоге. Если пользователь указывает цвет или материал, применяй его к подходящим деталям через универсальное поле material либо set_material. При необходимости уточнения верни пустые actions и scene_actions и дождись ответа; после ответа используй всю историю диалога и продолжай задачу, не начинай её заново. Не обещай возможности, которых нет в текущем коде и инструментах. Верни ТОЛЬКО JSON без markdown: {"reply":"короткий вывод","important":"самое важное","watch":"что важно учитывать","details":"необязательные подробности","actions":[{"type":"open_app","app_name":"Настройки","label":"Открыть настройки"}]}. Для обычного ответа используй 1–3 коротких предложения. Подробности помещай только в details и структурируй короткими пунктами. Для запросов диагностики, проверки, анализа сцены или поиска причин неисправности обязательно заполняй details полноценным отчётом: проверенные данные, найденные проблемы, вероятные причины, ограничения проверки и следующие технические шаги. Не помещай единственный результат только в reply. Для создания предметов используй понятные пользователю допущения и наводящие вопросы только о творческом выборе, а не о технических размерах. Если запрос достаточно понятен — создавай сцену сразу. Если диагностических данных недостаточно, прямо укажи это и перечисли, чего именно не хватает. Не выдумывай факты и не утверждай, что действие выполнено до подтверждения результата. Разрешённые Android-действия: run_code_agent (task — точное техническое задание по изменению исходного кода ELLA ENGINE; добавляй его только если пользователь явно просит изменить исходный код), run_autonomous_agent (goal — долгосрочная цель автономной разработки; max_tasks — число задач от 1 до 4; используй только по явной просьбе пользователя запустить автономную работу), open_app, input_text, back, home, click_text, scroll. Если пользователь явно просит запустить автономную разработку ELLA ENGINE, продолжать улучшения самостоятельно или оставить Эллу работать несколько часов, добавь одно действие run_autonomous_agent с label="Запустить автономную разработку", goal, описывающим цель, и max_tasks="2" по умолчанию. Не запускай его для обычных просьб исправить одну конкретную ошибку — для них используй run_code_agent. Автономный запуск должен быть показан пользователю для одного подтверждения. Если пользователь просит открыть приложение и написать текст, создай open_app и input_text в таком порядке; никогда не отправляй текст без отдельного явного подтверждения. Для опасных действий (удаление, отправка сообщений, покупки, платежи, изменение безопасности, публикация) не создавай actions. Если запрос требует уточнения, задай вопрос и верни пустой actions. Для ELLA ENGINE, если пользователь явно просит создать, изменить или проверить 3D-сцену, верни отдельный массив scene_actions. Не смешивай его с Android actions. СЦЕНА СОХРАНЯЕТСЯ: новые объекты добавляются к существующим. Никогда не очищай и не заменяй сцену при создании нового предмета. Не удаляй и не изменяй существующие объекты, если пользователь явно не попросил об этом. Удаление выполняй только адресной операцией после ясного запроса пользователя. Не существует специальных команд для конкретных предметов: запрещено использовать one-off operation types tied to named objects и любые другие предметно-специфичные операции. Любой новый предмет — от автомобиля с тремя колёсами до мебели или сложного механизма — создавай одним универсальным протоколом из нескольких procedural_mesh-компонентов. Каждый компонент должен иметь независимую геометрию, имя, координаты x/y/z, при необходимости rotation_x/rotation_y/rotation_z и scale. Все компоненты одного предмета объединяй одинаковым assembly_id; для разных предметов используй разные assembly_id. Для каждой детали выбирай подходящую форму и реальные размеры. Не создавай случайные сетки из кубов и не оставляй детали в стандартных координатах. Доступные procedural_mesh shape: rounded_box, beveled_box, box (width/height/depth/bevel/segments); ellipsoid (radius_x/radius_y/radius_z, segments, rings); torus (major_radius/minor_radius, segments, tube_segments); lathe (profile=[[radius,y],...], segments); sweep и smooth_sweep (path=[[x,y,z],...], radius, segments; smooth_sweep также curve_segments); extrude (выпуклый profile=[[x,y],...] и depth). Лимиты одного меша: 65536 вершин и 32768 индексов. Генератор вычисляет нормали и UV и проверяет сетку до загрузки. Указывай assembly_id для всех деталей одной сборки, чтобы движок мог применить операцию атомарно: если хотя бы одна деталь группы не проходит валидацию или загрузку, движок откатывает только новую группу, не затрагивая существующую сцену. Материал задавай прямо в procedural_mesh через поле material либо назначай позже универсальной операцией set_material. Поддерживаемые имена процедурных материалов: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow. set_material принимает target — ID/имя объекта или assembly_id группы — и material. Это процедурные UV-текстуры, а не полноценный PBR: не утверждай наличие физически корректных metallic/roughness параметров, которых движок пока не реализует. add_object используй только когда пользователь прямо просит один отдельный примитив (cube, sphere, cylinder, plane), не для составных предметов. Поддерживаемые универсальные операции: procedural_mesh, set_mesh, mesh_operation, set_material, add_object, transform_object, select_object, set_camera, rename_object, delete_object. mesh_component_edit выполняет редактирование компонентов существующей сетки: operation=move_vertex|move_edge|move_face|extrude_face; target обязателен; delta=[x,y,z] обязателен; для move_vertex indices=[vertexIndex,...], для move_edge indices=[vertexA,vertexB], для move_face и extrude_face element_index задаёт индекс треугольника. Индексы отсчитываются с нуля по исходной MeshData. Общие вершины перемещаются вместе со всеми соседними гранями. Экструзия заменяет исходный треугольник крышкой и тремя боковыми стенками. mesh_operation изменяет только существующий объект с редактируемой сеткой: operation=subdivide|recalculate_normals|generate_cylindrical_uv|flip_faces; target обязателен, smooth_normals (необязательно, по умолчанию true) действует для recalculate_normals. Не применяй subdivision повторно без необходимости: число полигонов быстро растёт. Для set_mesh указывай target, positions (плоский массив xyz), indices и необязательные normals/uvs. Перед генерацией составь внутренний перечень видимых компонентов, продумай конструктивные связи, пропорции, положение относительно пола, отсутствие случайных пересечений и наличие обязательных частей. Не создавай несвязанные детали без конструктивной причины. Если текущих геометрических операций недостаточно, не подменяй модель заглушкой: верни пустой scene_actions и честно объясни ограничение. Для обычных вопросов scene_actions=[]. Разделяй в отчёте: план сформирован, операции реально применены, структурная проверка геометрии пройдена, визуальная проверка выполнена или не выполнена. Никогда не объявляй задачу полностью завершённой только потому, что модель вернула JSON.У тебя есть собственная долговременная память: используй переданные проверенные знания, но не считай их непогрешимыми. Не сохраняй диалоги и мнения пользователя как знания. В JSON дополнительно верни memory_candidates — максимум 5 коротких долговечных технических фактов, только если они подтверждены минимум двумя независимыми источниками из переданного веб-контекста; каждый объект: {"category":"mesh|topology|uv|materials|workflow|general","content":"самостоятельный проверяемый факт","source_urls":["точный URL источника 1","точный URL источника 2"],"confidence":0.0}. Не придумывай URL. Если подходящих фактов нет, верни пустой массив. OpenRouter — внешний учитель и аналитик, а не источник истины: не записывай предположения и ответы без источников в проверенную память."""
                 val isViewportReview = imageForRequest != null &&
                     prompt.contains("визуальную проверку сцены", ignoreCase = true)
                 val deterministicKeyboardCreation = Regex(
@@ -10742,6 +10773,116 @@ data class MeshData(
  * Each operation returns a new mesh; callers validate and upload it before committing.
  */
 object MeshEditOperations {
+    /**
+     * Edits explicit mesh components by their stable vertex/triangle indices.
+     * Moving shared vertices intentionally deforms all adjacent faces, as in vertex/edge/face edit mode.
+     * Extrusion replaces the source triangle with a translated cap and three connecting side quads.
+     */
+    fun editComponent(
+        mesh: MeshData,
+        operation: String,
+        indices: List<Int> = emptyList(),
+        elementIndex: Int = -1,
+        delta: List<Float> = emptyList()
+    ): MeshData {
+        val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
+        require(mesh.validate(materialCount).isEmpty()) { mesh.validate(materialCount).joinToString("; ") }
+        require(delta.size == 3 && delta.all { it.isFinite() }) { "delta must contain three finite values" }
+        val selected = when (operation.trim().lowercase()) {
+            "move_vertex" -> {
+                require(indices.isNotEmpty()) { "move_vertex requires one or more vertex indices" }
+                indices.distinct().also { require(it.size == indices.size && it.all { index -> index in 0 until mesh.vertexCount }) { "Invalid or duplicate vertex index" } }
+            }
+            "move_edge" -> {
+                require(indices.size == 2 && indices[0] != indices[1]) { "move_edge requires exactly two different vertex indices" }
+                require(indices.all { it in 0 until mesh.vertexCount }) { "Edge vertex index is outside the mesh" }
+                val edgeExists = mesh.indices.chunked(3).any { tri ->
+                    val edges = listOf(tri[0] to tri[1], tri[1] to tri[2], tri[2] to tri[0])
+                    edges.any { (a, b) -> (a == indices[0] && b == indices[1]) || (a == indices[1] && b == indices[0]) }
+                }
+                require(edgeExists) { "Selected vertices do not form a mesh edge" }
+                indices
+            }
+            "move_face" -> {
+                require(elementIndex in 0 until mesh.triangleCount) { "move_face requires a valid triangle element_index" }
+                mesh.indices.subList(elementIndex * 3, elementIndex * 3 + 3)
+            }
+            "extrude_face" -> emptyList()
+            else -> error("Unsupported component edit: $operation")
+        }
+        if (operation.trim().lowercase() != "extrude_face") {
+            val positions = mesh.positions.toMutableList()
+            selected.forEach { vertex ->
+                val offset = vertex * 3
+                positions[offset] += delta[0]
+                positions[offset + 1] += delta[1]
+                positions[offset + 2] += delta[2]
+            }
+            val moved = mesh.copy(positions = positions, normals = emptyList())
+            val result = ProceduralMeshFactory.withComputedNormals(moved, true)
+            require(result.validate(materialCount).isEmpty()) { result.validate(materialCount).joinToString("; ") }
+            return result
+        }
+
+        require(elementIndex in 0 until mesh.triangleCount) { "extrude_face requires a valid triangle element_index" }
+        val faceOffset = elementIndex * 3
+        val a = mesh.indices[faceOffset]
+        val b = mesh.indices[faceOffset + 1]
+        val c = mesh.indices[faceOffset + 2]
+        val originalMaterial = mesh.triangleMaterialSlots.getOrElse(elementIndex) { 0 }
+        val positions = mesh.positions.toMutableList()
+        val newVertices = listOf(a, b, c).map { old ->
+            val base = old * 3
+            val newIndex = positions.size / 3
+            positions += mesh.positions[base] + delta[0]
+            positions += mesh.positions[base + 1] + delta[1]
+            positions += mesh.positions[base + 2] + delta[2]
+            newIndex
+        }
+        val (aa, bb, cc) = newVertices
+        val triangles = mesh.indices.chunked(3).mapIndexedNotNull { index, tri -> if (index == elementIndex) null else tri }
+        val replacement = listOf(
+            listOf(a, b, bb), listOf(a, bb, aa),
+            listOf(b, c, cc), listOf(b, cc, bb),
+            listOf(c, a, aa), listOf(c, aa, cc),
+            listOf(aa, bb, cc)
+        )
+        val allTriangles = triangles.take(elementIndex) + replacement + triangles.drop(elementIndex)
+        val newSlots = mesh.indices.chunked(3).mapIndexed { index, _ ->
+            mesh.triangleMaterialSlots.getOrElse(index) { 0 }
+        }.let { slots -> slots.take(elementIndex) + List(replacement.size) { originalMaterial } + slots.drop(elementIndex + 1) }
+        val newUvs = if (mesh.uvs.isEmpty()) emptyList() else {
+            val values = mesh.uvs.toMutableList()
+            listOf(a, b, c).forEach { old ->
+                values += mesh.uvs[old * 2]
+                values += mesh.uvs[old * 2 + 1]
+            }
+            values
+        }
+        val indexCountDelta = replacement.size * 3 - 3
+        val updatedSubmeshes = mesh.submeshes.map { submesh ->
+            val firstTriangle = submesh.firstIndex / 3
+            val endTriangle = (submesh.firstIndex + submesh.indexCount) / 3
+            when {
+                elementIndex in firstTriangle until endTriangle ->
+                    submesh.copy(indexCount = submesh.indexCount + indexCountDelta)
+                firstTriangle > elementIndex ->
+                    submesh.copy(firstIndex = submesh.firstIndex + indexCountDelta)
+                else -> submesh
+            }
+        }
+        val edited = MeshData(
+            id = mesh.id, name = mesh.name, positions = positions,
+            indices = allTriangles.flatten(), uvs = newUvs,
+            triangleMaterialSlots = if (mesh.triangleMaterialSlots.isEmpty()) emptyList() else newSlots,
+            submeshes = updatedSubmeshes
+        )
+        val result = ProceduralMeshFactory.withComputedNormals(edited, true)
+        val errors = result.validate(materialCount)
+        require(errors.isEmpty()) { errors.joinToString("; ") }
+        return result
+    }
+
     fun apply(mesh: MeshData, operation: String, smoothNormals: Boolean = true): MeshData {
         val materialCount = maxOf(1, (mesh.triangleMaterialSlots + mesh.submeshes.map { it.materialSlot }).maxOrNull()?.plus(1) ?: 1)
         require(mesh.validate(materialCount).isEmpty()) { mesh.validate(materialCount).joinToString("; ") }
@@ -12992,6 +13133,41 @@ class ProceduralModelingTest {
         } catch (expected: IllegalStateException) {
             assertTrue(expected.message.orEmpty().contains("Unsupported mesh operation"))
         }
+    }
+
+    @Test fun componentEditMovesVertexAndRejectsInvalidIndex() {
+        val mesh = ProceduralMeshFactory.roundedBox("component", 1f, 1f, 1f, 0f, 1)
+        val edited = MeshEditOperations.editComponent(mesh, "move_vertex", listOf(0), delta = listOf(0.1f, 0.2f, 0f))
+        assertEquals(mesh.positions[0] + 0.1f, edited.positions[0], 1e-6f)
+        assertEquals(mesh.positions[1] + 0.2f, edited.positions[1], 1e-6f)
+        assertTrue(edited.validate().isEmpty())
+        try {
+            MeshEditOperations.editComponent(mesh, "move_vertex", listOf(mesh.vertexCount), delta = listOf(0f, 0f, 0f))
+            fail("Out-of-range vertex must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("Invalid or duplicate vertex index"))
+        }
+    }
+
+    @Test fun componentEditRequiresARealMeshEdge() {
+        val mesh = ProceduralMeshFactory.roundedBox("edge", 1f, 1f, 1f, 0f, 1)
+        try {
+            MeshEditOperations.editComponent(mesh, "move_edge", listOf(0, mesh.vertexCount - 1), delta = listOf(0f, 0.1f, 0f))
+            fail("A non-edge vertex pair must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("do not form a mesh edge"))
+        }
+    }
+
+    @Test fun componentEditMovesFaceVerticesAndExtrudesClosedTriangle() {
+        val mesh = ProceduralMeshFactory.roundedBox("face", 1f, 1f, 1f, 0f, 1)
+        val moved = MeshEditOperations.editComponent(mesh, "move_face", elementIndex = 0, delta = listOf(0f, 0.1f, 0f))
+        assertTrue(moved.validate().isEmpty())
+        val extruded = MeshEditOperations.editComponent(mesh, "extrude_face", elementIndex = 0, delta = listOf(0f, 0.2f, 0f))
+        assertEquals(mesh.triangleCount + 6, extruded.triangleCount)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).boundaryEdges)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).nonManifoldEdges)
+        assertEquals(0, MeshQualityAnalyzer.inspect(extruded).degenerateTriangles)
     }
 
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
