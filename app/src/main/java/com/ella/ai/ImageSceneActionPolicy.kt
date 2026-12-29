@@ -6,7 +6,7 @@ package com.ella.ai
  */
 object ImageSceneActionPolicy {
     private val modelingIntent = Regex(
-        "(?iu)(созда[а-яё]*|сдела[а-яё]*|состав[а-яё]*|постро[а-яё]*|смоделир[а-яё]*|сгенерир[а-яё]*|воссозда[а-яё]*|преобразу[а-яё]*|create|make|build|model).*?(3\\\\s*[dд]|модел|объект|mesh)"
+        "(?iu)(созда[а-яё]*|сдела[а-яё]*|состав[а-яё]*|постро[а-яё]*|смоделир[а-яё]*|сгенерир[а-яё]*|воссозда[а-яё]*|преобразу[а-яё]*|create|make|build|model).*?(3\\s*[dд]|модел|объект|mesh)"
     )
 
     fun isModelingPrompt(prompt: String): Boolean = modelingIntent.containsMatchIn(prompt)
