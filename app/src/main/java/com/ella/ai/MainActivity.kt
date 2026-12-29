@@ -137,6 +137,9 @@ class MainActivity : Activity() {
     private var liveActivityIcon: TextView? = null
     private var liveActivityBadge: TextView? = null
     private var liveActivityAnimator: android.animation.ObjectAnimator? = null
+    private val liveTraceEntries = mutableListOf<String>()
+    private var liveTraceDialogContainer: LinearLayout? = null
+    private var liveTraceDialog: android.app.AlertDialog? = null
     private var lastAutonomousPollError = ""
 
 
@@ -521,6 +524,7 @@ class MainActivity : Activity() {
         val applyReport = scenePrefs.getString("last_apply_report", null)
         if (applyReport != null) {
             scenePrefs.edit().remove("last_apply_report").remove("last_apply_at").apply()
+            appendLiveActivityLog("ОТЧЁТ ДВИЖКА", applyReport, !applyReport.startsWith("Создание применено") && !applyReport.startsWith("Все операции применены"))
             addMessage("Ella", applyReport)
         }
         val pendingReview = scenePrefs.getBoolean("pending_visual_review", false)
@@ -849,6 +853,10 @@ class MainActivity : Activity() {
      */
     private fun startLiveActivity(title: String, detail: String) {
         liveActivityAnimator?.cancel()
+        liveTraceDialog?.dismiss()
+        liveTraceDialog = null
+        liveTraceDialogContainer = null
+        liveTraceEntries.clear()
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), dp(12), dp(13), dp(12))
@@ -887,6 +895,13 @@ class MainActivity : Activity() {
         }
         header.addView(badge)
         card.addView(header)
+        card.addView(TextView(this).apply {
+            text = "Нажми, чтобы открыть подробный процесс и увидеть, что именно отправлено нейросети."
+            textSize = 9.5f; setTextColor(0xff91b7d1.toInt())
+            setPadding(dp(46), dp(4), 0, dp(2))
+        })
+        card.isClickable = true
+        card.setOnClickListener { showLiveTraceDialog() }
         card.addView(View(this).apply { setBackgroundColor(0x665b83b4) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(10); bottomMargin = dp(8) })
         val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -908,6 +923,63 @@ class MainActivity : Activity() {
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
+    private fun showLiveTraceDialog() {
+        if (liveTraceDialog?.isShowing == true) return
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(8))
+            setBackgroundColor(0xff111820.toInt())
+        }
+        root.addView(TextView(this).apply {
+            text = "ПРОЦЕСС РАБОТЫ ЭЛЛЫ"
+            textSize = 15f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xffe6f4ff.toInt())
+        })
+        root.addView(TextView(this).apply {
+            text = "Живой журнал запроса. Секретные ключи и Base64 изображений скрыты; текст инструкций и ответы моделей отображаются."
+            textSize = 10.5f
+            setTextColor(0xff9bb0c2.toInt())
+            setPadding(0, dp(5), 0, dp(10))
+        })
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            background = rounded(0xff0b1118.toInt(), 12)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        liveTraceEntries.forEach { entry ->
+            entries.addView(TextView(this).apply {
+                text = entry
+                textSize = 10.5f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(0xffcbd9e5.toInt())
+                setTextIsSelectable(true)
+                setPadding(0, dp(5), 0, dp(7))
+            })
+            entries.addView(View(this).apply { setBackgroundColor(0x332d526b) },
+                LinearLayout.LayoutParams(-1, dp(1)))
+        }
+        scroll.addView(entries, android.widget.FrameLayout.LayoutParams(-1, -2))
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        liveTraceDialogContainer = entries
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setView(root)
+            .setPositiveButton("Закрыть", null)
+            .create()
+        liveTraceDialog = dialog
+        dialog.setOnDismissListener { liveTraceDialogContainer = null }
+        dialog.setOnShowListener {
+            dialog.window?.setLayout(
+                (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(280)),
+                (resources.displayMetrics.heightPixels * 0.82f).toInt()
+            )
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }
+        dialog.show()
+    }
+
     private fun updateLiveActivity(title: String? = null, detail: String? = null) {
         title?.let { liveActivityTitle?.text = it }
         detail?.let { liveActivityDetail?.text = it }
@@ -917,8 +989,25 @@ class MainActivity : Activity() {
     /** Factual console/progress output stays inside the activity card instead of flooding chat. */
     private fun appendLiveActivityLog(label: String, message: String, isError: Boolean = false) {
         val container = liveActivityLog ?: return
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault())
+            .format(java.util.Date())
+        val fullEntry = "[$stamp] $label\\n$message"
+        liveTraceEntries.add(fullEntry)
+        liveTraceDialogContainer?.let { trace ->
+            trace.addView(TextView(this).apply {
+                text = fullEntry; textSize = 10.5f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(if (isError) 0xffffa0a0.toInt() else 0xffd0e0ec.toInt())
+                setPadding(0, dp(5), 0, dp(7)); setTextIsSelectable(true)
+            })
+            trace.addView(View(this).apply { setBackgroundColor(0x332d526b) },
+                LinearLayout.LayoutParams(-1, dp(1)))
+        }
+        val compact = message.replace(Regex("[\\r\\n]+"), " ").let {
+            if (it.length > 220) it.take(220) + " … [полная запись в окне]" else it
+        }
         val line = TextView(this).apply {
-            text = "› $label  $message"; textSize = 10.5f
+            text = "› $label  $compact"; textSize = 10.5f
             typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.NORMAL)
             setTextColor(if (isError) 0xffff9a9a.toInt() else 0xffc4d5e8.toInt())
             setPadding(0, dp(3), 0, dp(3)); setTextIsSelectable(true)
@@ -1542,13 +1631,13 @@ class MainActivity : Activity() {
                     imageModelingRequest -> prompt.take(700) + "\n\nПострой одну редактируемую сборку по всем приложенным видам одного объекта. Сопоставь ракурсы; не создавай отдельные копии."
                     else -> boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
                 }
-                if (!isViewportReview) {
-                    runOnUiThread {
-                        appendLiveActivityLog(
-                            "РАЗМЕР КОНТЕКСТА",
-                            "исходная команда=${prompt.length} симв. · сцена=${sceneContext.length} · память=${memoryContext.length} · веб=${webContext.length} · референсы=${referenceContext.length} · итоговое user-сообщение=${userContent.length} (без system prompt, истории и изображения)"
-                        )
-                    }
+                runOnUiThread {
+                    appendLiveActivityLog("SYSTEM PROMPT · реально отправляемая инструкция", system)
+                    appendLiveActivityLog("USER TEXT · реально отправляемый текст", userContent)
+                    appendLiveActivityLog(
+                        "РАЗМЕР КОНТЕКСТА",
+                        "исходная команда=${prompt.length} симв. · сцена=${sceneContext.length} · память=${memoryContext.length} · веб=${webContext.length} · референсы=${referenceContext.length} · итоговое user-сообщение=${userContent.length} (без изображения)"
+                    )
                 }
                 val model = "openrouter/free" // The selected provider overrides this model.
                 if (imageForModel != null) {
