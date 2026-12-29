@@ -1516,11 +1516,12 @@ class MainActivity : Activity() {
                 val memoryContext = if (isViewportReview) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
                 val sceneContext = if (isViewportReview) "" else currentSceneContext(prompt)
                 val imageModelingRequest = imageForRequest != null && ImageSceneActionPolicy.isModelingPrompt(prompt)
-                val fourViewImageRequest = imageForRequest != null && imageForModel?.let {
-                    MultiViewSheetLayout.isFourViewRequest(prompt, it.width, it.height)
-                } == true
-                val multiViewPanels = if (fourViewImageRequest) imageForModel?.let {
-                    MultiViewSheetLayout.panels(it.width, it.height)
+                val multiViewPanelCount = if (imageForRequest != null && imageForModel != null) {
+                    MultiViewSheetLayout.panelCount(prompt, imageForModel.width, imageForModel.height)
+                } else 1
+                val multiViewImageRequest = multiViewPanelCount > 1
+                val multiViewPanels = if (multiViewImageRequest) imageForModel?.let {
+                    MultiViewSheetLayout.panels(it.width, it.height, multiViewPanelCount)
                 } ?: emptyList() else emptyList()
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null && imageModelingRequest) "\n\nВНИМАНИЕ: пользователь просит создать редактируемую 3D-модель по приложенному изображению. Не ограничивайся описанием фотографии: сформируй scene_actions для реальной геометрии, если видимого достаточно. Используй несколько procedural_mesh-компонентов с общим assembly_id, согласованными размерами и координатами; применяй только поддерживаемые движком формы. Не создавай плоскую картинку, случайные кубы или заглушку. Невидимые детали отмечай как предположения. Если данных недостаточно, верни пустой scene_actions и честно объясни почему." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = if (isViewportReview) (prompt.take(1100) + visualInstruction).take(1500)
@@ -1539,8 +1540,8 @@ class MainActivity : Activity() {
                         Bitmap.createBitmap(imageForModel, it.left, it.top, it.width, it.height)
                     } else listOf(imageForModel)
                     val parts = JSONArray()
-                    val imageDescription = if (fourViewImageRequest) {
-                        userContent + "\n\nЭто один лист с четырьмя видами ОДНОГО объекта. Переданы четыре отдельные панели в порядке чтения. Сопоставь пропорции и соответствующие части между видами; не создавай четыре разных объекта."
+                    val imageDescription = if (multiViewImageRequest) {
+                        userContent + "\n\nЭто один лист с несколькими видами ОДНОГО объекта. Переданные отдельные панели идут в порядке чтения. Сопоставь пропорции и соответствующие части между видами; не создавай отдельные объекты."
                     } else userContent + if (imageForRequest != null) {
                         "\n\nЭто изображение, прикреплённое пользователем. Описывай только видимое."
                     } else if (directImageBitmap != null) {
@@ -1551,8 +1552,8 @@ class MainActivity : Activity() {
                     parts.put(JSONObject().put("type", "text").put("text", imageDescription))
                     try {
                         panelBitmaps.forEachIndexed { index, bitmap ->
-                            val maxSide = if (isViewportReview) 768 else if (fourViewImageRequest) 1024 else 1440
-                            val quality = if (isViewportReview) 55 else if (fourViewImageRequest) 78 else 82
+                            val maxSide = if (isViewportReview) 768 else if (multiViewImageRequest) 1024 else 1440
+                            val quality = if (isViewportReview) 55 else if (multiViewImageRequest) 78 else 82
                             val factor = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat())
                             val scaled = if (factor < 1f) Bitmap.createScaledBitmap(bitmap,
                                 (bitmap.width * factor).toInt().coerceAtLeast(1),
@@ -1565,12 +1566,12 @@ class MainActivity : Activity() {
                                     "image_url", JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
                                 encodedImageInfo = if (index == 0) "${scaled.width}×${scaled.height}, JPEG=${bytes.size()} байт"
                                     else encodedImageInfo + " · вид ${index + 1}: ${scaled.width}×${scaled.height}, ${bytes.size()} байт"
-                                if (index == 0 && !fourViewImageRequest) reviewImageBase64 = encoded
+                                if (index == 0 && !multiViewImageRequest) reviewImageBase64 = encoded
                             } finally {
                                 if (scaled !== bitmap) scaled.recycle()
                             }
                         }
-                        if (fourViewImageRequest) {
+                        if (multiViewImageRequest) {
                             val overviewScale = minOf(1f, 1024f / maxOf(imageForModel.width, imageForModel.height).toFloat())
                             val overview = if (overviewScale < 1f) Bitmap.createScaledBitmap(imageForModel,
                                 (imageForModel.width * overviewScale).toInt().coerceAtLeast(1),
@@ -1582,7 +1583,7 @@ class MainActivity : Activity() {
                             } finally {
                                 if (overview !== imageForModel) overview.recycle()
                             }
-                            encodedImageInfo = "4 ракурса · " + encodedImageInfo
+                            encodedImageInfo = "$multiViewPanelCount ракурса · " + encodedImageInfo
                         }
                     } finally {
                         if (multiViewPanels.isNotEmpty()) panelBitmaps.forEach { if (!it.isRecycled) it.recycle() }
