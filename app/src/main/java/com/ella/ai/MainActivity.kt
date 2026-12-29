@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import android.os.ParcelFileDescriptor
 import android.net.Uri
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -109,6 +111,8 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var visualCapture: Bitmap? = null
+    private var imageAttachmentButton: TextView? = null
+    private val imagePickerRequestCode = 9412
     private val progressHandler by lazy { android.os.Handler(mainLooper) }
     private var activityResumed = false
     private var lastAutonomousProgress = ""
@@ -391,6 +395,17 @@ class MainActivity : Activity() {
                 } else false
             }
         }
+        val attach = TextView(this).apply {
+            text = "＋"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(0xffe6e6e6.toInt())
+            background = rounded(0xff414141.toInt(), 21)
+            contentDescription = "Прикрепить изображение"
+            setOnClickListener { openImagePicker() }
+        }
+        imageAttachmentButton = attach
+        composer.addView(attach, LinearLayout.LayoutParams(dp(40), dp(42)).apply { marginEnd = dp(4) })
         composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         val send = TextView(this).apply {
             text = "↑"
@@ -996,9 +1011,101 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun openImageInputStream(uri: Uri): InputStream {
+        val failures = mutableListOf<String>()
+        fun attempt(label: String, opener: () -> InputStream?): InputStream? = try {
+            opener()
+        } catch (error: Exception) {
+            failures += "$label: \${error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName}"
+            null
+        }
+        attempt("openInputStream") { contentResolver.openInputStream(uri) }?.let { return it }
+        attempt("typed image descriptor") { contentResolver.openTypedAssetFileDescriptor(uri, "image/*", null)?.createInputStream() }?.let { return it }
+        attempt("typed generic descriptor") { contentResolver.openTypedAssetFileDescriptor(uri, "*/*", null)?.createInputStream() }?.let { return it }
+        attempt("asset descriptor") { contentResolver.openAssetFileDescriptor(uri, "r")?.createInputStream() }?.let { return it }
+        attempt("file descriptor") { contentResolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) } }?.let { return it }
+        throw IllegalStateException("Не удалось открыть файл изображения (\${uri.scheme}, \${uri.authority ?: "unknown"}). " +
+            failures.joinToString(" | ").ifBlank { "провайдер вернул пустой поток" })
+    }
+
+    private fun openImagePicker() {
+        if (requestInFlight.get()) {
+            Toast.makeText(this, "Дождись завершения текущего запроса", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, imagePickerRequestCode)
+        } catch (error: Exception) {
+            Toast.makeText(this, "Не удалось открыть выбор изображений: \${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Handled for compatibility with the current Activity-based chat shell")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != imagePickerRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return
+        if (data != null &&
+            (data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 &&
+            (data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0
+        ) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        worker.execute {
+            var decoded: Bitmap? = null
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                openImageInputStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Android не распознал формат изображения" }
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                decoded = openImageInputStream(uri).use { BitmapFactory.decodeStream(it, null, options) }
+                    ?: throw IllegalStateException("Android не смог декодировать изображение")
+                val source = decoded ?: throw IllegalStateException("Пустое изображение")
+                val factor = minOf(1f, 1536f / maxOf(source.width, source.height).toFloat())
+                val prepared = if (factor < 1f) Bitmap.createScaledBitmap(source,
+                    (source.width * factor).toInt().coerceAtLeast(1),
+                    (source.height * factor).toInt().coerceAtLeast(1), true) else source
+                if (prepared !== source) source.recycle()
+                runOnUiThread {
+                    visualCapture?.takeIf { it !== prepared }?.recycle()
+                    visualCapture = prepared
+                    imageAttachmentButton?.apply { text = "✓"; background = rounded(0xff356b70.toInt(), 21) }
+                    if (input.text.isNullOrBlank()) {
+                        input.setText("Проанализируй изображение: определи главный объект, видимые детали и ракурсы. Если это лист с несколькими видами, сопоставь их и отметь неизвестные скрытые области.")
+                    }
+                    Toast.makeText(this, "Изображение прикреплено · \${prepared.width}×\${prepared.height}", Toast.LENGTH_SHORT).show()
+                }
+                decoded = null
+            } catch (error: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Не удалось загрузить изображение: \${error.message ?: "ошибка"}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                decoded?.takeIf { !it.isRecycled }?.recycle()
+            }
+        }
+    }
+
     private fun sendRequest() {
-        val prompt = input.text.toString().trim()
-        if (prompt.isEmpty()) return
+        val typedPrompt = input.text.toString().trim()
+        val prompt = typedPrompt.ifBlank {
+            if (visualCapture != null) "Проанализируй прикреплённое изображение. Опиши объект, его видимые части и ракурсы." else return
+        }
         if (requestInFlight.get()) {
             appendLiveActivityLog("СИСТЕМА", "Предыдущий запрос ещё выполняется. Дождись его завершения.")
             return
