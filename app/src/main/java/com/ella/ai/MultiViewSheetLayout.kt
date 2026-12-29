@@ -14,7 +14,7 @@ data class MultiViewPanel(
 
 object MultiViewSheetLayout {
     private val explicitFourView = Regex(
-        "(?iu)(?:\\b4\\s*(?:х|x|-)\\s*(?:ракурс|вид)|\\bчетыр[её]х\\s*(?:ракурс|вид)|four\\s*[- ]?view|turnaround|multi[- ]view|front\\s*[/,].*back)"
+        "(?iu)(?:\\b4\\s*(?:х|x|-)\\s*(?:ракурс|вид)|\\bчетыр[её]х\\s*(?:ракурс|вид)|four\\s*[- ]?view|turnaround|multi[- ]view|front\\s*[/,].*back|нескольк\\w*\\s+(?:ракурс\\w*|вид\\w*)|(?:ракурс\\w*|вид\\w*)\\s+(?:с\\s+нескольк\\w*|нескольк\\w*))"
     )
 
     fun isFourViewRequest(prompt: String, imageWidth: Int, imageHeight: Int): Boolean {
