@@ -8587,7 +8587,8 @@ internal object GlbExporter {
             return accessors.length()-1
         }
         objects.forEachIndexed{index,obj->
-            val errors=obj.mesh.validate(maxOf(1,(obj.mesh.triangleMaterialSlots.maxOrNull()?:0)+1))
+            val maxSlot=maxOf(obj.mesh.triangleMaterialSlots.maxOrNull()?:0,obj.mesh.submeshes.maxOfOrNull{it.materialSlot}?:0)
+            val errors=obj.mesh.validate(maxOf(1,maxSlot+1))
             require(errors.isEmpty()){"Invalid mesh "+obj.name+": "+errors.joinToString("; ")}
             val mesh=obj.mesh;val vc=mesh.vertexCount
             val normals=if(mesh.normals.size==mesh.positions.size)mesh.normals else ProceduralMeshFactory.withComputedNormals(mesh,true).normals
