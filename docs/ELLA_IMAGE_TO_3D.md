@@ -5,7 +5,8 @@
 Implemented now:
 - One image can be attached to Ella chat through Android Storage Access Framework; the image is decoded and downsampled to a bounded working bitmap.
 - The image is sent through the configured image-capable provider path only when the user sends the chat request.
-- Explicit four-view image-to-model prompts can split a wide four-column turnaround sheet or a 2×2 sheet into four ordered crops and send the crops as separate image inputs to the configured vision model. The original overview is retained for visual-review context.
+- Four-view visual-analysis and image-to-model prompts can split a wide four-column turnaround sheet or a 2×2 sheet into four ordered crops and send the crops as separate image inputs to the configured vision model. Explicit phrases such as «лист с несколькими видами» activate this path during analysis too; unrelated panoramic images are not split solely because they are wide. The original overview is retained for visual-review context.
+- Standalone image analysis uses a compact vision-only system prompt and omits unrelated chat history. Groq image requests omit constrained JSON response formatting (the prompt still requests JSON and the dispatcher validates the returned JSON), avoiding the Qwen vision `failed_generation` mode seen in the field. A specific OpenRouter upstream 429 rate-limit response is retried once after a short delay.
 - Image-to-model prompts receive instructions to interpret the four crops as views of one object and create one editable assembly from procedural mesh components. This still relies on the selected vision language model's output; it is not a dedicated reconstruction model.
 - The Studio has vertex/edge/face picking and drag editing, plus GLB 2.0 import/export for the supported subset described in `docs/ELLA_3D_EDITOR_FOUNDATION.md`.
 
@@ -16,7 +17,7 @@ Not implemented yet:
 - A verified end-to-end four-view reconstruction result. The current crop-and-send step is input preparation only; it does not reconstruct or align geometry. The workflow remains image-guided procedural generation by a vision LLM; do not describe it as automatic multi-view mesh reconstruction.
 - A separate Asset Preview approval stage before scene insertion.
 
-The crop-and-send preparation is implemented, but the complete four-view reconstruction contract and acceptance criteria below remain roadmap requirements, not completed functionality.
+The crop-and-send preparation for both visual analysis and image-to-model requests is implemented, but the complete four-view reconstruction contract and acceptance criteria below remain roadmap requirements, not completed functionality.
 
 ## User experience
 
