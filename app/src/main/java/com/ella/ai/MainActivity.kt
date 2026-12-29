@@ -1358,7 +1358,7 @@ class MainActivity : Activity() {
                     val tokenEstimateText = if (imageRequest) {
                         serializedMessages.replace(Regex("data:image/[^;]+;base64,[A-Za-z0-9+/=]+"), "<image_payload>")
                     } else serializedMessages
-                    val imageCount = if (imageRequest) Regex("\"image_url\"").findAll(serializedMessages).count() else 0
+                    val imageCount = if (imageRequest) Regex("\\\"type\\\"\\\\s*:\\\\s*\\\"image_url\\\"").findAll(serializedMessages).count() else 0
                     val requestedTokens = (requestBody.optInt("max_tokens", 0) +
                         (tokenEstimateText.length + 1) / 2 + imageCount * 4096).coerceAtLeast(1)
                     val providers = mutableListOf<Triple<String, String, String>>()
@@ -1496,12 +1496,12 @@ class MainActivity : Activity() {
                                     }
                                 }
                             }
-                            val imageCountForLog = Regex("\"image_url\"").findAll(serializedProviderBody).count()
+                            val imageCountForLog = Regex("\\\"type\\\"\\\\s*:\\\\s*\\\"image_url\\\"").findAll(serializedProviderBody).count()
                             val imageApproxBytes = (imageBase64Chars.toLong() * 3L) / 4L
                             runOnUiThread {
                                 appendLiveActivityLog(
                                     "РАЗМЕР ЗАПРОСА",
-                                    "$providerName · JSON=${payloadBytes.size} байт · system=$systemChars симв. · история=$historyMessages сообщ./$historyChars симв. · текущий текст=$userChars симв. · изображения=$imageCountForLog · Base64=$imageBase64Chars симв. (~$imageApproxBytes байт JPEG) · $encodedImageInfo · max_tokens=${providerBody.optInt("max_tokens", 0)}"
+                                    "$providerName · JSON=${payloadBytes.size} байт · system=$systemChars симв. · история=$historyMessages сообщ./$historyChars симв. · текущий текст=$userChars симв. · изображения=$imageCountForLog · Base64=$imageBase64Chars симв. (~$imageApproxBytes байт JPEG) · $encodedImageInfo · output_tokens=${providerBody.optInt(\"max_completion_tokens\", providerBody.optInt(\"max_tokens\", 0))}"
                                 )
                             }
                             requestConnection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -1551,20 +1551,19 @@ class MainActivity : Activity() {
                                         "HTTP=${responseCode} · finish_reason=${finishReason.ifBlank { "не указан" }} · content_chars=${contentText.length}\\n${contentText.take(18000)}${if (contentText.length > 18000) "\\n[ответ длиннее; показана первая часть]" else ""}"
                                     )
                                 }
-                                val jsonContent = extractFirstJsonObject(contentText).orEmpty()
-                                val contentIsValidJson = try {
-                                    if (jsonContent.isBlank()) false else {
-                                        val parsedCompletion = JSONObject(jsonContent)
-                                        if (imageModelingRequest) {
-                                            val sceneActions = parsedCompletion.optJSONArray("scene_actions")
-                                            sceneActions != null && (0 until sceneActions.length()).any { index ->
-                                                sceneActions.optJSONObject(index)?.optString("type") == "procedural_mesh"
-                                            }
-                                        } else true
+                                val normalizedCompletion = SceneActionNormalizer.parseCompletion(
+                                    contentText,
+                                    allowPartial = imageModelingRequest && finishReason == "length"
+                                )
+                                val normalizedSceneActions = normalizedCompletion?.optJSONArray("scene_actions")
+                                val contentIsValidJson = if (imageModelingRequest) {
+                                    normalizedSceneActions != null && (0 until normalizedSceneActions.length()).any { index ->
+                                        normalizedSceneActions.optJSONObject(index)?.optString("type") == "procedural_mesh"
                                     }
-                                } catch (_: Exception) { false }
+                                } else normalizedCompletion != null
+                                val recoverableTruncation = imageModelingRequest && finishReason == "length" && contentIsValidJson
                                 if (completion == null || choice == null || !contentIsPresent ||
-                                    !contentIsValidJson || finishReason == "length") {
+                                    !contentIsValidJson || (finishReason == "length" && !recoverableTruncation)) {
                                     val diagnostic = "Непригодный ответ: finish_reason=${finishReason.ifBlank { "missing" }}, content_present=$contentIsPresent, valid_json=$contentIsValidJson"
                                     failures.add("$providerName returned unusable completion ($diagnostic)")
                                     val outcome = if (finishReason == "length" || !contentIsPresent) "incomplete_completion" else "invalid_completion"
@@ -1572,7 +1571,15 @@ class MainActivity : Activity() {
                                     runOnUiThread { appendLiveActivityLog("ОТВЕТ ПРОВАЙДЕРА", "$providerName · HTTP $responseCode · $diagnostic", true) }
                                     continue
                                 }
-                                val successDetail = "finish_reason=$finishReason, content_present=$contentIsPresent, valid_json=$contentIsValidJson"
+                                val successDetail = "finish_reason=$finishReason, content_present=$contentIsPresent, valid_json=$contentIsValidJson" +
+                                    if (recoverableTruncation) ", recovered_complete_mesh_actions=" + (normalizedSceneActions?.length() ?: 0) else ""
+                                if (recoverableTruncation) {
+                                    runOnUiThread {
+                                        appendLiveActivityLog("ВОССТАНОВЛЕНИЕ ОБРЕЗАННОГО ОТВЕТА",
+                                            "Лимит вывода достигнут, но восстановлены " + (normalizedSceneActions?.length() ?: 0) +
+                                                " полностью завершённых операций геометрии. Неполная последняя деталь отброшена.")
+                                    }
+                                }
                                 providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "success", responseCode, successDetail))
                                 runOnUiThread {
                                     appendLiveActivityLog(
@@ -1779,11 +1786,12 @@ class MainActivity : Activity() {
                 val requestSystem = if (isViewportReview) {
                     "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
                 } else if (imageModelingRequest) {
-                    """Ты — Ella, генератор редактируемой 3D-геометрии по нескольким изображениям одного предмета.
+                    """Ты — Ella, генератор редактируемой 3D-геометрии по прикреплённым изображениям одного предмета.
 Верни ТОЛЬКО один JSON-объект: {"reply":"...","details":"...","important":"","watch":"","actions":[],"scene_actions":[...],"memory_candidates":[]}.
-Главная задача — СОЗДАТЬ геометрию, а не описывать фото. Если предмет различим, scene_actions ОБЯЗАН содержать несколько операций procedural_mesh: корпус и значимые конструктивные детали. Все части одной модели получают одинаковый assembly_id; каждая часть — своё осмысленное имя, координаты x/y/z, размеры и подходящую форму. Сопоставь все приложенные ракурсы одного объекта; не создавай отдельную модель на каждый ракурс.
-Разрешённые shape: rounded_box, beveled_box, box (width,height,depth,bevel,segments); ellipsoid (radius_x,radius_y,radius_z,segments,rings); torus (major_radius,minor_radius,segments,tube_segments); lathe (profile=[[radius,y],...],segments); sweep/smooth_sweep (path=[[x,y,z],...],radius,segments); extrude (profile=[[x,y],...],depth). Материалы: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow.
-Не создавай плоскую картинку, случайные кубы или заглушку. Используй минимально достаточное число хорошо согласованных мешей, обычно 4–12, чтобы JSON поместился в ответ. Не описывай геометрию длинным текстом: передай её в scene_actions. Невидимые детали можно разумно восстановить и кратко отметить как допущения. Пустой scene_actions допустим только если сам предмет нельзя определить или его невозможно представить доступными формами. Не заявляй о создании, если массив пустой. В reply коротко сообщи о передаче геометрии в редактор."""
+Главная задача — создать применимую геометрию, а не описание фото. Если объект различим, верни 4–10 операций procedural_mesh: основные объёмы и характерные детали. Все части одной модели получают одинаковый assembly_id.
+СТРОГО СОБЛЮДАЙ КОНТРАКТ Ella Studio. Каждая операция имеет вид {"type":"procedural_mesh","name":"part_name","shape":"ellipsoid","x":0.0,"y":0.5,"z":0.0,"radius_x":0.2,"radius_y":0.3,"radius_z":0.2,"assembly_id":"photo_model","material":"fabric"}. Координаты передавай отдельными числовыми полями x,y,z. Поворот задавай только rotation_x, rotation_y, rotation_z в РАДИАНАХ. Не используй поля action/op, position:[...], rotation:[...] или вложенные параметры.
+Поддерживаемые shape: rounded_box, beveled_box, box (width,height,depth,bevel,segments); ellipsoid (radius_x,radius_y,radius_z,segments,rings); torus (major_radius,minor_radius,segments,tube_segments); lathe (profile=[[radius,y],...],segments); sweep/smooth_sweep (path=[[x,y,z],...],radius,segments); extrude (profile=[[x,y],...],depth). Материалы: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow.
+Сопоставь ракурсы одного объекта и создай одну сборку, не отдельную модель для каждого вида. Не создавай плоскую картинку, случайные кубы или заглушку. Держи JSON компактным: не добавляй normals, UV и вершины — их генерирует движок. Невидимые детали можно восстановить как допущения. Пустой scene_actions допустим только если объект нельзя определить или представить доступными формами. Не заявляй о создании, если массив пустой."""
                 } else system
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
                 if (!isViewportReview && !imageModelingRequest) {
@@ -1889,13 +1897,10 @@ class MainActivity : Activity() {
                     val finishReason = firstChoice.optString("finish_reason", "не указан")
                     throw Exception(if (finishReason == "length") "Провайдер исчерпал лимит генерации до завершения ответа (finish_reason=length). Запрос автоматически проверен на втором провайдере, если он доступен." else "Провайдер вернул пустой текст ответа (finish_reason=$finishReason). Повтори запрос или попробуй позже.")
                 }
-                val jsonText = extractFirstJsonObject(responseText).orEmpty()
-                val parsed = try {
-                    if (jsonText.isBlank()) throw org.json.JSONException("No complete JSON object found")
-                    JSONObject(jsonText)
-                } catch (e: Exception) {
-                    throw Exception("Модель вернула ответ, который не удалось разобрать как JSON: ${responseText.take(300)}", e)
-                }
+                val parsed = SceneActionNormalizer.parseCompletion(
+                    responseText,
+                    allowPartial = imageModelingRequest && firstChoice.optString("finish_reason") == "length"
+                ) ?: throw Exception("Модель вернула JSON без восстанавливаемых операций геометрии: " + responseText.take(300))
                 var independentReviewDetails = ""
                 val isProviderDiagnostics = ProviderDiagnosticsFormatter.isProviderDiagnosticsPrompt(prompt)
                 val needsIndependentReview = ProviderDiagnosticsFormatter.shouldRunIndependentReview(
@@ -2063,7 +2068,7 @@ class MainActivity : Activity() {
                 } else cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
-                var sceneActions = if (!ImageSceneActionPolicy.shouldApplySceneActions(imageForRequest != null, imageModelingRequest)) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
+                var sceneActions = if (!ImageSceneActionPolicy.shouldApplySceneActions(imageForRequest != null, imageModelingRequest)) JSONArray() else SceneActionNormalizer.normalizeSceneActions(parsed.optJSONArray("scene_actions") ?: JSONArray())
                 val actionTypes = (0 until sceneActions.length()).mapNotNull { sceneActions.optJSONObject(it)?.optString("type") }
                 runOnUiThread {
                     appendLiveActivityLog(
