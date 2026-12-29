@@ -26,6 +26,13 @@ const vec4 W2 = vec4(-0.371, 0.928, 0.030, 0.55);
 const vec4 W3 = vec4(0.857, -0.514, 0.010, 0.32);
 const vec4 W4 = vec4(0.196, 0.981, 0.004, 0.18);
 
+// Keep these environment constants in sync with WaterMath.kt (checked in CI).
+const vec2 TSUNAMI_DIRECTION = vec2(0.92, 0.39);
+const float TSUNAMI_RIDGE_WIDTH = 26.0;
+const float TSUNAMI_TROUGH_WIDTH = 30.0;
+const float TSUNAMI_TROUGH_AHEAD = 45.0;
+const float TSUNAMI_TRAIN_SPAN = 240.0;
+
 float waveH(vec2 p, vec4 w, float t, float speed, float amp) {
     float k = 6.2831853 / w.w;
     float th = k * dot(w.xy, p) - speed * t;
@@ -40,15 +47,14 @@ float sumH(vec2 p, float t, float fade, float amp, float spd) {
 
 float tsunamiH(vec2 p) {
     if (u.tsunami <= 0.0) return 0.0;
-    vec2 dir = vec2(0.92, 0.39);
-    float s = dot(p, dir);
+    float s = dot(p, TSUNAMI_DIRECTION);
     // Periodic train of ridges: as one leaves the domain the next enters, so the
     // travelling wave never pops; the trough sits ahead of the crest (water recedes first).
     float h = 0.0;
     for (int k = -1; k <= 1; ++k) {
-        float c = u.tsunamiCenter + float(k) * 240.0;
-        float ridge = exp(-pow((s - c) / 26.0, 2.0));
-        float trough = exp(-pow((s - c - 45.0) / 30.0, 2.0));
+        float c = u.tsunamiCenter + float(k) * TSUNAMI_TRAIN_SPAN;
+        float ridge = exp(-pow((s - c) / TSUNAMI_RIDGE_WIDTH, 2.0));
+        float trough = exp(-pow((s - c - TSUNAMI_TROUGH_AHEAD) / TSUNAMI_TROUGH_WIDTH, 2.0));
         h += ridge - 0.25 * trough;
     }
     return u.tsunami * h;
@@ -56,7 +62,7 @@ float tsunamiH(vec2 p) {
 
 float totalH(vec2 p, float t, float fade, float amp, float spd) {
     float h = sumH(p, t, fade, amp, spd) + tsunamiH(p);
-    // Hull displacement: water dips around the raft so it sits in the surface, not on it.
+    // Render-only hull depression. Gameplay WaterSample deliberately excludes this modifier.
     float d = length(p - u.raftInfluence.xy);
     h -= u.raftInfluence.w * exp(-pow(d / max(u.raftInfluence.z, 0.1), 2.0));
     return h;
@@ -66,7 +72,8 @@ void main() {
     vec2 p = inPos.xz + u.gridOrigin;
     float t = u.time;
     float dist = length(u.camPos.xyz - vec3(p.x, u.level, p.y));
-    // Amplitude LOD: suppress sub-pixel detail waves with distance, as in the reference render.
+    // Render-only LOD: physical WaterMath uses full detail; near-field parity is exact at fade=1.
+    // Distant visual water intentionally suppresses the two shortest ripples to avoid aliasing.
     float fade = 1.0 - clamp((dist - 6.0) / 25.0, 0.0, 0.9);
     float amp = u.seaState * 3.0;
     float spd = mix(0.6, 1.5, u.seaState);

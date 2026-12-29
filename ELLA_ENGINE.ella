@@ -3167,7 +3167,9 @@ python3 tools/ella_source.py verify
 
 ## Первая игра на движке
 
-Живой план и концепция выживания на водной планете (изометрия, стилистика Dishonored 2, приливная волна как таймер, плот на воздушных подушках и физическое тело игрока): `docs/ELLA_FIRST_GAME_PLAN.md`. Документ редактируется при каждом дополнении идей.
+GDD первой игры — «Мелководье»: single-player survival-RPG с real-time боем, persistent-миром, рисованной 3D-стилистикой по художественным ориентирам Dishonored 1/2, выживанием и строительством на воде, фермерством и небольшим поселением: `docs/ELLA_FIRST_GAME_PLAN.md`. Техническая архитектура водного gameplay и аудит реально существующего кода: `docs/ELLA_WATER_GAMEPLAY_TECHNICAL_SPEC.md`.
+
+**Текущая граница реализации:** в исходниках подтверждены визуальная вода Vulkan, аналитическая модель высоты/уклона волн и параметры цунами. Физика плавучих платформ, плавание персонажа, силовое воздействие волн, строительство на воде и persistent gameplay ещё не реализованы. `raftInfluence` в шейдере — локальная визуальная деформация поверхности, а не физика плота.
 
 ### Поиск и работа с референсами
 
@@ -3362,6 +3364,7 @@ android {
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
     <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="Ella Engine" android:usesCleartextTraffic="false">
+        <activity android:name=".FirstGameDemoActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".EngineStudioActivity" android:exported="false" android:launchMode="singleTop"/>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -3739,7 +3742,7 @@ float g_waterSea = 1.0f / 3.0f;
 float g_waterTsunami = 0.0f;
 float g_waterCenter = -160.0f;
 bool g_cameraOrtho = false;
-std::chrono::steady_clock::time_point g_waterEpoch = std::chrono::steady_clock::now();
+float g_waterTime = 0.0f;
 struct WaterUniforms {
     float viewProj[16];
     float camPos[4];
@@ -4830,7 +4833,6 @@ Java_com_ella_ai_NativeEngineBridge_nativeCreateSurface(JNIEnv* env, jobject, jo
         destroyRenderer(g_renderer);
         return JNI_FALSE;
     }
-    g_waterEpoch = std::chrono::steady_clock::now();
     return JNI_TRUE;
 }
 
@@ -4844,10 +4846,11 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
     bool waterEnabled = false;
     float waterLevel = -0.35f, waterSea = 1.0f / 3.0f, waterTsunami = 0.0f, waterCenter = -160.0f;
+    float waterTime = 0.0f;
     float raftInfluence[4] = {0.0f, 0.0f, 1.0f, 0.0f};
     { std::lock_guard<std::mutex> lock(g_sceneMutex);
       waterEnabled = g_waterEnabled; waterLevel = g_waterLevel; waterSea = g_waterSea;
-      waterTsunami = g_waterTsunami; waterCenter = g_waterCenter;
+      waterTsunami = g_waterTsunami; waterCenter = g_waterCenter; waterTime = g_waterTime;
       for (int i = 0; i < 4; ++i) raftInfluence[i] = g_raftInfluence[i]; }
     std::vector<DrawBatch> drawBatches;
     auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
@@ -5016,9 +5019,8 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         // Sun placed ahead of the default Studio camera so the glint path reads like the reference view.
         const float sunLength = std::sqrt(0.35f*0.35f + 0.30f*0.30f + 0.88f*0.88f);
         uniforms.sunDir[0] = -0.35f / sunLength; uniforms.sunDir[1] = 0.30f / sunLength; uniforms.sunDir[2] = -0.88f / sunLength;
-        // Continuous time: wrapping it broke phase continuity whenever seaState scaled wave speeds.
-        const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_waterEpoch).count();
-        uniforms.time = elapsed;
+        // The Studio supplies one monotonic water clock shared with future CPU water queries.
+        uniforms.time = waterTime;
         uniforms.level = waterLevel;
         uniforms.gridOrigin[0] = cameraX; uniforms.gridOrigin[1] = cameraZ;
         uniforms.seaState = waterSea;
@@ -5335,7 +5337,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean enabled, jfloat level,
-        jfloat seaState, jfloat tsunami, jfloat tsunamiCenter) {
+        jfloat seaState, jfloat tsunami, jfloat tsunamiCenter, jfloat simulationTime) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     g_waterEnabled = enabled == JNI_TRUE;
     const float value = static_cast<float>(level);
@@ -5346,6 +5348,8 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetWater(JNIEnv*, jobject, jboolean en
     g_waterTsunami = std::isfinite(surge) ? std::clamp(surge, 0.0f, 12.0f) : 0.0f;
     const float center = static_cast<float>(tsunamiCenter);
     g_waterCenter = std::isfinite(center) ? std::clamp(center, -400.0f, 400.0f) : -160.0f;
+    const float time = static_cast<float>(simulationTime);
+    g_waterTime = std::isfinite(time) ? std::max(0.0f, time) : 0.0f;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -7064,6 +7068,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var cameraModeButton: TextView
     private lateinit var deselectButton: TextView
     private var waterEnabled = true
+    private val waterEpochNanos = System.nanoTime()
     private var waterLevel = WaterSurface.DEFAULT_LEVEL
     private var waterSea = WaterSurface.DEFAULT_SEA
     private var waterTsunami = 0f
@@ -8606,7 +8611,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     catch (_: Throwable) { if (created) "Vulkan renderer создан" else "Ошибка инициализации Vulkan" }
             }
             if (created) {
-                val renderStartNanos = System.nanoTime()
                 val targetFrameNanos = 1_000_000_000L / 60L
                 var metricsWindowStart = System.nanoTime()
                 var metricsFrameCount = 0
@@ -8639,7 +8643,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         } catch (_:Throwable) {}
                     }
                     if (waterEnabled) {
-                        val el = (frameStart - renderStartNanos) / 1_000_000_000f
+                        val el = (frameStart - waterEpochNanos) / 1_000_000_000f
                         waterCenter = -120f + (el * 14f) % 240f
                         pushWaterToNative()
                     }
@@ -9001,7 +9005,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun pushWaterToNative() {
-        try { NativeEngineBridge.nativeSetWater(waterEnabled, waterLevel, waterSea, waterTsunami, waterCenter) } catch (_: Throwable) {}
+        try { NativeEngineBridge.nativeSetWater(
+                waterEnabled, waterLevel, waterSea, waterTsunami, waterCenter,
+                (System.nanoTime() - waterEpochNanos) / 1_000_000_000f
+            ) } catch (_: Throwable) {}
     }
 
     private fun refreshIsoButton() {
@@ -9929,6 +9936,832 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 }
 @@@END
+@@@FILE {"path":"app/src/main/java/com/ella/ai/FirstGameDemoActivity.kt","final_newline":true}
+package com.ella.ai
+
+import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONObject
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+/** First playable survival slice running on Ella's existing Vulkan renderer. */
+class FirstGameDemoActivity : Activity(), SurfaceHolder.Callback {
+    private lateinit var hud:TextView
+    private lateinit var objective:TextView
+    private lateinit var alert:TextView
+    private lateinit var surface:SurfaceView
+    private lateinit var simulation:FirstGameSimulation
+    @Volatile private var running=false
+    @Volatile private var surfaceReady=false
+    @Volatile private var resumed=true
+    @Volatile private var moveX=0f
+    @Volatile private var moveY=0f
+    @Volatile private var renderThread:Thread?=null
+    private var lastHud=0L
+    private var lastSave=System.currentTimeMillis()
+    private var raftCreated=false
+    private var gardenCreated=false
+    private var enemyRemoved=false
+    private var removedDriftwood=false
+    private var removedBerries=false
+    private var removedBarrel=false
+    private var completedToast=false
+    private val moduleIds=mutableSetOf<Int>()
+    private val playerBody=1300
+    private val playerHead=1301
+    private val playerLegs=1302
+    private val playerRightLeg=1303
+    private val playerLeftArm=1304
+    private val playerRightArm=1305
+    private val enemyBody=1310
+    private val enemyHead=1311
+    private val enemyLeftLeg=1312
+    private val enemyRightLeg=1313
+    private val enemyLeftArm=1314
+    private val enemyRightArm=1315
+    private val raftDeck=1400
+    private val gardenBed=1500
+    private val plants=intArrayOf(1501,1502,1503,1504)
+
+    private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    private fun panel(c:Int,r:Int,stroke:Int=0)=GradientDrawable().apply{
+        setColor(c);cornerRadius=dp(r).toFloat();if(stroke!=0)setStroke(dp(1),stroke)
+    }
+
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.statusBarColor=0xff0a1217.toInt();window.navigationBarColor=0xff0a1217.toInt()
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
+            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+        simulation=loadGame()
+        buildWorld()
+        buildUi()
+    }
+
+    private fun loadGame():FirstGameSimulation{
+        val raw=getSharedPreferences("ella_first_game_demo",MODE_PRIVATE).getString("save_v1",null)?:return FirstGameSimulation()
+        return try{
+            val j=JSONObject(raw);val s=FirstGameState()
+            s.elapsedSeconds=j.optDouble("elapsed",0.0).toFloat()
+            s.playerX=j.optDouble("px",s.playerX.toDouble()).toFloat();s.playerY=j.optDouble("py",s.playerY.toDouble()).toFloat();s.playerZ=j.optDouble("pz",s.playerZ.toDouble()).toFloat()
+            s.playerHealth=j.optDouble("hp",100.0).toFloat();s.stamina=j.optDouble("stamina",100.0).toFloat()
+            s.hunger=j.optDouble("hunger",100.0).toFloat();s.thirst=j.optDouble("thirst",100.0).toFloat()
+            s.wood=j.optInt("wood",0);s.food=j.optInt("food",1);s.cleanWater=j.optInt("water",1)
+            s.driftwoodAvailable=j.optBoolean("driftwood",true);s.berriesAvailable=j.optBoolean("berries",true);s.waterBarrelAvailable=j.optBoolean("barrel",true)
+            s.enemyX=j.optDouble("enemyX",s.enemyX.toDouble()).toFloat();s.enemyZ=j.optDouble("enemyZ",s.enemyZ.toDouble()).toFloat();s.enemyHealth=j.optDouble("enemyHp",54.0).toFloat()
+            s.raftBuilt=j.optBoolean("raft",false);s.raftX=j.optDouble("raftX",s.raftX.toDouble()).toFloat();s.raftY=j.optDouble("raftY",s.raftY.toDouble()).toFloat();s.raftZ=j.optDouble("raftZ",s.raftZ.toDouble()).toFloat()
+            s.raftVelocityX=j.optDouble("rvx",0.0).toFloat();s.raftVelocityY=j.optDouble("rvy",0.0).toFloat();s.raftVelocityZ=j.optDouble("rvz",0.0).toFloat()
+            s.raftPitch=j.optDouble("pitch",0.0).toFloat();s.raftRoll=j.optDouble("roll",0.0).toFloat();s.raftModules=j.optInt("modules",0).coerceIn(0,2);s.onRaft=j.optBoolean("onRaft",false)
+            s.gardenBuilt=j.optBoolean("garden",false);s.gardenWatered=j.optBoolean("gardenWatered",false);s.gardenGrowth=j.optDouble("growth",0.0).toFloat().coerceIn(0f,1f)
+            s.waveStarted=j.optBoolean("waveStarted",false);s.waveSurvived=j.optBoolean("waveSurvived",false);s.gameCompleted=j.optBoolean("completed",false);s.gameOver=j.optBoolean("gameOver",false);s.message=j.optString("message",s.message)
+            val w=WaterState(j.optDouble("wl",-0.35).toFloat(),j.optDouble("sea",0.32).toFloat(),j.optDouble("tsunami",0.0).toFloat(),j.optDouble("center",-8.0).toFloat(),j.optDouble("centerV",0.0).toFloat(),j.optDouble("waterTime",0.0))
+            FirstGameSimulation(s,w).also{it.applyOfflineProgress(((System.currentTimeMillis()-j.optLong("savedAt",System.currentTimeMillis())).coerceAtLeast(0L)/1000f))}
+        }catch(_:Throwable){Toast.makeText(this,"Сохранение демо повреждено. Начато новое прохождение.",Toast.LENGTH_LONG).show();FirstGameSimulation()}
+    }
+
+    private fun saveGame(){
+        if(!::simulation.isInitialized)return
+        val s=simulation.state;val w=simulation.water.state
+        val j=JSONObject().put("savedAt",System.currentTimeMillis()).put("elapsed",s.elapsedSeconds)
+            .put("px",s.playerX).put("py",s.playerY).put("pz",s.playerZ).put("hp",s.playerHealth).put("stamina",s.stamina)
+            .put("hunger",s.hunger).put("thirst",s.thirst).put("wood",s.wood).put("food",s.food).put("water",s.cleanWater)
+            .put("driftwood",s.driftwoodAvailable).put("berries",s.berriesAvailable).put("barrel",s.waterBarrelAvailable)
+            .put("enemyX",s.enemyX).put("enemyZ",s.enemyZ).put("enemyHp",s.enemyHealth)
+            .put("raft",s.raftBuilt).put("raftX",s.raftX).put("raftY",s.raftY).put("raftZ",s.raftZ)
+            .put("rvx",s.raftVelocityX).put("rvy",s.raftVelocityY).put("rvz",s.raftVelocityZ).put("pitch",s.raftPitch).put("roll",s.raftRoll)
+            .put("modules",s.raftModules).put("onRaft",s.onRaft).put("garden",s.gardenBuilt).put("gardenWatered",s.gardenWatered).put("growth",s.gardenGrowth)
+            .put("waveStarted",s.waveStarted).put("waveSurvived",s.waveSurvived).put("completed",s.gameCompleted).put("gameOver",s.gameOver).put("message",s.message)
+            .put("wl",w.level).put("sea",w.seaState).put("tsunami",w.tsunamiAmplitude).put("center",w.tsunamiCenter).put("centerV",w.tsunamiCenterVelocity).put("waterTime",w.simulationTimeSeconds)
+        getSharedPreferences("ella_first_game_demo",MODE_PRIVATE).edit().putString("save_v1",j.toString()).apply()
+        lastSave=System.currentTimeMillis()
+    }
+
+    private fun buildWorld(){
+        NativeEngineBridge.nativeClearScene();NativeEngineBridge.nativeSetRaftInfluence(0f,0f,1f,0f)
+        NativeEngineBridge.nativeSetCameraMode(true);NativeEngineBridge.nativeSetCamera(0.42f,0.58f,1.22f)
+        NativeEngineBridge.nativeSetWater(true,-0.35f,0.14f,0f,-8f,0f)
+        NativeEngineBridge.nativeSetPointLight(-2.2f,3.8f,-2.2f,1f,0.72f,0.46f,0.72f,true)
+        buildIsland()
+        // Shore stones break the silhouette and make the waterline readable.
+        primitive(1030,1,-3.95f,0.02f,-1.15f,0.20f,0.30f,0.32f,0.30f,0.08f)
+        primitive(1031,1,-0.72f,0.00f,-2.05f,0.18f,0.29f,0.31f,0.28f,0.08f)
+        primitive(1032,1,-2.55f,-0.01f,-3.38f,0.16f,0.34f,0.35f,0.30f,0.08f)
+        primitive(1033,1,-1.05f,0.00f,-0.82f,0.17f,0.27f,0.30f,0.29f,0.08f)
+        box(1002,-3.72f,0.06f,-2.7f,0.32f,0.13f,0.22f,0.36f,0.38f,0.34f,0.35f)
+        box(1003,-0.78f,0.04f,-0.68f,0.26f,0.12f,0.32f,0.30f,0.40f,0.34f,0.35f)
+        box(1010,-3.12f,0.48f,-1.58f,0.58f,0.48f,0.52f,0.48f,0.34f,0.22f,0.38f)
+        box(1011,-3.12f,1.02f,-1.58f,0.68f,0.12f,0.61f,0.20f,0.27f,0.32f,0.52f)
+        box(1012,-2.62f,0.42f,-1.05f,0.12f,0.38f,0.12f,0.20f,0.20f,0.18f,0.2f)
+        primitive(1020,2,-1.08f,0.70f,-2.72f,0.38f,0.32f,0.20f,0.12f,0.42f)
+        primitive(1021,1,-1.08f,1.34f,-2.72f,0.53f,0.14f,0.34f,0.16f,0.52f)
+        primitive(1022,1,-1.43f,1.18f,-2.52f,0.31f,0.18f,0.36f,0.18f,0.48f)
+        box(1100,-3.45f,0.18f,-2.55f,0.48f,0.12f,0.16f,0.40f,0.24f,0.13f,0.42f)
+        primitive(1101,1,-1.05f,0.34f,-2.75f,0.30f,0.55f,0.14f,0.17f,0.46f)
+        primitive(1102,2,-3.25f,0.30f,-0.62f,0.27f,0.17f,0.30f,0.48f,0.62f)
+        box(enemyBody,simulation.state.enemyX,0.70f,simulation.state.enemyZ,0.16f,0.24f,0.11f,0.16f,0.055f,0.035f,0.035f)
+        primitive(enemyHead,1,simulation.state.enemyX,1.08f,simulation.state.enemyZ,0.13f,0.42f,0.25f,0.16f,0.035f)
+        box(enemyLeftLeg,simulation.state.enemyX-0.085f,0.39f,simulation.state.enemyZ,0.07f,0.17f,0.075f,0.08f,0.055f,0.04f,0.025f)
+        box(enemyRightLeg,simulation.state.enemyX+0.085f,0.39f,simulation.state.enemyZ,0.07f,0.17f,0.075f,0.08f,0.055f,0.04f,0.025f)
+        box(enemyLeftArm,simulation.state.enemyX-0.22f,0.70f,simulation.state.enemyZ,0.065f,0.19f,0.075f,0.12f,0.065f,0.045f,0.025f)
+        box(enemyRightArm,simulation.state.enemyX+0.22f,0.70f,simulation.state.enemyZ,0.065f,0.19f,0.075f,0.12f,0.065f,0.045f,0.025f)
+        box(1200,3.72f,-0.22f,-3.62f,0.68f,0.25f,0.68f,0.34f,0.38f,0.34f,0.32f)
+        primitive(1201,2,3.72f,0.48f,-3.62f,0.12f,0.34f,0.16f,0.15f,0.58f)
+        primitive(1202,1,3.72f,0.93f,-3.62f,0.21f,0.88f,0.52f,0.18f,0.9f)
+        val s=simulation.state
+        box(playerBody,s.playerX,s.playerY,s.playerZ,0.15f,0.23f,0.11f,0.10f,0.16f,0.19f,0.025f)
+        primitive(playerHead,1,s.playerX,s.playerY+0.34f,s.playerZ,0.12f,0.46f,0.30f,0.20f,0.025f)
+        box(playerLegs,s.playerX-0.08f,s.playerY-0.27f,s.playerZ,0.07f,0.17f,0.075f,0.06f,0.05f,0.04f,0.02f)
+        box(playerRightLeg,s.playerX+0.08f,s.playerY-0.27f,s.playerZ,0.07f,0.17f,0.075f,0.06f,0.05f,0.04f,0.02f)
+        box(playerLeftArm,s.playerX-0.21f,s.playerY+0.015f,s.playerZ,0.06f,0.18f,0.07f,0.07f,0.12f,0.15f,0.02f)
+        box(playerRightArm,s.playerX+0.21f,s.playerY+0.015f,s.playerZ,0.06f,0.18f,0.07f,0.07f,0.12f,0.15f,0.02f)
+        if(s.raftBuilt)createRaft();if(s.gardenBuilt)createGarden()
+        NativeEngineBridge.nativeSetActiveObject(-1)
+    }
+
+    private fun primitive(id:Int,type:Int,x:Float,y:Float,z:Float,scale:Float,r:Float,g:Float,b:Float,intensity:Float){
+        NativeEngineBridge.nativeAddObject(id,x,y,z,scale,type)
+        // Primitive materials were being over-exposed by additive emission and read as white blobs.
+        NativeEngineBridge.nativeSetObjectEmission(id,r*0.42f,g*0.42f,b*0.42f,intensity.coerceIn(0f,0.16f))
+    }
+
+    /** Irregular raised island: a radial terrain mesh with sloped shore and submerged rock skirt. */
+    private fun buildIsland(){
+        val segments=40;val rings=9
+        val positions=ArrayList<Float>();val normals=ArrayList<Float>();val uvs=ArrayList<Float>()
+        val indices=ArrayList<Int>()
+        fun vertex(px:Float,py:Float,pz:Float,nx:Float,ny:Float,nz:Float){
+            positions.add(px);positions.add(py);positions.add(pz)
+            val length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(0.0001f)
+            normals.add(nx/length);normals.add(ny/length);normals.add(nz/length)
+            uvs.add(px/4.8f+0.5f);uvs.add(pz/4.0f+0.5f)
+        }
+        // Raised centre and an uneven, non-circular coast.
+        vertex(0f,0.38f,0f,0f,1f,0f)
+        for(r in 1..rings){
+            val t=r.toFloat()/rings
+            for(i in 0 until segments){
+                val angle=(i.toFloat()/segments)*Math.PI.toFloat()*2f
+                val irregular=1f+0.055f*sin(angle*3f+0.35f)+0.028f*sin(angle*7f-0.8f)
+                val radius=t*irregular
+                val px=2.12f*radius*cos(angle)
+                val pz=1.72f*radius*sin(angle)
+                val py=0.38f-0.20f*t+0.018f*sin(angle*5f+r*0.7f)*t
+                vertex(px,py,pz,-0.10f*cos(angle),1f,-0.10f*sin(angle))
+            }
+        }
+        for(i in 0 until segments){indices.add(0);indices.add(1+i);indices.add(1+(i+1)%segments)}
+        for(r in 0 until rings-1)for(i in 0 until segments){
+            val a=1+r*segments+i;val b=1+r*segments+(i+1)%segments
+            val c=a+segments;val d=b+segments
+            indices.add(a);indices.add(c);indices.add(b)
+            indices.add(b);indices.add(c);indices.add(d)
+        }
+        val bottomStart=positions.size/3
+        for(i in 0 until segments){
+            val angle=(i.toFloat()/segments)*Math.PI.toFloat()*2f
+            val irregular=1f+0.055f*sin(angle*3f+0.35f)+0.028f*sin(angle*7f-0.8f)
+            val px=2.12f*irregular*cos(angle);val pz=1.72f*irregular*sin(angle)
+            vertex(px,-0.48f,pz,cos(angle),0f,sin(angle))
+        }
+        val topEdge=1+(rings-1)*segments
+        for(i in 0 until segments){
+            val a=topEdge+i;val b=topEdge+(i+1)%segments
+            val c=bottomStart+i;val d=bottomStart+(i+1)%segments
+            indices.add(a);indices.add(c);indices.add(b)
+            indices.add(b);indices.add(c);indices.add(d)
+        }
+        NativeEngineBridge.nativeAddObject(1001,-2.2f,-0.18f,-1.7f,1f,0)
+        NativeEngineBridge.nativeSetObjectMesh(1001,positions.toFloatArray(),indices.toIntArray(),normals.toFloatArray(),uvs.toFloatArray())
+        NativeEngineBridge.nativeSetObjectTexture(1001,32,32,paintedTexture(1001))
+        NativeEngineBridge.nativeSetObjectEmission(1001,0.025f,0.045f,0.018f,0.04f)
+        // Small trees establish scale and give the island a readable silhouette.
+        primitive(1600,2,-3.25f,0.48f,-1.15f,0.11f,0.20f,0.12f,0.07f,0.05f)
+        primitive(1601,1,-3.25f,0.91f,-1.15f,0.39f,0.10f,0.24f,0.12f,0.04f)
+        primitive(1602,2,-1.30f,0.38f,-2.70f,0.09f,0.22f,0.13f,0.08f,0.05f)
+        primitive(1603,1,-1.30f,0.76f,-2.70f,0.31f,0.12f,0.27f,0.14f,0.04f)
+    }
+
+    private fun paintedTexture(id: Int): ByteArray {
+        val base = when {
+            id == 1001 || id == 1002 || id == 1003 -> intArrayOf(91, 112, 82)
+            id == 1010 -> intArrayOf(128, 83, 53)
+            id == 1011 -> intArrayOf(57, 75, 82)
+            id == 1012 -> intArrayOf(62, 44, 32)
+            id == playerBody -> intArrayOf(56, 83, 91)
+            id in playerLegs..playerRightArm -> intArrayOf(57, 48, 39)
+            id == enemyBody -> intArrayOf(112, 58, 42)
+            id in enemyLeftLeg..enemyRightArm -> intArrayOf(63, 49, 39)
+            id == 1100 -> intArrayOf(145, 102, 58)
+            id == 1200 -> intArrayOf(80, 101, 91)
+            id == raftDeck || id in 1421..1422 -> intArrayOf(146, 99, 58)
+            id == gardenBed -> intArrayOf(70, 50, 32)
+            else -> intArrayOf(116, 101, 78)
+        }
+        val pixels = ByteArray(32 * 32 * 4)
+        for (y in 0 until 32) for (x in 0 until 32) {
+            val hash = (x * 73 + y * 151 + id * 29) xor (x * y * 11)
+            val grain = ((hash and 255) - 127) * 0.10f
+            val brush = if ((y + id) % 8 == 0) -13f else if ((x + id * 3) % 19 == 0) 8f else 0f
+            val stroke = sin(x * 0.34f + sin(y * 0.21f + id) * 1.7f) * 10f
+            val shade = grain + brush + stroke
+            val k = (y * 32 + x) * 4
+            pixels[k] = (base[0] + shade).toInt().coerceIn(0, 255).toByte()
+            pixels[k + 1] = (base[1] + shade * 0.82f).toInt().coerceIn(0, 255).toByte()
+            pixels[k + 2] = (base[2] + shade * 0.62f).toInt().coerceIn(0, 255).toByte()
+            pixels[k + 3] = 0xff.toByte()
+        }
+        return pixels
+    }
+
+    private fun box(id:Int,x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,r:Float,g:Float,b:Float,intensity:Float){
+        NativeEngineBridge.nativeAddObject(id,x,y,z,1f,0)
+        val p=ArrayList<Float>(72);val n=ArrayList<Float>(72);val uv=ArrayList<Float>(48);val ix=ArrayList<Int>(36)
+        val faces=arrayOf(
+            floatArrayOf(-hx,-hy,hz,hx,-hy,hz,hx,hy,hz,-hx,hy,hz,0f,0f,1f),
+            floatArrayOf(hx,-hy,-hz,-hx,-hy,-hz,-hx,hy,-hz,hx,hy,-hz,0f,0f,-1f),
+            floatArrayOf(hx,-hy,hz,hx,-hy,-hz,hx,hy,-hz,hx,hy,hz,1f,0f,0f),
+            floatArrayOf(-hx,-hy,-hz,-hx,-hy,hz,-hx,hy,hz,-hx,hy,-hz,-1f,0f,0f),
+            floatArrayOf(-hx,hy,hz,hx,hy,hz,hx,hy,-hz,-hx,hy,-hz,0f,1f,0f),
+            floatArrayOf(-hx,-hy,-hz,hx,-hy,-hz,hx,-hy,hz,-hx,-hy,hz,0f,-1f,0f)
+        )
+        val faceUv=floatArrayOf(0f,0f,1f,0f,1f,1f,0f,1f)
+        for(f in faces){
+            for(v in 0..3){
+                val k=v*3;p.add(f[k]);p.add(f[k+1]);p.add(f[k+2])
+                n.add(f[12]);n.add(f[13]);n.add(f[14])
+                uv.add(faceUv[v*2]);uv.add(faceUv[v*2+1])
+            }
+            val baseIndex=p.size/3-4
+            ix.add(baseIndex);ix.add(baseIndex+1);ix.add(baseIndex+2)
+            ix.add(baseIndex);ix.add(baseIndex+2);ix.add(baseIndex+3)
+        }
+        NativeEngineBridge.nativeSetObjectMesh(id,p.toFloatArray(),ix.toIntArray(),n.toFloatArray(),uv.toFloatArray())
+        NativeEngineBridge.nativeSetObjectTexture(id,32,32,paintedTexture(id))
+        NativeEngineBridge.nativeSetObjectEmission(id,r,g,b,intensity)
+    }
+
+    private fun createRaft(){
+        if(raftCreated||!simulation.state.raftBuilt)return
+        raftCreated=true;val s=simulation.state
+        box(raftDeck,s.raftX,s.raftY,s.raftZ,0.86f,0.11f,0.86f,0.48f,0.28f,0.13f,0.58f)
+        for(i in 0..3){val x=if(i%2==0)-0.70f else 0.70f;val z=if(i<2)-0.70f else 0.70f
+            primitive(1410+i,2,s.raftX+x,s.raftY-0.16f,s.raftZ+z,0.10f,0.38f,0.22f,0.10f,0.52f)}
+        for(i in 1..s.raftModules)createModule(i)
+    }
+
+    private fun createModule(i:Int){
+        val id=1420+i;if(moduleIds.contains(id))return;moduleIds.add(id)
+        val s=simulation.state
+        box(id,s.raftX,s.raftY,s.raftZ+1.48f*i,0.76f,0.095f,0.73f,0.52f,0.32f,0.16f,0.58f)
+    }
+
+    private fun createGarden(){
+        if(gardenCreated||!simulation.state.gardenBuilt)return
+        gardenCreated=true;box(gardenBed,-2.15f,0.20f,-0.62f,0.62f,0.08f,0.40f,0.25f,0.16f,0.09f,0.62f)
+        for(i in plants.indices){val x=-2.48f+(i%2)*0.62f;val z=-0.78f+(i/2)*0.32f
+            primitive(plants[i],1,x,0.40f,z,0.12f,0.20f,0.48f,0.19f,0.52f)}
+    }
+
+    private fun buildUi(){
+        val root=FrameLayout(this).apply{setBackgroundColor(0xff081116.toInt())}
+        surface=SurfaceView(this);surface.holder.addCallback(this);root.addView(surface,FrameLayout.LayoutParams(-1,-1))
+        val top=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(11),dp(7),dp(11),dp(7));background=panel(0xe51a252b.toInt(),12,0xff52656a.toInt())}
+        top.addView(TextView(this).apply{text="МЕЛКОВОДЬЕ";textSize=10f;letterSpacing=0.10f;setTextColor(0xffc7d7d2.toInt());typeface=android.graphics.Typeface.DEFAULT_BOLD})
+        hud=TextView(this).apply{textSize=10f;setTextColor(Color.WHITE);setPadding(0,dp(3),0,0)}
+        objective=TextView(this).apply{textSize=11f;setTextColor(0xffffd18a.toInt());setPadding(0,dp(3),0,0);typeface=android.graphics.Typeface.DEFAULT_BOLD}
+        alert=TextView(this).apply{textSize=10f;setTextColor(0xffb7d5d4.toInt());setPadding(0,dp(2),0,0);maxLines=2}
+        top.addView(hud)
+        
+        top.addView(objective);top.addView(alert)
+        root.addView(top,FrameLayout.LayoutParams(dp(420),-2,Gravity.TOP or Gravity.START).apply{leftMargin=dp(10);topMargin=dp(10)})
+        root.addView(MoveStick(),FrameLayout.LayoutParams(dp(108),dp(108),Gravity.BOTTOM or Gravity.START).apply{leftMargin=dp(12);bottomMargin=dp(12)})
+        val actions=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.END;setPadding(dp(5),dp(5),dp(5),dp(5));background=panel(0x99202a30.toInt(),14)}
+        fun button(label:String,action:()->Unit)=TextView(this).apply{
+            text=label;textSize=11f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD
+            background=panel(0xff34454b.toInt(),12,0xff71858a.toInt());isClickable=true;isFocusable=true
+            setOnClickListener{action();updateHud()}
+        }
+        fun row(vararg entries:Pair<String,()->Unit>){
+            val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+            entries.forEach{line.addView(button(it.first,it.second),LinearLayout.LayoutParams(dp(70),dp(52)).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})}
+            actions.addView(line)
+        }
+        row("ДЕЙСТВИЕ" to {simulation.interact()},"УДАР" to {simulation.attack()})
+        row("СТРОИТЬ" to {simulation.build()},"ЕДА" to {simulation.eat()},"ВОДА" to {simulation.drink()})
+        root.addView(actions,FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(8);bottomMargin=dp(10)})
+        root.addView(button("↻"){restart()},FrameLayout.LayoutParams(dp(42),dp(42),Gravity.TOP or Gravity.END).apply{rightMargin=dp(16);topMargin=dp(16)})
+        setContentView(root);updateHud()
+    }
+
+    private inner class MoveStick:View(this@FirstGameDemoActivity){
+        private val base=Paint(3).apply{color=0x88313f45.toInt()}
+        private val ring=Paint(3).apply{color=0xffc5d3d0.toInt();style=Paint.Style.STROKE;strokeWidth=dp(2).toFloat()}
+        private val knob=Paint(3).apply{color=0xffd5e0dc.toInt()}
+        private var ax=0f;private var ay=0f
+        override fun onDraw(c:Canvas){
+            val x=width/2f;val y=height/2f;val r=min(width,height)*0.43f
+            c.drawCircle(x,y,r,base);c.drawCircle(x,y,r,ring);c.drawLine(x-r*0.62f,y,x+r*0.62f,y,ring)
+            c.drawLine(x,y-r*0.62f,x,y+r*0.62f,ring);c.drawCircle(x+ax*r*0.58f,y+ay*r*0.58f,r*0.30f,knob)
+        }
+        override fun onTouchEvent(e:MotionEvent):Boolean{
+            val x=width/2f;val y=height/2f;val r=min(width,height)*0.43f
+            when(e.actionMasked){
+                MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE->{var dx=(e.x-x)/r;var dy=(e.y-y)/r;val len=kotlin.math.sqrt(dx*dx+dy*dy)
+                    if(len>1f){dx/=len;dy/=len};ax=dx;ay=dy;moveX=dx;moveY=-dy;parent?.requestDisallowInterceptTouchEvent(true);invalidate();return true}
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{ax=0f;ay=0f;moveX=0f;moveY=0f;invalidate();return true}
+            };return true
+        }
+    }
+
+    private fun updateHud(){
+        if(!::hud.isInitialized)return
+        val s=simulation.state
+        hud.text="ЗДОРОВЬЕ "+s.playerHealth.toInt()+" · ВЫНОСЛИВОСТЬ "+s.stamina.toInt()+
+            "\nГОЛОД "+s.hunger.toInt()+" · ЖАЖДА "+s.thirst.toInt()+
+            "\nДЕРЕВО "+s.wood+" · ЕДА "+s.food+" · ВОДА "+s.cleanWater+" · МОДУЛИ "+s.raftModules
+        objective.text=simulation.objectiveText();alert.text=simulation.waveStatus()+"  |  "+s.message
+        alert.setTextColor(if(s.elapsedSeconds in 55f..99f)0xffffa37b.toInt() else 0xffb7d5d4.toInt())
+    }
+
+    private fun updateScene(){
+        val s=simulation.state
+        NativeEngineBridge.nativeSetObjectTransform(playerBody,s.playerX,s.playerY,s.playerZ,0f,0f,0f,1f)
+        NativeEngineBridge.nativeSetObjectTransform(playerHead,s.playerX,s.playerY+0.34f,s.playerZ,0f,0f,0f,0.12f)
+        NativeEngineBridge.nativeSetObjectTransform(playerLegs,s.playerX-0.08f,s.playerY-0.27f,s.playerZ,0f,0f,0f,1f)
+        NativeEngineBridge.nativeSetObjectTransform(playerRightLeg,s.playerX+0.08f,s.playerY-0.27f,s.playerZ,0f,0f,0f,1f)
+        NativeEngineBridge.nativeSetObjectTransform(playerLeftArm,s.playerX-0.21f,s.playerY+0.015f,s.playerZ,0f,0f,0f,1f)
+        NativeEngineBridge.nativeSetObjectTransform(playerRightArm,s.playerX+0.21f,s.playerY+0.015f,s.playerZ,0f,0f,0f,1f)
+        if(s.enemyHealth<=0f&&!enemyRemoved){enemyRemoved=true;listOf(enemyBody,enemyHead,enemyLeftLeg,enemyRightLeg,enemyLeftArm,enemyRightArm).forEach{NativeEngineBridge.nativeRemoveObject(it)}}
+        else if(!enemyRemoved){
+            NativeEngineBridge.nativeSetObjectTransform(enemyBody,s.enemyX,0.70f,s.enemyZ,0f,0f,0f,1f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyHead,s.enemyX,1.08f,s.enemyZ,0f,0f,0f,0.13f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyLeftLeg,s.enemyX-0.085f,0.39f,s.enemyZ,0f,0f,0f,1f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyRightLeg,s.enemyX+0.085f,0.39f,s.enemyZ,0f,0f,0f,1f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyLeftArm,s.enemyX-0.22f,0.70f,s.enemyZ,0f,0f,0f,1f)
+            NativeEngineBridge.nativeSetObjectTransform(enemyRightArm,s.enemyX+0.22f,0.70f,s.enemyZ,0f,0f,0f,1f)
+        }
+        if(!s.driftwoodAvailable&&!removedDriftwood){removedDriftwood=true;NativeEngineBridge.nativeRemoveObject(1100)}
+        if(!s.berriesAvailable&&!removedBerries){removedBerries=true;NativeEngineBridge.nativeRemoveObject(1101)}
+        if(!s.waterBarrelAvailable&&!removedBarrel){removedBarrel=true;NativeEngineBridge.nativeRemoveObject(1102)}
+        if(s.raftBuilt){
+            createRaft();NativeEngineBridge.nativeSetObjectTransform(raftDeck,s.raftX,s.raftY,s.raftZ,s.raftPitch,0f,s.raftRoll,1f)
+            for(i in 0..3){val x=if(i%2==0)-0.70f else 0.70f;val z=if(i<2)-0.70f else 0.70f
+                NativeEngineBridge.nativeSetObjectTransform(1410+i,s.raftX+x,s.raftY-0.16f,s.raftZ+z,s.raftPitch,0f,s.raftRoll,0.10f)}
+            for(i in 1..s.raftModules){createModule(i);NativeEngineBridge.nativeSetObjectTransform(1420+i,s.raftX,s.raftY,s.raftZ+1.48f*i,s.raftPitch,0f,s.raftRoll,1f)}
+            NativeEngineBridge.nativeSetRaftInfluence(s.raftX,s.raftZ,1.25f,0.18f)
+        }
+        if(s.gardenBuilt){
+            createGarden();val h=0.12f+s.gardenGrowth*0.38f
+            for(i in plants.indices){val x=-2.48f+(i%2)*0.62f;val z=-0.78f+(i/2)*0.32f
+                NativeEngineBridge.nativeSetObjectTransform(plants[i],x,0.28f+h*0.5f,z,0f,0f,0f,0.12f+s.gardenGrowth*0.08f)}
+        }
+        val tx=if(s.onRaft)s.raftX else s.playerX+0.22f;val ty=if(s.onRaft)s.raftY else s.playerY;val tz=if(s.onRaft)s.raftZ else s.playerZ
+        val yaw=0.42f;val pitch=0.58f;val d=5.6f;val cp=cos(pitch)
+        NativeEngineBridge.nativeSetCameraPosition(tx+sin(yaw)*cp*d,ty+sin(pitch)*d,tz+cos(yaw)*cp*d)
+        NativeEngineBridge.nativeSetCamera(yaw,pitch,1.22f)
+        val w=simulation.water.state
+        NativeEngineBridge.nativeSetWater(true,w.level,w.seaState,w.tsunamiAmplitude,w.tsunamiCenter,w.simulationTimeSeconds.toFloat())
+    }
+
+    private fun restart(){
+        getSharedPreferences("ella_first_game_demo",MODE_PRIVATE).edit().remove("save_v1").apply()
+        simulation=FirstGameSimulation();raftCreated=false;gardenCreated=false;enemyRemoved=false
+        removedDriftwood=false;removedBerries=false;removedBarrel=false;moduleIds.clear();completedToast=false
+        buildWorld();updateHud();Toast.makeText(this,"Новое прохождение начато.",Toast.LENGTH_SHORT).show()
+    }
+
+    override fun surfaceCreated(holder:SurfaceHolder){surfaceReady=true;startRenderer(holder)}
+    override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int)=Unit
+    override fun surfaceDestroyed(holder:SurfaceHolder){surfaceReady=false;stopRenderer()}
+
+    private fun startRenderer(holder:SurfaceHolder){
+        stopRenderer();running=true;val target=holder.surface
+        renderThread=Thread({
+            var created=false
+            try{
+                created=NativeEngineBridge.nativeCreateSurface(target)
+                if(!created){runOnUiThread{alert.text="Vulkan: "+NativeEngineBridge.nativeGetStatus()};return@Thread}
+                var previous=System.nanoTime()
+                while(running&&surfaceReady&&target.isValid){
+                    val start=System.nanoTime()
+                    if(!resumed){Thread.sleep(80);previous=System.nanoTime();continue}
+                    val dt=((start-previous)/1_000_000_000f).coerceIn(0f,0.05f);previous=start
+                    simulation.advance(dt,FirstGameInput(moveX,moveY));updateScene();NativeEngineBridge.nativeRenderFrame()
+                    if(start-lastHud>220_000_000L){lastHud=start;runOnUiThread{updateHud()}}
+                    if(System.currentTimeMillis()-lastSave>15000L)saveGame()
+                    if(simulation.state.gameCompleted&&!completedToast){completedToast=true;runOnUiThread{Toast.makeText(this,"Демо пройдено! Маяк достигнут.",Toast.LENGTH_LONG).show()}}
+                    val wait=16_666_667L-(System.nanoTime()-start)
+                    if(wait>0)Thread.sleep(wait/1_000_000L,(wait%1_000_000L).toInt())
+                }
+            }catch(t:Throwable){runOnUiThread{if(::alert.isInitialized)alert.text="Ошибка игрового цикла: "+t.javaClass.simpleName+" "+(t.message?:"")}}
+            finally{if(created)try{NativeEngineBridge.nativeDestroySurface()}catch(_:Throwable){}}
+        },"EllaFirstGameLoop").also{it.start()}
+    }
+
+    private fun stopRenderer(){
+        running=false;val t=renderThread
+        if(t!=null&&t!==Thread.currentThread())try{t.join(900)}catch(_:InterruptedException){Thread.currentThread().interrupt()}
+        renderThread=null
+    }
+    override fun onResume(){super.onResume();resumed=true}
+    override fun onPause(){resumed=false;saveGame();super.onPause()}
+    override fun onDestroy(){saveGame();surfaceReady=false;stopRenderer();super.onDestroy()}
+    @Deprecated("Deprecated in Android 13")
+    override fun onBackPressed(){saveGame();super.onBackPressed()}
+}
+@@@END
+@@@FILE {"path":"app/src/main/java/com/ella/ai/FirstGameSimulation.kt","final_newline":true}
+package com.ella.ai
+
+import kotlin.math.*
+
+data class FirstGameInput(val moveX: Float = 0f, val moveY: Float = 0f)
+
+data class FirstGameState(
+    var elapsedSeconds: Float = 0f,
+    var playerX: Float = -2.65f, var playerY: Float = 0.48f, var playerZ: Float = -1.72f,
+    var playerHealth: Float = 100f, var stamina: Float = 100f,
+    var hunger: Float = 100f, var thirst: Float = 100f,
+    var wood: Int = 0, var food: Int = 1, var cleanWater: Int = 1,
+    var driftwoodAvailable: Boolean = true, var berriesAvailable: Boolean = true,
+    var waterBarrelAvailable: Boolean = true,
+    var enemyX: Float = -0.72f, var enemyZ: Float = -1.55f, var enemyHealth: Float = 54f,
+    var enemyAttackCooldown: Float = 0f, var playerAttackCooldown: Float = 0f,
+    var raftBuilt: Boolean = false, var raftX: Float = 0.62f, var raftY: Float = -0.25f,
+    var raftZ: Float = -0.18f, var raftVelocityX: Float = 0f, var raftVelocityY: Float = 0f,
+    var raftVelocityZ: Float = 0f, var raftPitch: Float = 0f, var raftRoll: Float = 0f,
+    var raftModules: Int = 0, var onRaft: Boolean = false,
+    var gardenBuilt: Boolean = false, var gardenWatered: Boolean = false, var gardenGrowth: Float = 0f,
+    var waveStarted: Boolean = false, var waveSurvived: Boolean = false,
+    var gameCompleted: Boolean = false, var gameOver: Boolean = false,
+    var message: String = "Найди припасы и отбейся от мародёра."
+)
+
+/** Playable vertical-slice simulation with a stable four-point buoyancy approximation. */
+class FirstGameSimulation(
+    val state: FirstGameState = FirstGameState(),
+    initialWaterState: WaterState = WaterState(
+        level = -0.35f, seaState = 0.14f, tsunamiAmplitude = 0f,
+        tsunamiCenter = -8f, tsunamiCenterVelocity = 0f
+    )
+) {
+    companion object {
+        const val FIXED_STEP = 1f / 60f
+        private const val BEACON_X = 3.72f
+        private const val BEACON_Z = -3.62f
+        fun distance(ax: Float, az: Float, bx: Float, bz: Float): Float {
+            val dx = ax - bx; val dz = az - bz
+            return sqrt(dx * dx + dz * dz)
+        }
+    }
+
+    val water = WaterRuntime(initialWaterState, FIXED_STEP, 6)
+    private var accumulator = 0f
+
+    fun advance(realDeltaSeconds: Float, input: FirstGameInput = FirstGameInput()) {
+        if (state.gameOver || !realDeltaSeconds.isFinite() || realDeltaSeconds <= 0f) return
+        accumulator += realDeltaSeconds.coerceIn(0f, 0.1f)
+        var steps = 0
+        while (accumulator + 1e-6f >= FIXED_STEP && steps < 6) {
+            step(input); accumulator -= FIXED_STEP; steps++
+        }
+    }
+
+    private fun step(input: FirstGameInput) {
+        val dt = FIXED_STEP
+        state.elapsedSeconds += dt
+        state.playerAttackCooldown = (state.playerAttackCooldown - dt).coerceAtLeast(0f)
+        updateWater()
+        water.advance(dt)
+        updateRaft(dt, input)
+        updatePlayer(dt, input)
+        updateEnemy(dt)
+        if (state.gardenBuilt && state.gardenWatered && state.gardenGrowth < 1f)
+            state.gardenGrowth = (state.gardenGrowth + dt / 90f).coerceAtMost(1f)
+        state.hunger = (state.hunger - 0.022f * dt).coerceAtLeast(0f)
+        state.thirst = (state.thirst - 0.038f * dt).coerceAtLeast(0f)
+        if (state.hunger <= 0f) state.playerHealth -= 1.6f * dt
+        if (state.thirst <= 0f) state.playerHealth -= 2.8f * dt
+        if (state.playerHealth < 100f && state.hunger > 35f && state.thirst > 35f)
+            state.playerHealth = (state.playerHealth + 0.12f * dt).coerceAtMost(100f)
+        updateWave()
+        if (state.raftBuilt && state.waveSurvived &&
+            distance(state.raftX, state.raftZ, BEACON_X, BEACON_Z) < 0.92f) {
+            state.gameCompleted = true
+            state.message = "Маяк достигнут. Первое испытание пройдено!"
+        }
+        if (state.playerHealth <= 0f) {
+            state.playerHealth = 0f; state.gameOver = true
+            state.message = "Ты потерял сознание. Перезапусти демо, чтобы попробовать снова."
+        }
+    }
+
+    private fun updateWater() {
+        val t = state.elapsedSeconds
+        val amplitude = when {
+            t < 55f -> 0f
+            t < 68f -> 0.45f * ((t - 55f) / 13f)
+            t < 96f -> 1.85f
+            t < 122f -> 1.85f * (1f - (t - 96f) / 26f)
+            else -> 0f
+        }.coerceAtLeast(0f)
+        if (t >= 55f && !state.waveStarted) {
+            state.waveStarted = true
+            state.message = "ОТЛИВ! Большая волна приближается. Уходи на плот!"
+        }
+        water.updateEnvironment(
+            level = -0.35f, seaState = if (t >= 55f) 0.42f else 0.14f,
+            tsunamiAmplitude = amplitude,
+            tsunamiCenter = if (state.waveStarted) water.state.tsunamiCenter else -8f,
+            tsunamiCenterVelocity = if (t >= 55f && t < 122f) 0.42f else 0f
+        )
+    }
+
+    private fun updateRaft(dt: Float, input: FirstGameInput) {
+        if (!state.raftBuilt) return
+        if (state.onRaft) {
+            state.raftVelocityX += input.moveX.coerceIn(-1f, 1f) * 2.1f * dt
+            state.raftVelocityZ -= input.moveY.coerceIn(-1f, 1f) * 2.1f * dt
+        }
+        val hw = 0.82f; val hl = 0.82f + state.raftModules * 0.72f
+        val points = arrayOf(
+            water.sample(state.raftX - hw, state.raftZ - hl),
+            water.sample(state.raftX + hw, state.raftZ - hl),
+            water.sample(state.raftX - hw, state.raftZ + hl),
+            water.sample(state.raftX + hw, state.raftZ + hl)
+        )
+        val avg = points.sumOf { it.surfaceHeight.toDouble() }.toFloat() / 4f
+        val front = (points[0].surfaceHeight + points[1].surfaceHeight) * 0.5f
+        val back = (points[2].surfaceHeight + points[3].surfaceHeight) * 0.5f
+        val left = (points[0].surfaceHeight + points[2].surfaceHeight) * 0.5f
+        val right = (points[1].surfaceHeight + points[3].surfaceHeight) * 0.5f
+        val targetY = avg + 0.10f - state.raftModules * 0.012f
+        val ay = (targetY - state.raftY) * 13f - state.raftVelocityY * 5.2f
+        state.raftVelocityY = (state.raftVelocityY + ay * dt).coerceIn(-2.2f, 2.2f)
+        state.raftY += state.raftVelocityY * dt
+        state.raftPitch += (atan2(front - back, hl * 2f).coerceIn(-0.32f, 0.32f) - state.raftPitch) * min(1f, dt * 5.5f)
+        state.raftRoll += (atan2(left - right, hw * 2f).coerceIn(-0.32f, 0.32f) - state.raftRoll) * min(1f, dt * 5.5f)
+        val crest = points.maxOf { it.tsunamiRidgeFactor }
+        if (crest > 0.18f && water.state.tsunamiAmplitude > 0.5f) {
+            val stability = 1f / (1f + state.raftModules * 0.7f)
+            state.raftVelocityX += WaterMath.TSUNAMI_DIR_X * crest * stability * 0.16f * dt
+            state.raftVelocityZ += WaterMath.TSUNAMI_DIR_Z * crest * stability * 0.16f * dt
+        }
+        state.raftVelocityX *= exp(-1.35f * dt)
+        state.raftVelocityZ *= exp(-1.35f * dt)
+        state.raftX = (state.raftX + state.raftVelocityX * dt).coerceIn(-4.45f, 4.45f)
+        state.raftZ = (state.raftZ + state.raftVelocityZ * dt).coerceIn(-4.45f, 4.45f)
+        if (state.onRaft) {
+            state.playerX = state.raftX; state.playerZ = state.raftZ
+            state.playerY = state.raftY + 0.51f
+        }
+    }
+
+    private fun onLand(x: Float = state.playerX, z: Float = state.playerZ) =
+        (((x + 2.2f) / 2.12f) * ((x + 2.2f) / 2.12f) +
+            ((z + 1.7f) / 1.72f) * ((z + 1.7f) / 1.72f)) <= 0.88f &&
+            water.sample(x, z).surfaceHeight < 0.10f
+
+    private fun updatePlayer(dt: Float, input: FirstGameInput) {
+        if (state.onRaft) {
+            state.playerX = state.raftX; state.playerZ = state.raftZ
+            state.playerY = state.raftY + 0.51f
+            return
+        }
+        val mx = input.moveX.coerceIn(-1f, 1f)
+        val mz = -input.moveY.coerceIn(-1f, 1f)
+        val magnitude = sqrt(mx * mx + mz * mz).coerceAtMost(1f)
+        val swimming = !onLand()
+        val speed = if (swimming) 1.15f else 2.05f
+        state.playerX = (state.playerX + mx * speed * dt).coerceIn(-4.6f, 4.6f)
+        state.playerZ = (state.playerZ + mz * speed * dt).coerceIn(-4.6f, 4.6f)
+        state.playerY = if (onLand()) 0.48f else water.sample(state.playerX, state.playerZ).surfaceHeight + 0.08f
+        if (swimming) {
+            val drainRate = if (magnitude > 0.05f) 4.8f else 1.2f
+            state.stamina = (state.stamina - drainRate * dt).coerceAtLeast(0f)
+        } else {
+            state.stamina = (state.stamina + 8.5f * dt).coerceAtMost(100f)
+        }
+        if (swimming && state.stamina <= 0f) state.playerHealth -= 5.5f * dt
+    }
+
+    private fun onLand() = onLand(state.playerX, state.playerZ)
+
+    private fun updateEnemy(dt: Float) {
+        if (state.enemyHealth <= 0f || state.onRaft) return
+        state.enemyAttackCooldown = (state.enemyAttackCooldown - dt).coerceAtLeast(0f)
+        val d = distance(state.enemyX, state.enemyZ, state.playerX, state.playerZ)
+        if (d > 3.5f) return
+        if (d > 0.72f) {
+            val inv = 1f / max(d, 0.001f)
+            state.enemyX += (state.playerX - state.enemyX) * inv * 0.48f * dt
+            state.enemyZ += (state.playerZ - state.enemyZ) * inv * 0.48f * dt
+        } else if (state.enemyAttackCooldown <= 0f) {
+            state.playerHealth -= 6.5f
+            state.enemyAttackCooldown = 1.15f
+            state.message = "Мародёр атакует! Отступи и нанеси ответный удар."
+        }
+    }
+
+    private fun updateWave() {
+        val t = state.elapsedSeconds
+        if (t in 68f..98f && !state.onRaft) {
+            state.playerHealth -= 1.35f * FIXED_STEP
+            state.stamina = (state.stamina - 2.8f * FIXED_STEP).coerceAtLeast(0f)
+            state.message = "ШТОРМОВОЙ ВАЛ! Держись за опору или забирайся на плот."
+        } else if (t in 68f..98f && state.onRaft && state.raftModules == 0) {
+            state.playerHealth -= 0.18f * FIXED_STEP
+        }
+        if (t > 99f && !state.waveSurvived && state.playerHealth > 0f) {
+            state.waveSurvived = state.raftBuilt && (state.onRaft || state.raftModules > 0)
+            state.message = if (state.waveSurvived) "Волна прошла. Теперь доберись до сигнального маяка."
+                else "Волна отступила. Плот ещё можно построить и добраться до маяка."
+        }
+    }
+
+    fun attack(): Boolean {
+        if (state.gameOver || state.enemyHealth <= 0f || state.playerAttackCooldown > 0f) return false
+        if (distance(state.playerX, state.playerZ, state.enemyX, state.enemyZ) > 1.42f) {
+            state.message = "Мародёр слишком далеко."; return false
+        }
+        state.enemyHealth = (state.enemyHealth - 24f).coerceAtLeast(0f)
+        state.playerAttackCooldown = 0.42f
+        if (state.enemyHealth <= 0f) {
+            state.wood += 2; state.food += 1
+            state.message = "Мародёр повержен. Ты забрал 2 древесины и припасы."
+        } else state.message = "Удар! У мародёра осталось " + state.enemyHealth.toInt() + " здоровья."
+        return true
+    }
+
+    fun interact(): Boolean {
+        if (state.gameOver) return false
+        if (state.onRaft) {
+            state.onRaft = false
+            state.playerX = (state.raftX - 0.92f).coerceIn(-4.5f, 4.5f)
+            state.playerZ = state.raftZ
+            state.playerY = if (onLand()) 0.48f else water.sample(state.playerX, state.playerZ).surfaceHeight + 0.08f
+            state.message = "Ты спрыгнул с плота."; return true
+        }
+        if (state.raftBuilt && distance(state.playerX, state.playerZ, state.raftX, state.raftZ) < 1.55f) {
+            state.onRaft = true; state.playerX = state.raftX; state.playerZ = state.raftZ
+            state.playerY = state.raftY + 0.51f
+            state.message = "Ты на плоту. Джойстик теперь управляет его движением."; return true
+        }
+        if (state.enemyHealth > 0f && distance(state.playerX, state.playerZ, state.enemyX, state.enemyZ) < 1.05f) {
+            state.message = "Сначала отбейся от мародёра."; return false
+        }
+        if (state.driftwoodAvailable && distance(state.playerX, state.playerZ, -3.45f, -2.55f) < 1.18f) {
+            state.driftwoodAvailable = false; state.wood += 5
+            state.message = "Собрано 5 единиц плавника."; return true
+        }
+        if (state.berriesAvailable && distance(state.playerX, state.playerZ, -1.05f, -2.75f) < 1.15f) {
+            state.berriesAvailable = false; state.food += 2
+            state.message = "Собраны ягоды: +2 еды."; return true
+        }
+        if (state.waterBarrelAvailable && distance(state.playerX, state.playerZ, -3.25f, -0.62f) < 0.78f) {
+            state.waterBarrelAvailable = false; state.cleanWater += 2
+            state.message = "Найдена чистая вода: +2 запаса."; return true
+        }
+        if (state.gardenBuilt && distance(state.playerX, state.playerZ, -2.15f, -0.62f) < 1.35f) {
+            if (state.gardenGrowth >= 1f) {
+                state.food += 3; state.gardenGrowth = 0f; state.gardenWatered = false
+                state.message = "Урожай собран: +3 еды. Грядку можно полить снова."; return true
+            }
+            if (!state.gardenWatered && state.cleanWater > 0) {
+                state.cleanWater--; state.gardenWatered = true
+                state.message = "Грядка полита. Урожай созреет примерно за 90 секунд."; return true
+            }
+            state.message = if (state.gardenWatered) "Растения растут: " + (state.gardenGrowth * 100).toInt() + "%."
+                else "Нужна чистая вода для полива."
+            return false
+        }
+        state.message = "Рядом нет доступного объекта. Подойди ближе."; return false
+    }
+
+    fun build(): Boolean {
+        if (state.gameOver) return false
+        if (state.onRaft) {
+            if (state.raftModules >= 2) { state.message = "Плот уже расширен до предела демо."; return false }
+            if (state.wood < 2) { state.message = "Для модуля нужно 2 древесины."; return false }
+            state.wood -= 2; state.raftModules++
+            state.message = "Добавлен плавучий модуль. Плот стал устойчивее."; return true
+        }
+        if (!state.raftBuilt && distance(state.playerX, state.playerZ, 0.62f, -0.18f) < 2.75f) {
+            if (state.wood < 3) { state.message = "Для плота нужно 3 древесины."; return false }
+            state.wood -= 3; state.raftBuilt = true
+            state.raftY = water.sample(state.raftX, state.raftZ).surfaceHeight + 0.08f
+            state.message = "Плот построен. Подойди и нажми «Действие», чтобы забраться."; return true
+        }
+        if (onLand() && !state.gardenBuilt && distance(state.playerX, state.playerZ, -2.15f, -0.62f) < 2f) {
+            if (state.wood < 2) { state.message = "Для грядки нужно 2 древесины."; return false }
+            state.wood -= 2; state.gardenBuilt = true
+            state.message = "Грядка установлена. Нажми «Действие» рядом с ней, чтобы полить."; return true
+        }
+        state.message = if (state.raftBuilt && !state.onRaft) "Для расширения плота нужно подняться на него."
+            else "Подойди к береговой площадке для плота или к месту грядки."
+        return false
+    }
+
+    fun eat(): Boolean {
+        if (state.food <= 0 || state.hunger >= 96f) {
+            state.message = if (state.food <= 0) "Еды нет." else "Ты пока не голоден."; return false
+        }
+        state.food--; state.hunger = (state.hunger + 34f).coerceAtMost(100f)
+        state.message = "Ты поел. Голод уменьшился."; return true
+    }
+
+    fun drink(): Boolean {
+        if (state.cleanWater <= 0 || state.thirst >= 96f) {
+            state.message = if (state.cleanWater <= 0) "Чистой воды нет." else "Жажда пока не мучает."; return false
+        }
+        state.cleanWater--; state.thirst = (state.thirst + 42f).coerceAtMost(100f)
+        state.message = "Ты выпил чистую воду."; return true
+    }
+
+    fun applyOfflineProgress(seconds: Float) {
+        if (!seconds.isFinite() || seconds <= 0f || state.gameOver || state.gameCompleted) return
+        val elapsed = seconds.coerceIn(0f, 6f * 60f * 60f)
+        val previousWorldTime = state.elapsedSeconds
+        state.elapsedSeconds += elapsed
+        state.hunger = (state.hunger - elapsed * 0.022f).coerceAtLeast(0f)
+        state.thirst = (state.thirst - elapsed * 0.038f).coerceAtLeast(0f)
+        if (state.hunger <= 0f) state.playerHealth -= elapsed * 0.001f
+        if (state.thirst <= 0f) state.playerHealth -= elapsed * 0.0018f
+        val exposedSeconds = (min(state.elapsedSeconds, 98f) - max(previousWorldTime, 68f)).coerceAtLeast(0f)
+        if (!state.onRaft) {
+            state.playerHealth -= exposedSeconds * 1.35f
+            state.stamina = (state.stamina - exposedSeconds * 2.8f).coerceAtLeast(0f)
+        } else if (state.raftModules == 0) {
+            state.playerHealth -= exposedSeconds * 0.18f
+        }
+        if (state.gardenBuilt && state.gardenWatered)
+            state.gardenGrowth = (state.gardenGrowth + elapsed / 90f).coerceAtMost(1f)
+        val activeWaveSeconds = (min(state.elapsedSeconds, 122f) - max(previousWorldTime, 55f)).coerceAtLeast(0f)
+        val t = state.elapsedSeconds
+        val amplitude = when {
+            t < 55f -> 0f
+            t < 68f -> 0.45f * ((t - 55f) / 13f)
+            t < 96f -> 1.85f
+            t < 122f -> 1.85f * (1f - (t - 96f) / 26f)
+            else -> 0f
+        }.coerceAtLeast(0f)
+        val oldWater = water.state
+        water.reset(oldWater.copy(
+            seaState = if (t >= 55f) 0.62f else 0.32f,
+            tsunamiAmplitude = amplitude,
+            tsunamiCenter = oldWater.tsunamiCenter + activeWaveSeconds * 0.42f,
+            tsunamiCenterVelocity = if (t >= 55f && t < 122f) 0.42f else 0f,
+            simulationTimeSeconds = oldWater.simulationTimeSeconds + elapsed
+        ))
+        if (t >= 55f) state.waveStarted = true
+        if (t > 99f && !state.waveSurvived && state.playerHealth > 0f)
+            state.waveSurvived = state.raftBuilt && (state.onRaft || state.raftModules > 0)
+        state.playerHealth = state.playerHealth.coerceAtLeast(0f)
+        if (state.playerHealth <= 0f) {
+            state.gameOver = true; state.message = "Во время отсутствия ты потерял сознание. Начни новое прохождение."
+        } else if (elapsed > 60f) state.message = "Мир жил дальше, пока тебя не было."
+    }
+
+    fun objectiveText(): String = when {
+        state.gameOver -> "ПОРАЖЕНИЕ · начни заново"
+        state.gameCompleted -> "ДЕМО ПРОЙДЕНО · маяк достигнут"
+        state.enemyHealth > 0f -> "1/4 · Отбейся от мародёра"
+        state.wood < 3 && !state.raftBuilt -> "2/4 · Собери древесину у берега"
+        !state.raftBuilt -> "2/4 · Построй плот (3 дерева)"
+        !state.onRaft && !state.waveSurvived -> "3/4 · Поднимись на плот до прихода волны"
+        state.elapsedSeconds < 99f && !state.waveSurvived -> "3/4 · Переживи большую волну"
+        !state.waveSurvived -> "3/4 · Построй и займи плот"
+        else -> "4/4 · Доберись на плоту до сигнального маяка"
+    }
+
+    fun waveStatus(): String = when {
+        state.elapsedSeconds < 55f -> "Штиль · волна через " + max(0, (55f - state.elapsedSeconds).toInt()) + " с"
+        state.elapsedSeconds < 68f -> "ОТЛИВ · готовься к большой волне"
+        state.elapsedSeconds < 99f -> "ОПАСНОСТЬ · большая волна"
+        else -> "Волна прошла"
+    }
+}
+@@@END
 @@@FILE {"path":"app/src/main/java/com/ella/ai/MainActivity.kt","final_newline":true}
 package com.ella.ai
 
@@ -10381,6 +11214,9 @@ class MainActivity : Activity() {
 
     private fun showAppMenu(anchor: View) {
         android.widget.PopupMenu(this, anchor).apply {
+            menu.add("Первое демо игры · Мелководье").setOnMenuItemClickListener {
+                startActivity(Intent(this@MainActivity, FirstGameDemoActivity::class.java)); true
+            }
             menu.add("ELLA ENGINE Studio").setOnMenuItemClickListener {
                 startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)); true
             }
@@ -12534,7 +13370,7 @@ object NativeEngineBridge {
     external fun nativeSetObjectTexture(objectId: Int, width: Int, height: Int, rgba: ByteArray): Boolean
     external fun nativeSetObjectEmission(objectId: Int, red: Float, green: Float, blue: Float, intensity: Float)
     external fun nativeSetPointLight(x: Float, y: Float, z: Float, red: Float, green: Float, blue: Float, intensity: Float, enabled: Boolean)
-    external fun nativeSetWater(enabled: Boolean, level: Float, seaState: Float, tsunami: Float, tsunamiCenter: Float)
+    external fun nativeSetWater(enabled: Boolean, level: Float, seaState: Float, tsunami: Float, tsunamiCenter: Float, simulationTime: Float)
     external fun nativeSetCameraMode(orthographic: Boolean)
     external fun nativeSpawnSplash(x: Float, y: Float, z: Float, strength: Float, count: Int)
     external fun nativeSetRaftInfluence(x: Float, z: Float, radius: Float, strength: Float)
@@ -14101,14 +14937,27 @@ internal class TransformGizmoView(
 @@@FILE {"path":"app/src/main/java/com/ella/ai/WaterMath.kt","final_newline":true}
 package com.ella.ai
 
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * CPU mirror of the water vertex shader height field, used by floating body physics.
- * Distance amplitude fade of the two shortest swells is omitted: physics only samples
- * near the player, where the shader fade is ~1.
+ * Camera-independent CPU water profile used by future gameplay queries.
+ * Vulkan mirrors this profile when render-only detail fade is 1 and raft depression is disabled.
  */
+data class WaterSample(
+    val surfaceHeight: Float,
+    val displacement: Float,
+    val slopeX: Float,
+    val slopeZ: Float,
+    val normalX: Float,
+    val normalY: Float,
+    val normalZ: Float,
+    val verticalVelocity: Float,
+    val tsunamiRidgeFactor: Float
+)
+
 object WaterMath {
     private val WAVES = arrayOf(
         floatArrayOf(0.958f, 0.287f, 0.070f, 1.80f, 4.712f),
@@ -14117,43 +14966,249 @@ object WaterMath {
         floatArrayOf(0.857f, -0.514f, 0.010f, 0.32f, 9.425f),
         floatArrayOf(0.196f, 0.981f, 0.004f, 0.18f, 12.566f)
     )
+
     const val TSUNAMI_DIR_X = 0.92f
     const val TSUNAMI_DIR_Z = 0.39f
     const val RIDGE_WIDTH = 26f
     const val TROUGH_WIDTH = 30f
     const val TROUGH_AHEAD = 45f
     const val TRAIN_SPAN = 240f
+    const val SLOPE_STEP = 0.02f
+    const val DEFAULT_TSUNAMI_CENTER_SPEED = 14f
 
     private fun sq(v: Float) = v * v
+    private fun safeTime(value: Float) = if (value.isFinite()) value else 0f
+    private fun safeCenter(value: Float) = if (value.isFinite()) value else -160f
 
+    /** Vertical displacement relative to the configured base water level. */
     fun height(x: Float, z: Float, t: Float, sea: Float, tsunami: Float, center: Float): Float {
-        val amp = sea * 3f
-        val spd = 0.6f + 0.9f * sea
+        val safeSea = WaterSurface.sanitizeSea(sea)
+        val safeTsunami = WaterSurface.sanitizeTsunami(tsunami)
+        val time = safeTime(t)
+        val waveCenter = safeCenter(center)
+        val amp = safeSea * 3f
+        val speed = 0.6f + 0.9f * safeSea
         var h = 0f
-        for (w in WAVES) {
-            val k = 6.2831853f / w[3]
-            h += w[2] * amp * sin(k * (w[0] * x + w[1] * z) - w[4] * spd * t)
+        for (wave in WAVES) {
+            val k = 6.2831853f / wave[3]
+            h += wave[2] * amp * sin(k * (wave[0] * x + wave[1] * z) - wave[4] * speed * time)
         }
-        if (tsunami > 0f) {
+        if (safeTsunami > 0f) {
             val s = TSUNAMI_DIR_X * x + TSUNAMI_DIR_Z * z
-            for (k in -1..1) {
-                val c = center + k * TRAIN_SPAN
-                h += tsunami * (exp(-sq((s - c) / RIDGE_WIDTH)) - 0.25f * exp(-sq((s - c - TROUGH_AHEAD) / TROUGH_WIDTH)))
+            for (offset in -1..1) {
+                val crest = waveCenter + offset * TRAIN_SPAN
+                h += safeTsunami * (
+                    exp(-sq((s - crest) / RIDGE_WIDTH)) -
+                        0.25f * exp(-sq((s - crest - TROUGH_AHEAD) / TROUGH_WIDTH))
+                    )
             }
         }
         return h
     }
 
+    /** Surface gradient using the same central-difference step as water.vert. */
     fun slope(x: Float, z: Float, t: Float, sea: Float, tsunami: Float, center: Float): Pair<Float, Float> {
-        val e = 0.02f
+        val e = SLOPE_STEP
         val hx = height(x + e, z, t, sea, tsunami, center) - height(x - e, z, t, sea, tsunami, center)
         val hz = height(x, z + e, t, sea, tsunami, center) - height(x, z - e, t, sea, tsunami, center)
         return Pair(hx / (2f * e), hz / (2f * e))
     }
 
+    /** Analytic vertical surface velocity; centerVelocity is in world units per second. */
+    fun verticalVelocity(
+        x: Float, z: Float, t: Float, sea: Float, tsunami: Float, center: Float,
+        centerVelocity: Float = 0f
+    ): Float {
+        val safeSea = WaterSurface.sanitizeSea(sea)
+        val safeTsunami = WaterSurface.sanitizeTsunami(tsunami)
+        val time = safeTime(t)
+        val waveCenter = safeCenter(center)
+        val centerSpeed = if (centerVelocity.isFinite()) centerVelocity else 0f
+        val amp = safeSea * 3f
+        val speed = 0.6f + 0.9f * safeSea
+        var velocity = 0f
+
+        for (wave in WAVES) {
+            val k = 6.2831853f / wave[3]
+            val phase = k * (wave[0] * x + wave[1] * z) - wave[4] * speed * time
+            velocity -= wave[2] * amp * wave[4] * speed * cos(phase)
+        }
+
+        if (safeTsunami > 0f && centerSpeed != 0f) {
+            val s = TSUNAMI_DIR_X * x + TSUNAMI_DIR_Z * z
+            for (offset in -1..1) {
+                val crest = waveCenter + offset * TRAIN_SPAN
+                val ridgeDelta = s - crest
+                val troughDelta = s - crest - TROUGH_AHEAD
+                val ridge = exp(-sq(ridgeDelta / RIDGE_WIDTH))
+                val trough = exp(-sq(troughDelta / TROUGH_WIDTH))
+                val ridgeVelocity = ridge * 2f * ridgeDelta / (RIDGE_WIDTH * RIDGE_WIDTH) * centerSpeed
+                val troughVelocity = trough * 2f * troughDelta / (TROUGH_WIDTH * TROUGH_WIDTH) * centerSpeed
+                velocity += safeTsunami * (ridgeVelocity - 0.25f * troughVelocity)
+            }
+        }
+        return velocity
+    }
+
+    /** Complete CPU surface query; this is not a rigid-body or fluid solver. */
+    fun sample(
+        x: Float, z: Float, t: Float, level: Float, sea: Float, tsunami: Float, center: Float,
+        centerVelocity: Float = 0f
+    ): WaterSample {
+        val safeLevel = WaterSurface.sanitizeLevel(level)
+        val displacement = height(x, z, t, sea, tsunami, center)
+        val (slopeX, slopeZ) = slope(x, z, t, sea, tsunami, center)
+        val normalLength = sqrt(slopeX * slopeX + 1f + slopeZ * slopeZ)
+        return WaterSample(
+            surfaceHeight = safeLevel + displacement,
+            displacement = displacement,
+            slopeX = slopeX,
+            slopeZ = slopeZ,
+            normalX = -slopeX / normalLength,
+            normalY = 1f / normalLength,
+            normalZ = -slopeZ / normalLength,
+            verticalVelocity = verticalVelocity(x, z, t, sea, tsunami, center, centerVelocity),
+            tsunamiRidgeFactor = ridgeFactor(x, z, center)
+        )
+    }
+
     fun ridgeFactor(x: Float, z: Float, center: Float): Float {
         val s = TSUNAMI_DIR_X * x + TSUNAMI_DIR_Z * z
-        return exp(-sq((s - center) / RIDGE_WIDTH))
+        return exp(-sq((s - safeCenter(center)) / RIDGE_WIDTH))
+    }
+}
+@@@END
+@@@FILE {"path":"app/src/main/java/com/ella/ai/WaterRuntime.kt","final_newline":false}
+package com.ella.ai
+
+/**
+ * Immutable gameplay-facing water configuration and simulation snapshot.
+ *
+ * This API is deliberately independent of Vulkan and can be queried by physics,
+ * character and world-simulation code without touching the renderer.
+ */
+data class WaterState(
+    val level: Float = WaterSurface.DEFAULT_LEVEL,
+    val seaState: Float = WaterSurface.DEFAULT_SEA,
+    val tsunamiAmplitude: Float = 0f,
+    val tsunamiCenter: Float = -160f,
+    val tsunamiCenterVelocity: Float = WaterMath.DEFAULT_TSUNAMI_CENTER_SPEED,
+    val simulationTimeSeconds: Double = 0.0
+) {
+    /** Replace invalid external values with safe defaults before simulation or queries. */
+    fun normalized(): WaterState = copy(
+        level = WaterSurface.sanitizeLevel(level),
+        seaState = WaterSurface.sanitizeSea(seaState),
+        tsunamiAmplitude = WaterSurface.sanitizeTsunami(tsunamiAmplitude),
+        tsunamiCenter = if (tsunamiCenter.isFinite()) tsunamiCenter else -160f,
+        tsunamiCenterVelocity = if (tsunamiCenterVelocity.isFinite()) tsunamiCenterVelocity else 0f,
+        simulationTimeSeconds = if (simulationTimeSeconds.isFinite() && simulationTimeSeconds >= 0.0) {
+            simulationTimeSeconds
+        } else {
+            0.0
+        }
+    )
+
+    /** Deterministic world-space surface query for this exact state snapshot. */
+    fun sample(x: Float, z: Float): WaterSample {
+        val safe = normalized()
+        val time = safe.simulationTimeSeconds.toFloat().let { if (it.isFinite()) it else 0f }
+        return WaterMath.sample(
+            x = x,
+            z = z,
+            t = time,
+            level = safe.level,
+            sea = safe.seaState,
+            tsunami = safe.tsunamiAmplitude,
+            center = safe.tsunamiCenter,
+            centerVelocity = safe.tsunamiCenterVelocity
+        )
+    }
+}
+
+/**
+ * Small deterministic fixed-step clock for gameplay water state.
+ *
+ * A caller owns and advances this runtime from its simulation loop. It is not tied
+ * to frame rendering; rendering may read [state] and [interpolationAlpha] separately.
+ * Excess frame time beyond maxCatchUpSteps is discarded and counted to prevent a
+ * spiral of death after pauses or long stalls.
+ */
+class WaterRuntime(
+    initialState: WaterState = WaterState(),
+    val fixedDeltaSeconds: Float = 1f / 60f,
+    val maxCatchUpSteps: Int = 5
+) {
+    init {
+        require(fixedDeltaSeconds.isFinite() && fixedDeltaSeconds > 0f) {
+            "fixedDeltaSeconds must be finite and greater than zero"
+        }
+        require(maxCatchUpSteps > 0) { "maxCatchUpSteps must be greater than zero" }
+    }
+
+    var state: WaterState = initialState.normalized()
+        private set
+
+    var interpolationAlpha: Float = 0f
+        private set
+
+    var droppedTimeSeconds: Double = 0.0
+        private set
+
+    private var accumulatorSeconds = 0.0
+
+    /** Advance by wall/simulation-loop delta; returns the number of fixed steps run. */
+    fun advance(realDeltaSeconds: Float): Int {
+        if (!realDeltaSeconds.isFinite() || realDeltaSeconds <= 0f) return 0
+
+        val fixed = fixedDeltaSeconds.toDouble()
+        val incoming = realDeltaSeconds.toDouble()
+        val accepted = fixed * maxCatchUpSteps
+        if (incoming > accepted) droppedTimeSeconds += incoming - accepted
+        accumulatorSeconds += minOf(incoming, accepted)
+
+        var steps = 0
+        while (accumulatorSeconds + 1e-12 >= fixed && steps < maxCatchUpSteps) {
+            val nextTime = state.simulationTimeSeconds + fixed
+            val nextCenter = state.tsunamiCenter +
+                state.tsunamiCenterVelocity * fixedDeltaSeconds
+            state = state.copy(
+                simulationTimeSeconds = nextTime,
+                tsunamiCenter = nextCenter
+            ).normalized()
+            accumulatorSeconds -= fixed
+            steps += 1
+        }
+        interpolationAlpha = (accumulatorSeconds / fixed).coerceIn(0.0, 1.0).toFloat()
+        return steps
+    }
+
+    /** Change water parameters without resetting the fixed-step clock. */
+    fun updateEnvironment(
+        level: Float = state.level,
+        seaState: Float = state.seaState,
+        tsunamiAmplitude: Float = state.tsunamiAmplitude,
+        tsunamiCenter: Float = state.tsunamiCenter,
+        tsunamiCenterVelocity: Float = state.tsunamiCenterVelocity
+    ) {
+        state = state.copy(
+            level = level,
+            seaState = seaState,
+            tsunamiAmplitude = tsunamiAmplitude,
+            tsunamiCenter = tsunamiCenter,
+            tsunamiCenterVelocity = tsunamiCenterVelocity
+        ).normalized()
+    }
+
+    /** Query the latest committed fixed-step state, never an interpolated render state. */
+    fun sample(x: Float, z: Float): WaterSample = state.sample(x, z)
+
+    /** Start a new simulation timeline and clear any accumulated frame remainder. */
+    fun reset(nextState: WaterState = WaterState()) {
+        state = nextState.normalized()
+        accumulatorSeconds = 0.0
+        interpolationAlpha = 0f
+        droppedTimeSeconds = 0.0
     }
 }
 @@@END
@@ -14562,6 +15617,13 @@ const vec4 W2 = vec4(-0.371, 0.928, 0.030, 0.55);
 const vec4 W3 = vec4(0.857, -0.514, 0.010, 0.32);
 const vec4 W4 = vec4(0.196, 0.981, 0.004, 0.18);
 
+// Keep these environment constants in sync with WaterMath.kt (checked in CI).
+const vec2 TSUNAMI_DIRECTION = vec2(0.92, 0.39);
+const float TSUNAMI_RIDGE_WIDTH = 26.0;
+const float TSUNAMI_TROUGH_WIDTH = 30.0;
+const float TSUNAMI_TROUGH_AHEAD = 45.0;
+const float TSUNAMI_TRAIN_SPAN = 240.0;
+
 float waveH(vec2 p, vec4 w, float t, float speed, float amp) {
     float k = 6.2831853 / w.w;
     float th = k * dot(w.xy, p) - speed * t;
@@ -14576,15 +15638,14 @@ float sumH(vec2 p, float t, float fade, float amp, float spd) {
 
 float tsunamiH(vec2 p) {
     if (u.tsunami <= 0.0) return 0.0;
-    vec2 dir = vec2(0.92, 0.39);
-    float s = dot(p, dir);
+    float s = dot(p, TSUNAMI_DIRECTION);
     // Periodic train of ridges: as one leaves the domain the next enters, so the
     // travelling wave never pops; the trough sits ahead of the crest (water recedes first).
     float h = 0.0;
     for (int k = -1; k <= 1; ++k) {
-        float c = u.tsunamiCenter + float(k) * 240.0;
-        float ridge = exp(-pow((s - c) / 26.0, 2.0));
-        float trough = exp(-pow((s - c - 45.0) / 30.0, 2.0));
+        float c = u.tsunamiCenter + float(k) * TSUNAMI_TRAIN_SPAN;
+        float ridge = exp(-pow((s - c) / TSUNAMI_RIDGE_WIDTH, 2.0));
+        float trough = exp(-pow((s - c - TSUNAMI_TROUGH_AHEAD) / TSUNAMI_TROUGH_WIDTH, 2.0));
         h += ridge - 0.25 * trough;
     }
     return u.tsunami * h;
@@ -14592,7 +15653,7 @@ float tsunamiH(vec2 p) {
 
 float totalH(vec2 p, float t, float fade, float amp, float spd) {
     float h = sumH(p, t, fade, amp, spd) + tsunamiH(p);
-    // Hull displacement: water dips around the raft so it sits in the surface, not on it.
+    // Render-only hull depression. Gameplay WaterSample deliberately excludes this modifier.
     float d = length(p - u.raftInfluence.xy);
     h -= u.raftInfluence.w * exp(-pow(d / max(u.raftInfluence.z, 0.1), 2.0));
     return h;
@@ -14602,7 +15663,8 @@ void main() {
     vec2 p = inPos.xz + u.gridOrigin;
     float t = u.time;
     float dist = length(u.camPos.xyz - vec3(p.x, u.level, p.y));
-    // Amplitude LOD: suppress sub-pixel detail waves with distance, as in the reference render.
+    // Render-only LOD: physical WaterMath uses full detail; near-field parity is exact at fade=1.
+    // Distant visual water intentionally suppresses the two shortest ripples to avoid aliasing.
     float fade = 1.0 - clamp((dist - 6.0) / 25.0, 0.0, 0.9);
     float amp = u.seaState * 3.0;
     float spd = mix(0.6, 1.5, u.seaState);
@@ -14688,6 +15750,76 @@ class AutonomousWorkflowStatusTest {
     }
     @Test fun unknownCompletedConclusionFailsSafely() {
         assertEquals("FAILED", AutonomousWorkflowStatus.terminalState("completed", ""))
+    }
+}
+@@@END
+@@@FILE {"path":"app/src/test/java/com/ella/ai/FirstGameSimulationTest.kt","final_newline":true}
+package com.ella.ai
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class FirstGameSimulationTest {
+    @Test fun movementIsDeterministic() {
+        val a=FirstGameSimulation(); val b=FirstGameSimulation()
+        repeat(60) { a.advance(1f/60f,FirstGameInput(moveX=1f)); b.advance(1f/60f,FirstGameInput(moveX=1f)) }
+        assertEquals(a.state.playerX,b.state.playerX,1e-6f); assertTrue(a.state.playerX > -2.65f)
+    }
+    @Test fun raiderDropsSuppliesAfterThreeHits() {
+        val s=FirstGameSimulation(); s.state.playerX=-0.72f; s.state.playerZ=-1.55f
+        repeat(3) { if(it>0)repeat(5){s.advance(0.1f)}; assertTrue(s.attack()) }
+        assertEquals(0f,s.state.enemyHealth,0f); assertEquals(2,s.state.wood); assertEquals(2,s.state.food)
+    }
+    @Test fun driftwoodPaysForRaftAndModule() {
+        val s=FirstGameSimulation(); s.state.enemyHealth=0f
+        s.state.playerX=-3.45f; s.state.playerZ=-2.55f
+        assertTrue(s.interact()); assertEquals(5,s.state.wood)
+        s.state.playerX=0f; s.state.playerZ=-0.18f
+        assertTrue(s.build()); assertEquals(2,s.state.wood)
+        s.state.onRaft=true; assertTrue(s.build()); assertEquals(1,s.state.raftModules); assertEquals(0,s.state.wood)
+    }
+    @Test fun buoyancyRemainsFinite() {
+        val s=FirstGameSimulation(); s.state.raftBuilt=true
+        repeat(240){s.advance(1f/60f)}
+        assertTrue(s.state.raftY.isFinite()); assertTrue(s.state.raftPitch.isFinite()); assertTrue(s.state.raftRoll.isFinite())
+        assertTrue(s.state.raftY in -3f..3f)
+    }
+    @Test fun foodAndWaterRestoreNeeds() {
+        val s=FirstGameSimulation(); s.state.hunger=40f; s.state.thirst=40f
+        assertTrue(s.eat()); assertTrue(s.drink()); assertTrue(s.state.hunger>40f); assertTrue(s.state.thirst>40f)
+        val before=s.state.hunger; repeat(600){s.advance(1f/60f)}; assertTrue(s.state.hunger<before)
+    }
+    @Test fun farmNeedsWaterAndCanBeHarvested() {
+        val s=FirstGameSimulation(); s.state.enemyHealth=0f; s.state.playerX=-2.15f; s.state.playerZ=-0.62f; s.state.wood=2
+        assertTrue(s.build()); assertTrue(s.interact())
+        repeat(5400){s.advance(1f/60f)}
+        assertEquals(1f,s.state.gardenGrowth,1e-4f); val food=s.state.food
+        assertTrue(s.interact()); assertEquals(food+3,s.state.food)
+    }
+    @Test fun occupiedRaftSurvivesWave() {
+        val s=FirstGameSimulation(); s.state.raftBuilt=true; s.state.raftModules=1; s.state.onRaft=true
+        s.state.elapsedSeconds=54.9f
+        repeat(3000){s.advance(1f/60f)}
+        assertTrue(s.state.waveStarted); assertTrue(s.state.waveSurvived); assertTrue(s.state.playerHealth>0f)
+    }
+    @Test fun offlineWorldProgresses() {
+        val s=FirstGameSimulation(); s.state.gardenBuilt=true; s.state.gardenWatered=true
+        s.applyOfflineProgress(90f)
+        assertEquals(1f,s.state.gardenGrowth,1e-5f); assertTrue(s.state.hunger<100f); assertTrue(s.state.thirst<100f)
+    }
+    @Test fun invalidDeltasAreIgnored() {
+        val s=FirstGameSimulation(); val x=s.state.playerX
+        s.advance(Float.NaN,FirstGameInput(moveX=1f)); s.advance(Float.POSITIVE_INFINITY,FirstGameInput(moveX=1f)); s.advance(-1f,FirstGameInput(moveX=1f))
+        assertEquals(x,s.state.playerX,0f); assertFalse(s.state.gameOver)
+    }
+    @Test fun idleSwimmingConsumesStaminaAndZeroStaminaCausesDrowningDamage() {
+        val s=FirstGameSimulation(); s.state.playerX=4.2f; s.state.playerZ=4.2f; s.state.stamina=10f
+        repeat(60) { s.advance(1f/60f) }
+        assertTrue(s.state.stamina < 10f)
+        s.state.stamina=0f
+        val health=s.state.playerHealth
+        repeat(60) { s.advance(1f/60f) }
+        assertTrue(s.state.playerHealth < health)
     }
 }
 @@@END
@@ -15281,6 +16413,8 @@ package com.ella.ai
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 class WaterMathTest {
     @Test fun calmSeaWithoutTsunamiIsGlass() {
@@ -15288,25 +16422,150 @@ class WaterMathTest {
     }
 
     @Test fun tsunamiRidgeIsHigherThanFarWater() {
-        val center = 0f
-        val atRidge = WaterMath.height(0f, 0f, 0f, 0f, 9f, center)
-        val far = WaterMath.height(80f, 0f, 0f, 0f, 9f, center)
+        val atRidge = WaterMath.height(0f, 0f, 0f, 0f, 9f, 0f)
+        val far = WaterMath.height(80f, 0f, 0f, 0f, 9f, 0f)
         assertTrue(atRidge > 5f)
         assertTrue(far < 1f)
     }
 
     @Test fun troughAheadOfCrestRecedesWater() {
-        // Trough centre sits 45 m ahead of the ridge along the travel axis.
         val x = 45f * WaterMath.TSUNAMI_DIR_X
         val z = 45f * WaterMath.TSUNAMI_DIR_Z
-        val h = WaterMath.height(x, z, 0f, 0f, 9f, 0f)
-        assertTrue(h < 0f)
+        assertTrue(WaterMath.height(x, z, 0f, 0f, 9f, 0f) < 0f)
     }
 
     @Test fun heightIsContinuousInTime() {
         val a = WaterMath.height(1f, 2f, 10f, 0.7f, 6f, 20f)
         val b = WaterMath.height(1f, 2f, 10.001f, 0.7f, 6f, 20f)
-        assertTrue(kotlin.math.abs(a - b) < 0.05f)
+        assertTrue(abs(a - b) < 0.05f)
+    }
+
+    @Test fun sampleReturnsAbsoluteHeightAndUnitNormal() {
+        val sample = WaterMath.sample(2.5f, -4f, 3f, -0.35f, 0.7f, 4f, 10f)
+        assertEquals(-0.35f + WaterMath.height(2.5f, -4f, 3f, 0.7f, 4f, 10f), sample.surfaceHeight, 1e-6f)
+        val normalLength = sqrt(sample.normalX * sample.normalX + sample.normalY * sample.normalY + sample.normalZ * sample.normalZ)
+        assertEquals(1f, normalLength, 1e-5f)
+        assertTrue(sample.normalY > 0f)
+    }
+
+    @Test fun slopeUsesTheShaderCentralDifferenceStep() {
+        val x = 1.2f; val z = -0.8f; val t = 5f; val sea = 0.6f; val tsunami = 3f; val center = 12f
+        val e = WaterMath.SLOPE_STEP
+        val expectedX = (WaterMath.height(x + e, z, t, sea, tsunami, center) - WaterMath.height(x - e, z, t, sea, tsunami, center)) / (2f * e)
+        val expectedZ = (WaterMath.height(x, z + e, t, sea, tsunami, center) - WaterMath.height(x, z - e, t, sea, tsunami, center)) / (2f * e)
+        val slope = WaterMath.slope(x, z, t, sea, tsunami, center)
+        assertEquals(expectedX, slope.first, 1e-6f)
+        assertEquals(expectedZ, slope.second, 1e-6f)
+    }
+
+    @Test fun analyticVerticalVelocityMatchesTimeDifferenceIncludingMovingTsunami() {
+        val x = 8f; val z = -3f; val t = 12f; val sea = 0.72f; val tsunami = 7f; val center = 18f
+        val centerSpeed = WaterMath.DEFAULT_TSUNAMI_CENTER_SPEED
+        val dt = 0.001f
+        val before = WaterMath.height(x, z, t - dt, sea, tsunami, center - centerSpeed * dt)
+        val after = WaterMath.height(x, z, t + dt, sea, tsunami, center + centerSpeed * dt)
+        val finiteDifference = (after - before) / (2f * dt)
+        val analytic = WaterMath.verticalVelocity(x, z, t, sea, tsunami, center, centerSpeed)
+        assertEquals(finiteDifference, analytic, 0.08f)
+    }
+
+    @Test fun nonFiniteInputsRemainFinite() {
+        val sample = WaterMath.sample(0f, 0f, Float.NaN, 0f, 0.5f, 4f, Float.POSITIVE_INFINITY)
+        assertTrue(sample.surfaceHeight.isFinite())
+        assertTrue(sample.verticalVelocity.isFinite())
+        assertTrue(sample.normalX.isFinite() && sample.normalY.isFinite() && sample.normalZ.isFinite())
+    }
+}
+@@@END
+@@@FILE {"path":"app/src/test/java/com/ella/ai/WaterRuntimeTest.kt","final_newline":false}
+package com.ella.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class WaterRuntimeTest {
+    @Test fun gameplayQueryDoesNotRequireRendererAndUsesAbsoluteLevel() {
+        val state = WaterState(
+            level = 2f,
+            seaState = 0f,
+            tsunamiAmplitude = 0f,
+            simulationTimeSeconds = 4.0
+        )
+        val first = state.sample(12f, -8f)
+        val second = state.sample(12f, -8f)
+
+        assertEquals(2f, first.surfaceHeight, 1e-6f)
+        assertEquals(first.surfaceHeight, second.surfaceHeight, 0f)
+        assertEquals(first.verticalVelocity, second.verticalVelocity, 0f)
+    }
+
+    @Test fun fixedStepAccumulatesPartialFramesWithoutAdvancingEarly() {
+        val runtime = WaterRuntime(
+            initialState = WaterState(tsunamiCenter = 0f, tsunamiCenterVelocity = 6f),
+            fixedDeltaSeconds = 0.1f,
+            maxCatchUpSteps = 4
+        )
+
+        assertEquals(0, runtime.advance(0.05f))
+        assertEquals(0.0, runtime.state.simulationTimeSeconds, 0.0)
+        assertEquals(0.5f, runtime.interpolationAlpha, 1e-5f)
+
+        assertEquals(1, runtime.advance(0.05f))
+        assertEquals(0.1, runtime.state.simulationTimeSeconds, 1e-7)
+        assertEquals(0.6f, runtime.state.tsunamiCenter, 1e-6f)
+        assertEquals(0f, runtime.interpolationAlpha, 1e-5f)
+    }
+
+    @Test fun largeFrameDeltaIsBoundedAndDroppedTimeIsObservable() {
+        val runtime = WaterRuntime(fixedDeltaSeconds = 0.02f, maxCatchUpSteps = 3)
+
+        assertEquals(3, runtime.advance(1f))
+        assertEquals(0.06, runtime.state.simulationTimeSeconds, 1e-7)
+        assertEquals(0.94, runtime.droppedTimeSeconds, 1e-6)
+        assertTrue(runtime.interpolationAlpha in 0f..1f)
+    }
+
+    @Test fun invalidOrNegativeFrameDeltaDoesNotChangeState() {
+        val runtime = WaterRuntime()
+        val initial = runtime.state
+
+        assertEquals(0, runtime.advance(Float.NaN))
+        assertEquals(0, runtime.advance(Float.POSITIVE_INFINITY))
+        assertEquals(0, runtime.advance(-1f))
+        assertEquals(initial, runtime.state)
+    }
+
+    @Test fun resetClearsAccumulatorAndRestoresNewSnapshot() {
+        val runtime = WaterRuntime(fixedDeltaSeconds = 0.1f)
+        runtime.advance(0.05f)
+        runtime.advance(0.5f)
+        val replacement = WaterState(level = 1.25f, simulationTimeSeconds = 8.0)
+
+        runtime.reset(replacement)
+
+        assertEquals(replacement.normalized(), runtime.state)
+        assertEquals(0f, runtime.interpolationAlpha, 0f)
+        assertEquals(0.0, runtime.droppedTimeSeconds, 0.0)
+        assertEquals(0, runtime.advance(0.05f))
+        assertEquals(8.0, runtime.state.simulationTimeSeconds, 0.0)
+    }
+
+    @Test fun stateNormalizationKeepsQueriesFinite() {
+        val sample = WaterState(
+            level = Float.NaN,
+            seaState = Float.POSITIVE_INFINITY,
+            tsunamiAmplitude = Float.NaN,
+            tsunamiCenter = Float.NaN,
+            tsunamiCenterVelocity = Float.POSITIVE_INFINITY,
+            simulationTimeSeconds = Double.NaN
+        ).sample(0f, 0f)
+
+        assertTrue(sample.surfaceHeight.isFinite())
+        assertTrue(sample.verticalVelocity.isFinite())
+        assertTrue(sample.normalX.isFinite() && sample.normalY.isFinite() && sample.normalZ.isFinite())
+        assertTrue(abs(sample.normalY) > 0f)
     }
 }
 @@@END
@@ -17597,116 +18856,379 @@ After the initial single-object Image-to-3D vertical slice, add a room-scale mul
 Treat the art direction of Dishonored 1 and Dishonored 2 as the user's primary visual north star. Develop an original ELLA look aiming for painterly stylized realism, expressive silhouettes and proportions, carefully art-directed architecture/props, rich controlled palettes, hand-crafted surface treatment, dramatic lighting and shadows, atmospheric depth and cinematic framing. Do not copy proprietary game assets, textures, characters, levels or source code; build original content and rendering technology that captures the qualities of the reference. Validate the look through a dedicated art-direction scene and compare screenshots on target Android devices while tracking GPU time, memory, thermals and frame pacing. This is a target, not a currently implemented renderer feature.
 @@@END
 @@@FILE {"path":"docs/ELLA_FIRST_GAME_PLAN.md","final_newline":true}
-# План первой игры на Ella Engine — «Мелководье» (рабочее название)
+# «Мелководье» — Game Design Document
 
-**Живой документ.** Редактируется в любую минуту при дополнении идей: разделы «Концепция»,
-«Требования» и «Журнал решений» открыты для правок владельцем и агентом. Статус реализации
-обновляется после каждого зелёного CI-прогона.
+**Версия:** 0.2  
+**Статус:** согласованная концепция; добавлен первый запускаемый игровой вертикальный срез, ограничения которого описаны в конце документа.  
+**Платформа:** Android, single-player.  
+**Движок:** Ella Engine.  
+**Рабочее название:** «Мелководье» (не утверждено окончательно).
 
-## О чём мы говорим
+## 1. Видение
 
-Выживание на водной планете с изометрической камерой и стилистикой Dishonored 2.
-Бескрайнее мелководье (вода по колено), из которого торчат покосившиеся опоры заброшенных
-добывающих вышек, ржавые корпуса судов и обломки орбитальных станций. Индустриальный
-ретро-стимпанк на мелководье: медные трубы, ворвань/энергоячейки, контраст холодного
-серо-голубого тумана и тёплого света прожекторов или костров.
+«Мелководье» — одиночная survival-RPG с управлением небольшим поселением в мире, где вода определяет географию, экономику, передвижение и угрозы. Игрок управляет одним главным персонажем, исследует затопленные территории, добывает ресурсы, строит на суше и на воде, выращивает продовольствие и постепенно превращает временное убежище в устойчивое сообщество.
 
-Главная угроза — не голод и жажда, а **цикл приливной волны** (как на планете Миллер из
-«Интерстеллара»): у игрока есть условные 30–40 минут, чтобы исследовать дно, собрать ресурсы
-и забраться на высокую точку (башня, вышка, герметичный бункер), прежде чем горизонт закроет
-стена воды. Перед гребнем вода отступает и обнажает дно — это визуальный таймер стихии.
+Вода — не декоративный фон и не отдельный уровень. Это постоянно действующая среда с волнами, течениями, штормами, приливами и редкими катастрофическими волнами. Она может открыть путь к ресурсам, отрезать маршрут, сдвинуть плавучую постройку или разрушить плохо подготовленную базу.
 
-Почему выживание здесь работает: изометрия даёт читаемость пространства (тени волны, течения,
-затопленные ресурсы и мины видны заранее); каждая вылазка — тактический расчёт веса инвентаря
-и выносливости экзокостюма (глубже вода — медленнее шаг и дороже энергия); вертикальность —
-базу строят вверх на сваях и старых опорах, чтобы волна не смыла постройки и генераторы.
+**Игровая формула:** один персонаж + небольшое поселение + живой persistent-мир + вода как основная физическая и стратегическая среда.
 
-## На что ссылаемся
+## 2. Зафиксированные решения
 
-- «Интерстеллар» (2014), планета Миллер: гигантская приливная волна и отступание воды перед ней.
-- Dishonored 2 (Arkane Studios): живописная ручная фактура, эффект мазков, угловатая архитектура,
-  холодный туман против тёплого света.
-- Fallout 1/2: изометрическая диорама, тактическое планирование, вес инвентаря, крафт из хлама.
-- Собственный референс движка: `ella_water_demo_source.zip` в корне репозитория и кадр
-  `ella_water_dishonored_hero.png` — математика волн, френель, блик, пена, туман, banding.
+| Параметр | Решение |
+|---|---|
+| Игровой режим | Single-player |
+| Масштаб первого прототипа | Один управляемый персонаж и небольшое поселение |
+| Бой | Real-time, без тактической паузы |
+| Мир | Persistent: изменения продолжаются вне активной области |
+| Камера | 3D-изометрия с вращением и масштабированием |
+| Художественный стиль | Painterly / hand-painted stylized 3D |
+| Художественные ориентиры | Dishonored 1 и Dishonored 2 |
+| Центральная среда | Вода, мелководье, глубокие участки, острова и затопленные руины |
+| Строительство | На суше, сваях, причалах и плавучих конструкциях |
+| Фермерство | На суше и на плавучих/приподнятых грядках |
 
-## Требования владельца (дополняются)
+Single-player означает одного непосредственно управляемого героя и отсутствие мультиплеера. Жители поселения — самостоятельные NPC, а не дополнительные игровые персонажи под прямым управлением.
 
-1. Вода без видимой зацикленности: никаких «сбросов как в гифке» — непрерывное время и
-   бесшовный поезд гребней. **(выполнено)**
-2. Настройки воды: штиль → шторм, высота цунами, уровень. **(выполнено)**
-3. Справочник команд Эллы, доступный из приложения и из репозитория. **(выполнено)**
-4. Физика воды: вода реально смывает, является испытанием. **(выполнено, базовый уровень)**
-5. Начальный металлический плот на белых воздушных подушках по краям, которые держат плот.
-   **(выполнено)**
-6. «Скелет» игрока — не кости, а физическое тело со своей массой: волны качают плот,
-   и тело движется по инерции, отставая от палубы. **(выполнено)**
-7. Изометрическая камера и живописный стиль для всей сцены, не только воды. **(выполнено)**
-8. Приливный цикл как геймплейный таймер с провалом вылазки. **(выполнено, демо-период 3 мин)**
+## 3. Художественное направление
 
-## MVP по шагам (исходный план владельца)
+### 3.1. Цель
 
-1. Прототип мелководья и передвижения: дно под водой, изометрия, замедление по глубине, круги на воде.
-2. Цикл стихии: индикатор приближения волны (вода уходит, вдалеке тёмная полоса), безопасная зона,
-   проверка «не успел подняться — вылазка провалена».
-3. Базовый лут и крафт: контейнеры/металлолом/канистры на дне, верстак на платформе,
-   мостки, крюк-кошка, фильтры для воды.
-4. Визуальная полировка: объёмный туман на горизонте, направленный свет, звуки (гул воды,
-   скрип металла, плеск шагов).
+Собственный визуальный стиль, вдохновлённый живописной 3D-стилизацией Dishonored 1/2: выразительные формы, угловатая архитектура, ручная фактура поверхностей, контролируемая палитра, сильные светотеневые композиции и атмосферная глубина.
 
-## Что уже реализовано в движке (проверено CI и APK на телефоне)
+Речь не о копировании моделей, персонажей, текстур, уровней или узнаваемых объектов Dishonored. Все игровые ресурсы и дизайн мира должны быть оригинальными.
 
-- Вода — отдельный Vulkan-конвейер: 5 волн, аналитические нормали, френель, блик, пена, туман,
-  painterly-banding; непрерывное время; поезд гребней цунами с впадиной впереди.
-- Настройки воды (долгое нажатие «≈»): волны 0–100%, цунами 0–12 м, уровень −2…+2 м; `set_water`.
-- Изометрическая ортокамера («▦») в обоих конвейерах; туман + квантование цвета + гамма для мешей
-  сцены в той же палитре, что и вода.
-- Вылазка («▶»): приливный цикл `TideCycle` (штиль → отступание → гребень → наводнение),
-  индикатор фазы и секунд до гребня в строке статуса, провал при смытии.
-- Физика `FloatingBodyPhysics`: плот — жёсткое тело (масса 90 кг) на четырёх точках плавучести
-  (белые подушки), крен/дифферент от моментов сил; горизонтальный снос от уклона волны и
-  смывающий импульс гребня; тело игрока — отдельная масса 55 кг на контактной пружине к палубе
-  (инерционное отставание), замедление в воде по глубине, смыв гребнем, крюк-кошка «⤒» на вышку.
-- Справочник команд: кнопка «?» в Studio, файл `app/src/main/assets/ella_commands.md`.
+### 3.2. Правила визуального языка
 
-## Ограничения и риски (честно)
+- Модели — полноценные авторские 3D-меши с читаемым силуэтом; примитивы допустимы только как временные технические заглушки.
+- Пропорции слегка художественно преувеличены, но не теряют функциональную читаемость.
+- Поверхности выглядят как вручную расписанные: крупные цветовые плоскости, контролируемые мазки, вариации тона и локальные акценты.
+- Не использовать фотореалистичные сканы как обязательную основу каждого объекта.
+- Материалы различаются визуально: мокрое дерево, ржавый металл, окрашенная сталь, ткань, камень, стекло, водоросли.
+- Холодная серо-сине-зелёная среда контрастирует с тёплыми окнами, фонарями, печами и рабочими огнями.
+- Архитектура сочетает портовую, индустриальную, рыбацкую и сельскую эстетику.
+- Вода имеет собственную живописную палитру и должна визуально согласовываться с окружением.
+- Визуальные эффекты не должны ухудшать читаемость опасных волн, течений, глубины и интерактивных объектов.
 
-- Рендер сцены — CPU-трансформация каждый кадр: лимиты 256 объектов / 524k вершин на кадр /
-  65536 вершин и 32768 индексов на меш. Диорама-MVP тянет (58.7 FPS на телефоне владельца),
-  рост мира потребует переноса рендера сцены на GPU по образцу воды.
-- Нет скелетной анимации: тело игрока — жёсткое физическое тело с процедурным покачиванием;
-  цикл ходьбы — отдельная будущая система.
-- Нет аудио-подсистемы: звук (гул, скрип, плеск) — следующий шаг на SoundPool.
-- Текстуры ≤128×128 и процедурные материалы: стилизация достижима, реплика hand-painted AAA — нет.
-- Физика смыва построек упрощена до проверки высоты, не полноценная гидродинамика.
-- Демо-период прилива 180 с; целевые 30–40 минут — параметр `TideCycle.PERIOD`.
+### 3.3. Персонажи
 
-## Журнал решений
+Персонажи должны иметь собственные силуэты, лица, одежду, экипировку и полноценную скелетную анимацию. Для работ, боя, плавания и перемещения по качающимся платформам нужны разные анимационные состояния и IK-коррекция контактов.
 
-- 2026-12-28: вода интегрирована из демо-архива; настройки штиль/шторм/цунами; справочник команд;
-  изометрия + painterly для сцены; вылазка с плотом, подушками, физическим телом и приливным циклом.
-- 2026-12-28: исправлена зацикленность воды (непрерывное время, управляемый центр гребня).
-- 2026-12-28: пресеты моделей `GamePresets` (дощатый плот на белых подушках, вышка-ферма с раскосами
-  и лестницей, человек в лёгкой одежде); изометрическая камера ослаблена — орбита пальцем, пинч-зум,
-  плавное следование; крюк-кошка бросает шнур (Verlet-физика шнура, натяжение, скрип), подтягивает
-  игрока к якорю; звуковые пресеты синтезируются (`SoundPresets`) и играют кадр-в-кадр от физических
-  событий: удар волны о плот (громкость от близости камеры и фазы волны), приглушённые шаги по металлу,
-  металлический лязг зацепа, скрип шнура; фоновый океанский луп модулируется фазой волны каждый кадр.
-- 2026-12-28 (ревизия по фидбеку владельца): синтезированный звук удалён — теперь реальные CC0-записи
-  (океан, всплеск, металлический лязг, скрип снасти, приглушённый шаг по металлу), синхронизация
-  кадр-в-кадр от физических контактов; человек — импортированная пропорциональная текстурированная
-  модель (запечённая поза шага) вместо коробок/эллипсоидов; верёвка — гладкий жгут-труба с клешнёй
-  крюка; добавлены частицы брызг/пены у кромок плота и ног вышки, вытеснение воды корпусом плота
-  (впадина в шейдере) и лёгкий отклик вышки на гребень; стартовые примитивы редактора скрываются
-  в вылазке. Кредиты: docs/ELLA_ASSET_CREDITS.md.
-- 2026-12-28 (ревизия 2): исправлено наложение персонажей — игровые объекты больше не сохраняются
-  в сцену и вычищаются при старте (дубли из старых сохранений давали и наложение, и 114 ms CPU);
-  фото-скин модели заменён рисованным атласом одежды; пена переведена на отдельный альфа-бленд
-  pipeline с мягким радиальным спадом и шумовым breakup (не спрайт-квады); все звуки удалены —
-  тишина до принятия сэмплов; добавлены световые акценты (шаг 4): тёплый фонарь вышки
-  (точечный свет + emission) и жаровня на плоту против холодного тумана; CPU-клиппинг переведён
-  на переиспользуемые буферы вместо аллокаций на треугольник.
-- Далее: лут/крафт (шаг 3), принятые звуковые сэмплы, затем GPU-рендер сцены для роста мира.
+Запечённая неподвижная поза или одна текстурированная модель не считается готовой системой персонажей.
+
+## 4. Мир и сеттинг
+
+### 4.1. Общая картина
+
+Мир пережил масштабное изменение уровня воды и разрушение инфраструктуры. Одни территории ушли под воду, другие превратились в острова, отмели и цепочки возвышенностей. Часть старой инфраструктуры осталась над поверхностью: опоры добывающих вышек, портовые краны, верхние этажи зданий, мосты, резервуары и мачты.
+
+Это не бесконечный океан с одинаковой глубиной. География должна чередовать:
+
+- мелководье, где можно идти пешком;
+- глубокие каналы, требующие плота или лодки;
+- небольшие острова и возвышенности;
+- затопленные деревни и промышленные руины;
+- защищённые бухты и открытые участки;
+- искусственные платформы и старые сооружения.
+
+### 4.2. Первая игровая область
+
+Вертикальный срез — компактная связанная область, а не огромная карта:
+
+1. Небольшой участок суши с заброшенной фермой.
+2. Прибрежная зона с мелководьем и более глубоким каналом.
+3. Несколько затопленных строений и ресурсных точек.
+4. Старый причал или промышленная опора.
+5. Небольшой остров/возвышенность.
+6. Место для первой плавучей базы.
+7. Опасный открытый участок, где игрок может увидеть приближающуюся большую волну.
+
+Размер области определяется после измерений производительности и возможностей стриминга, а не фиксируется произвольным числом до реализации.
+
+### 4.3. Исследование
+
+Исследование должно вознаграждать планирование маршрута, знание приливного цикла и выбор снаряжения. Одни руины доступны только при отступлении воды, другие требуют плавучего транспорта или высокого уровня воды.
+
+Ресурсы не должны бесконечно появляться в одном месте. Их наличие зависит от состояния региона, времени, событий и действий жителей.
+
+## 5. Основной игровой цикл
+
+1. Подготовить персонажа, инструменты, припасы и транспорт.
+2. Выбрать маршрут и оценить воду, погоду и угрозы.
+3. Отправиться на вылазку по суше, мелководью или воде.
+4. Исследовать руины, добыть ресурсы, найти детали и семена.
+5. Вернуться до опасной фазы прилива или найти безопасную высоту.
+6. Переработать ресурсы, отремонтировать и расширить базу.
+7. Вырастить пищу, очистить воду и распределить запасы.
+8. Назначить жителям работу и подготовить защиту.
+9. Пережить изменение мира или угрозу.
+10. Открыть более дальние маршруты и технологии.
+
+Между вылазками игрок развивает поселение, но мир не останавливается: жители потребляют запасы, растения растут, постройки изнашиваются, а события в удалённых областях продолжаются в упрощённой симуляции.
+
+## 6. Вода как главная игровая система
+
+### 6.1. Состояния воды
+
+- Штиль: слабые волны, удобное перемещение и строительство.
+- Обычное волнение: колебания плавучих платформ и усложнение плавания.
+- Шторм: сильные волны, повышенный риск повреждения конструкций и потери предметов.
+- Отлив/отступление перед большой волной: временно открывает дно и ресурсы, одновременно служит предупреждением.
+- Приливная/катастрофическая волна: быстро меняет высоту поверхности, создаёт сильные воздействия и затапливает низкие зоны.
+
+Точные параметры, скорость, периодичность и сила воздействия должны быть игровыми настройками, подтверждёнными физическими тестами. Нельзя считать визуальную высоту гребня автоматически равной физическому импульсу.
+
+### 6.2. Передвижение и выживание в воде
+
+Игрок может:
+- идти по мелководью;
+- плавать;
+- карабкаться на доступные опоры и платформы;
+- перемещаться по мосткам, причалам и плавучим конструкциям;
+- использовать плот/лодку;
+- в дальней версии нырять и исследовать подводные пространства.
+
+Параметры выживания:
+- глубина и возможность опоры на дно;
+- выносливость и скорость плавания;
+- температура воды и переохлаждение;
+- течение и снос;
+- высота и крутизна волн;
+- масса и объём переносимого груза;
+- состояние одежды и экипировки;
+- риск утопления и возможность спасения.
+
+Вода не обязана быть питьевой. Добыча, фильтрация, кипячение и хранение пресной воды — важная хозяйственная цепочка.
+
+### 6.3. Большие волны и цунами
+
+Большая волна — не только визуальная анимация. Она должна иметь игровую фазу и воздействовать на мир:
+
+- предварительное отступление воды;
+- визуальное предупреждение на горизонте;
+- распространение волнового фронта;
+- воздействие на плавающие тела;
+- затопление низких участков;
+- перенос лёгких предметов;
+- повреждение или смещение плохо закреплённых конструкций;
+- изменение доступности маршрутов после события.
+
+В первой играбельной версии сначала реализуется проверяемое воздействие на простые тестовые тела и платформы. Разрушение зданий и полная гидродинамика — последующие этапы.
+
+## 7. Строительство на суше и воде
+
+### 7.1. Типы оснований
+
+- Суша и грунт.
+- Сваи и опоры.
+- Причалы и мостки.
+- Закреплённые платформы.
+- Свободно плавающие платформы.
+- Составные плавучие конструкции.
+
+### 7.2. Плавучая база
+
+Игрок начинает с небольшого безопасного основания и постепенно строит модульную платформу. К ней можно добавлять жилые модули, склад, мастерскую, кухню, грядки, навес, источник энергии и защитные элементы.
+
+Физические свойства:
+- масса и распределение нагрузки;
+- центр масс;
+- точки плавучести;
+- осадка;
+- крен и дифферент;
+- волновое движение;
+- сопротивление и течение;
+- якорение и швартовка;
+- повреждение и потеря плавучести.
+
+Неправильная нагрузка должна иметь понятные последствия. Перегруженный край наклоняется; слишком тяжёлая платформа погружается ниже безопасной ватерлинии; незакреплённая конструкция дрейфует.
+
+### 7.3. Модульность
+
+Постройки собираются из универсальных строительных частей и ресурсов. Не вводить специальные команды под отдельные готовые здания. Нужны общие типы компонентов: основание, соединитель, опора, настил, стена, дверь, крыша, крепление, якорь, плавучий модуль.
+
+Соединения должны иметь ограничения по нагрузке и совместимости. Удаление опоры или разрыв соединения может изменить устойчивость всей сборки.
+
+## 8. Фермерство и производство
+
+Фермерство остаётся важной системой, но учитывает водный мир.
+
+Варианты:
+- обычные грядки на пригодной суше;
+- приподнятые грядки на сваях;
+- плавучие огороды;
+- защищённые теплицы;
+- выращивание водных культур в специальных ёмкостях.
+
+Каждый участок хранит тип субстрата, влажность, солёность/загрязнение, плодородие, культуру и стадию роста. Система учитывает сезон, погоду, доступность пресной воды, вредителей и качество ухода.
+
+Производственная цепочка: семена → подготовка участка → посадка → уход → урожай → склад → кухня/переработка → питание жителей.
+
+Дополнительные цепочки:
+- рыбалка и обработка улова;
+- сбор водорослей;
+- фильтрация и хранение воды;
+- ремонт снастей;
+- деревообработка и металл;
+- производство креплений, инструментов и плавучих элементов.
+
+## 9. Поселение и жители
+
+Первый масштаб — небольшое сообщество. Каждый житель имеет идентификатор, имя, навыки, состояние, потребности, отношения, инвентарь, расписание и рабочее задание.
+
+Игрок назначает личные поручения и общие приоритеты:
+- сельское хозяйство;
+- добыча;
+- перенос и складирование;
+- ремонт;
+- строительство;
+- приготовление пищи;
+- рыбалка;
+- охрана;
+- спасательные работы.
+
+Задания должны иметь статусы и диагностируемые причины блокировки. Житель без инструмента не должен бесконечно пытаться выполнить работу; он сообщает о препятствии или выбирает допустимую альтернативу.
+
+Удалённые жители не требуют постоянной анимации и полноценного pathfinding. Вне активной области их состояние обновляется событийно и с ограниченным числом расчётов.
+
+## 10. Выживание и ресурсы
+
+Ключевые потребности:
+- вода;
+- пища;
+- отдых;
+- температура;
+- здоровье;
+- безопасность.
+
+Ресурсы:
+- пресная вода;
+- пища и семена;
+- древесина;
+- металл и крепёж;
+- топливо/энергия;
+- ткань и волокна;
+- лекарства;
+- детали плавучих конструкций.
+
+Инвентарь учитывает массу, объём, состояние, прочность, складываемость и тип контейнера. Перегрузка влияет на скорость, выносливость и плавание.
+
+## 11. Боевая система
+
+Бой — real-time, без тактической паузы.
+
+Возможные типы:
+- ближний бой;
+- огнестрельное/дальнобойное оружие в рамках выбранного сеттинга;
+- метательные предметы;
+- ловушки;
+- оборона базы;
+- бой на узких мостках и качающихся платформах.
+
+Боевая система учитывает дистанцию, направление, выносливость, препятствия, укрытия, состояние персонажа и устойчивость поверхности. На воде и плавучей платформе движение и атаки должны учитывать колебания основания.
+
+Противники используют восприятие, шум, маршрут, укрытия, групповые роли и отступление. Полноценная сложная тактика не обязательна для первого среза.
+
+## 12. Камера и управление
+
+- Трёхмерная изометрическая камера с возможностью вращения на 360°.
+- Приближение от общего плана до удобной дистанции взаимодействия.
+- Плавное слежение за персонажем и фокус на выбранной цели.
+- Автоматическое скрытие/прозрачность стен, перекрывающих персонажа.
+- Читаемая проекция волн и опасных зон.
+
+Мобильное управление:
+- зона перемещения;
+- управление камерой;
+- контекстное взаимодействие;
+- отдельные боевые действия;
+- жест масштабирования;
+- выделение жителя и выдача поручений;
+- режим строительства с точным размещением, вращением и отменой.
+
+## 13. Persistent World
+
+Мир хранит устойчивое состояние и продолжает обновляться, когда игрок далеко.
+
+Три уровня симуляции:
+1. **Активная зона:** полная физика, анимация, AI, столкновения и интерактивность.
+2. **Ближняя зона:** упрощённые задачи, перемещения, потребности и производство.
+3. **Удалённая зона:** событийный расчёт ресурсов, роста, запасов, угроз и важных изменений.
+
+Переход между уровнями должен сохранять смысловое состояние, а не обнулять симуляцию. Время мира единое; удалённые области обновляются по разнице времени с ограничением максимального объёма расчётов.
+
+## 14. Первый вертикальный срез
+
+Состав:
+- один управляемый персонаж;
+- небольшая прибрежная ферма;
+- один плавучий модуль;
+- несколько жителей;
+- небольшой набор ресурсов;
+- одна зона мелководья и один глубокий проход;
+- один маршрут исследования;
+- одна угроза/враждебная группа;
+- один штормовой сценарий.
+
+Обязательный сценарий:
+1. Игрок появляется у заброшенной фермы.
+2. Находит пригодные инструменты и запас пресной воды.
+3. Осваивает перемещение по суше и мелководью.
+4. Собирает материалы для первой плавучей платформы.
+5. Строит и закрепляет платформу.
+6. Создаёт небольшой огород или плавучую грядку.
+7. Принимает первого жителя и назначает ему работу.
+8. Исследует руины во время безопасной фазы воды.
+9. Возвращается перед штормом/волной.
+10. Проверяет, выдерживает ли поселение нагрузку и погодное событие.
+
+Цунами с разрушением всего окружения не является первым техническим milestone. Сначала доказывается корректная связь поверхности воды с физическими объектами.
+
+## 15. Критерии успешности игрового среза
+
+- Персонаж перемещается по суше, мелководью и воде с разными режимами.
+- Плавучий объект реагирует на волны и нагрузку.
+- Платформа может быть закреплена и свободно дрейфовать.
+- Строительные модули корректно соединяются и сохраняют состояние.
+- Игрок может строить на суше и на воде.
+- Урожай проходит полный цикл роста и сбора.
+- Житель выполняет поручение и изменяет состояние мира.
+- Бой проходит в реальном времени.
+- Шторм меняет поведение водных объектов.
+- Мир сохраняется и восстанавливается после перезапуска.
+- Удалённая область обновляется без постоянного рендеринга.
+- Стабильность и производительность измерены на целевом Android-устройстве.
+
+## 16. Что не входит в первый срез
+
+- Мультиплеер.
+- Огромный бесшовный континент.
+- Полная симуляция океанской гидродинамики.
+- Разрушение каждого элемента здания.
+- Большие армии и десятки активных поселений.
+- Полноценный подводный открытый мир.
+- Сложная социальная симуляция уровня отдельного life-sim.
+- Процедурная генерация бесконечной карты.
+
+## 17. Журнал решений
+
+- Базовые решения: real-time бой; persistent-мир; stylized painterly направление; single-player с одним героем и небольшим поселением.
+- Художественный ориентир уточнён: рисованная 3D-стилистика Dishonored 1/2, без копирования защищённых ресурсов.
+- Вода утверждена как центральная игровая система: выживание, перемещение и строительство на воде.
+- Существующая водная поверхность Ella Engine должна быть переиспользована и расширена. Перед реализацией физики необходимо сверить шейдерную модель и CPU-модель волн, чтобы визуальная поверхность и игровые силы не расходились.
+- Рабочее название «Мелководье» сохраняется до отдельного утверждения.
+
+## 18. Статус реализации
+
+Этот документ описывает проектную цель. Наличие механики в GDD не означает, что она уже доступна в текущей сборке Ella Engine. Подтверждённое состояние кода и технические этапы интеграции воды приведены в [технической спецификации водного gameplay](ELLA_WATER_GAMEPLAY_TECHNICAL_SPEC.md).
+
+
+## 17. Первый игровой вертикальный срез Ella
+
+В приложение добавлен отдельный пункт запуска «Первое демо игры · Мелководье» и Android Activity с реальным Vulkan viewport. Вертикальный срез включает: остров с заброшенной хижиной, ресурсы и враждебного мародёра; управление персонажем; ближний бой в реальном времени; здоровье, выносливость, голод и жажду; сбор древесины, еды и чистой воды; строительство плавучего плота и расширяющих модулей; четырёхточечную пружинную модель плавучести с креном/дифферентом; процедурно расписанные цветовые текстуры дерева, камня и почвы; посадку на плот и управление им; грядку, полив и рост урожая; предупреждение об отливе и событие большой волны; маршрут к сигнальному маяку; сохранение состояния и упрощённый офлайн-прогресс.
+
+Это первая игровая демо-область, а не завершённая survival-RPG. Персонажи пока состоят из примитивных частей и не имеют skeletal animation; бой — упрощённый melee; плавучесть — игровой spring solver, а не универсальная физика; вода не использует полноценную fluid simulation; NPC один; карта компактная и ограничена текущим renderer; строительство модульное и ограничено двумя добавочными секциями. Эти ограничения намеренно не скрываются.
+
+Демо считается готовым к передаче только после успешных Kotlin tests, Android APK build, native Vulkan ABI checks, проверки подписи APK и проверки связанных push/PR Actions runs. Визуальный результат на физическом устройстве должен быть подтверждён пользователем; CI не подменяет device QA.
 @@@END
 @@@FILE {"path":"docs/ELLA_IMAGE_TO_3D.md","final_newline":true}
 # ELLA Image-to-3D — Product and Technical Pipeline
@@ -17850,6 +19372,465 @@ The first production vertical slice remains a single-object Door Builder. After 
 
 This environment-scale feature is a later milestone after the single-object pipeline, scene mesh/material support and reliable image ingestion. It is not implemented by the current app yet.
 @@@END
+@@@FILE {"path":"docs/ELLA_WATER_GAMEPLAY_TECHNICAL_SPEC.md","final_newline":false}
+# Ella Engine — Water Gameplay Technical Specification
+
+**Версия:** 0.2  
+**Статус:** техническая спецификация; W0 реализован в рабочей ветке и ожидает CI-проверки.  
+**Цель:** превратить существующую визуальную водную поверхность в основу игровой симуляции выживания и строительства на воде.
+
+> Важно: этот документ разделяет существующие функции и будущие требования. Он не утверждает, что физика плавучести, персонажа, плотов или цунами уже реализована.
+
+## 1. Аудит текущей реализации
+
+Проверены исходники:
+- `app/src/main/java/com/ella/ai/WaterMath.kt`
+- `app/src/main/java/com/ella/ai/WaterSurface.kt`
+- `app/src/main/shaders/water.vert`
+- `app/src/main/shaders/water.frag`
+- `app/src/main/java/com/ella/ai/NativeEngineBridge.kt`
+- `app/src/main/java/com/ella/ai/EngineStudioActivity.kt`
+- `app/src/main/cpp/native_engine.cpp`
+- соответствующие Kotlin unit tests.
+
+### 1.1. Что подтверждено кодом
+
+- Вода рисуется отдельным Vulkan graphics pipeline.
+- Vertex shader формирует поверхность суммой пяти направленных синусоидальных волн.
+- Параметр seaState управляет амплитудой и скоростью обычных волн.
+- Цунами представлено движущимся аналитическим гребнем и предварительной впадиной: гауссовы профили, направление `(0.92, 0.39)`, периодическая последовательность гребней с шагом 240 мировых единиц.
+- Шейдер рассчитывает нормали численной центральной разностью.
+- Fragment shader формирует отражение неба через Fresnel, солнечный блик, пену, туман и painterly color banding.
+- Kotlin `WaterMath` содержит CPU-запрос `WaterSample`: абсолютная высота, уклон, нормаль, вертикальная скорость поверхности и коэффициент гребня. Это математическая модель поверхности, не rigid-body solver.
+- `WaterSurface` проверяет и ограничивает параметры воды.
+- Android Studio передаёт параметры воды в native renderer через JNI `nativeSetWater`.
+- В native renderer есть параметры `raftInfluence`; shader использует их для локального визуального углубления поверхности вокруг заданного центра.
+
+### 1.2. Что НЕ подтверждено текущим кодом
+
+В актуальном дереве исходников отсутствуют игровые реализации `FloatingBodyPhysics`, `TideCycle`, игровых пресетов плота/персонажа и игрового runtime, описанные в старой редакции плана. Последний water-only этап очистил игровые модели и сцены.
+
+В частности:
+- нет действующей системы rigid body physics;
+- нет расчёта плавучести и осадки;
+- нет физического тела персонажа в воде;
+- нет реального сноса плота волнами;
+- нет силового воздействия гребня цунами на игровые тела;
+- нет водного character controller;
+- нет физики якорей и соединений платформ;
+- нет системы строительных модулей на воде;
+- нет tide gameplay state machine;
+- нет игрового runtime, который связывает эти подсистемы.
+
+`nativeSetRaftInfluence` и `raftInfluence` — это управление параметрами локальной деформации поверхности в шейдере. Это не расчёт сил, не buoyancy и не rigid body simulation. Объявление JNI-метода само по себе не доказывает наличие игрового объекта или физики.
+
+`WaterMath.sample` — CPU-модель физического профиля поверхности, а не готовый физический solver. Она намеренно не включает две визуальные модификации шейдера: camera-distance LOD fade короткой ряби и локальную `raftInfluence` впадину под корпусом. CPU и GPU совпадают по полному профилю в ближней области при `fade=1` и нулевой силе raft influence; вдали шейдер может упрощать мелкую рябь, а визуальная впадина под корпусом не меняет физическую высоту воды. Контракт проверяется Python-тестом в CI.
+
+### 1.3. Текущее значение параметров
+
+- `WaterSurface.DEFAULT_LEVEL = -0.35`
+- `WaterSurface.DEFAULT_SEA = 1/3`
+- `WaterSurface.MAX_TSUNAMI = 12`
+- sanitizer уровня допускает диапазон `[-5, 5]`
+- sanitizer состояния моря допускает `[0, 1]`
+- sanitizer высоты цунами допускает `[0, 12]`
+
+Пользовательские элементы UI имеют собственные диапазоны отображения; их нельзя путать с диапазонами sanitizer.
+
+## 2. Архитектурный принцип
+
+Единая водная модель должна предоставлять данные и визуальному рендереру, и игровой физике.
+
+Не поддерживать две независимые реализации волн, которые постепенно расходятся.
+
+Рекомендуемая схема:
+
+```text
+Water Environment State
+ ├── Water Parameters
+ │    ├── Sea State
+ │    ├── Water Level
+ │    ├── Wave Time
+ │    ├── Tsunami Event
+ │    └── Local Modifiers
+ │
+ ├── Water Surface Model
+ │    ├── Height Query
+ │    ├── Normal / Slope Query
+ │    ├── Surface Velocity
+ │    ├── Current Field
+ │    └── Event / Region Query
+ │
+ ├── Rendering Adapter
+ │    └── Vulkan Water UBO + Shaders
+ │
+ └── Gameplay Adapters
+      ├── Buoyancy
+      ├── Swimming
+      ├── Floating Structures
+      ├── Boats
+      ├── Water Interaction
+      └── Flooding / Damage
+```
+
+Профиль волн синхронизирован между `WaterMath.kt` и `water.vert`; CI сравнивает направления, амплитуды, длины волн, фазовые скорости, параметры цунами и шаг расчёта нормали. Camera-distance LOD и raft depression явно остаются render-only. В ближней области при `fade=1` и нулевой raft depression высота CPU-модели соответствует высоте vertex shader.
+
+## 2.1. Выполненный этап W0 — единая модель поверхности
+
+В рабочей ветке добавлены `WaterSample` и `WaterMath.sample(...)`, включая абсолютную высоту, уклон, нормаль и аналитическую вертикальную скорость. Параметры волн и цунами в GLSL вынесены в именованные константы и сверяются с Kotlin Python-тестом `tools/test_water_shader_contract.py`. Водное время Studio теперь передаётся в native renderer явно через JNI, вместо отдельного независимого native epoch. Это закрывает синхронизацию часов preview, но не создаёт ещё persistent gameplay clock.
+
+**Ограничение W0:** camera LOD коротких волн и `raftInfluence` остаются визуальными эффектами. Для физики активной зоны используется полный camera-independent профиль; визуальная впадина под плотом не изменяет `WaterSample`. Дальняя визуальная поверхность может упрощать мелкие волны. W0 не добавляет плавучесть, столкновения, течение или плавание.
+
+## 3. Water Environment API
+
+Минимальная логическая модель:
+
+### WaterState
+
+- `waterLevel` — базовая высота воды.
+- `seaState` — нормализованное состояние моря.
+- `simulationTime` — непрерывное игровое время.
+- `waveProfileId` — профиль обычных волн.
+- `currentFieldId` — профиль течений.
+- `activeEvents` — список приливов, штормов и волн.
+- `localModifiers` — локальные воздействия от геометрии и игровых объектов.
+
+### WaterSample
+
+Текущий Kotlin API уже возвращает:
+- абсолютную высоту поверхности;
+- нормаль;
+- горизонтальный градиент/уклон;
+- аналитическую вертикальную скорость поверхности;
+- коэффициент положения относительно гребня цунами.
+
+Будущий runtime API дополнительно должен возвращать:
+- горизонтальную скорость поверхности/течение;
+- фазу или интенсивность локального события;
+- флаг валидности и качество выборки.
+
+Не использовать только `height(x,z,t)` для физики: одной высоты недостаточно для вычисления движения и сопротивления.
+
+### Временная модель
+
+- Water simulation использует fixed timestep.
+- Rendering читает интерполированное состояние.
+- Water query для физики должен быть детерминирован для одинакового состояния и времени.
+- Пересчёт удалённых регионов выполняется по времени региона, без необходимости отрисовки.
+- В текущем Studio один монотонный clock передаётся из Kotlin через JNI в Vulkan UBO; CPU-запрос принимает тот же `simulationTime` и скорость движения центра цунами. Это preview clock, не окончательные persistent world clock и save-time.
+- W1 добавляет независимый от renderer `WaterState` и `WaterRuntime`: игровой код запрашивает `WaterSample` из снимка состояния, а время и движение центра цунами обновляются фиксированным шагом. Studio preview clock пока остаётся отдельным источником и не объявляется игровым world clock.
+
+## 4. Водная физика
+
+### 4.1. Плавучесть
+
+Для первого solver использовать дискретные точки плавучести, а не пытаться сразу реализовать полную гидродинамику.
+
+Каждая точка хранит:
+- локальную позицию на корпусе;
+- эффективную площадь/объём вытеснения;
+- коэффициент плавучести;
+- коэффициент сопротивления;
+- состояние погружения.
+
+На fixed step:
+1. Перевести точку в мировые координаты.
+2. Получить `WaterSample`.
+3. Рассчитать глубину погружения относительно поверхности.
+4. Рассчитать силу плавучести с ограничением по допустимому диапазону.
+5. Рассчитать сопротивление вертикальному и горизонтальному движению.
+6. Приложить силу и момент к rigid body.
+7. Ограничить экстремальные силы и проверить устойчивость интегратора.
+
+Начальная модель — приближение Архимедовой силы с демпфированием. Она должна быть устойчивой и предсказуемой на мобильном fixed timestep. Нельзя заявлять полноценную гидродинамику.
+
+### 4.2. Волновое воздействие
+
+Поверхность волны влияет на тело через:
+- высоту в каждой точке плавучести;
+- локальный уклон;
+- скорость поверхности;
+- сопротивление при относительном движении;
+- отдельный event impulse для экстремальных волн, если он необходим для игрового ощущения.
+
+Импульс цунами не должен быть прямой функцией только параметра `tsunamiHeight`. Нужны скорость фронта, локальная фаза, глубина, ориентация корпуса и коэффициенты взаимодействия.
+
+### 4.3. Течения
+
+В первой версии допускается аналитическое или зональное поле течений:
+- направление;
+- скорость;
+- область действия;
+- временная изменчивость;
+- влияние на плавающие тела и персонажа.
+
+Полноценная симуляция fluid volume не входит в первый milestone.
+
+## 5. Floating Body и строительство на воде
+
+### 5.1. Компоненты
+
+- `RigidBody`
+- `BuoyancyComponent`
+- `WaterDragComponent`
+- `AnchorComponent`
+- `MooringLink`
+- `StructuralModule`
+- `ConnectionJoint`
+- `DamageState`
+
+### 5.2. Составная платформа
+
+Плавучая база состоит из модулей с:
+- массой;
+- габаритами;
+- центром масс;
+- точками плавучести;
+- допустимой нагрузкой;
+- точками соединения;
+- прочностью;
+- состоянием повреждения.
+
+Система агрегирует массу и центр масс связанных модулей. Для первого этапа можно считать платформу единым rigid body с несколькими buoyancy points, сохраняя модули как отдельные игровые entities. Более поздняя версия сможет моделировать гибкие соединения и независимые секции.
+
+### 5.3. Устойчивость и нагрузка
+
+Критерии:
+- перегрузка увеличивает осадку;
+- смещённая нагрузка вызывает крен;
+- потеря плавучего модуля изменяет устойчивость;
+- разрыв соединения разделяет конструкцию;
+- якорь ограничивает дрейф, но может перегружаться;
+- волны создают движение, не вызывая численной нестабильности.
+
+### 5.4. Строительство
+
+Placement validator проверяет:
+- допустимость основания;
+- совместимость соединителей;
+- поддержку нагрузки;
+- отсутствие пересечения критических частей;
+- возможность доступа персонажа;
+- допустимую осадку и крен;
+- состояние якорей.
+
+Строительство не должно быть просто размещением статических мешей поверх воды.
+
+## 6. Персонаж и водное выживание
+
+### 6.1. Water Character Controller
+
+Состояния:
+- Grounded;
+- Wading;
+- Swimming;
+- ClimbingOut;
+- Floating / KnockedDown;
+- Drowning / Incapacitated.
+
+Переходы зависят от глубины, скорости, наличия опоры, выносливости и экипировки.
+
+### 6.2. Силы и управление
+
+- Плавание задаёт управляемую тягу.
+- Течение создаёт внешнюю скорость.
+- Волны меняют вертикальное положение и усложняют ориентацию.
+- Персонаж взаимодействует с платформой через контакт и относительное движение.
+- Перегрузка снижает скорость и повышает расход выносливости.
+- Контакт с поверхностью и выход из воды должны использовать проверяемые collision queries.
+
+### 6.3. Survival data
+
+- выносливость;
+- температура тела;
+- намокание одежды;
+- масса экипировки;
+- время в воде;
+- дыхание/утопление;
+- травмы;
+- состояние спасательного оборудования.
+
+Анимация должна следовать состоянию контроллера; анимация не является источником физического положения.
+
+## 7. Волновые события и persistent simulation
+
+### 7.1. Tide / Storm Event
+
+Событие имеет:
+- стабильный ID;
+- время начала;
+- длительность;
+- профиль распространения;
+- направление;
+- скорость;
+- интенсивность;
+- область воздействия;
+- фазы предупреждения, отступления, прихода гребня и затухания.
+
+### 7.2. Далёкие регионы
+
+В активной зоне физические тела обновляются fixed-step solver. В удалённой зоне не нужно симулировать каждую точку волны. Состояние платформ и объектов может обновляться аналитически по событию и времени:
+- ожидаемая высота/фаза волны;
+- изменение состояния якорей;
+- повреждение;
+- дрейф;
+- затопление;
+- потери запасов.
+
+При возвращении в активную зону объект восстанавливается в согласованном состоянии. Переход не должен создавать скачок, который противоречит сохранённому результату.
+
+## 8. Производительность Android
+
+- Fixed timestep с ограничением catch-up steps.
+- Ограниченное число активных rigid bodies.
+- Ограниченное число buoyancy points на объект.
+- Spatial partitioning для запросов воды и столкновений.
+- Обновление AI и distant simulation по бюджетам.
+- LOD и culling для рендера.
+- Профили качества по GPU/CPU/RAM.
+- Thermal monitoring и frame pacing.
+- Профилирование на реальном Android-устройстве.
+
+Не устанавливать произвольный лимит тел без измерений. Начальный benchmark должен фиксировать время WaterSample, buoyancy solver, collision queries и полный physics step для нескольких нагрузочных сценариев.
+
+## 9. Диагностика
+
+Debug overlay должен показывать:
+- активные WaterState параметры;
+- simulation time и fixed-step delta;
+- число запросов WaterSample;
+- число активных buoyancy bodies и points;
+- время water query;
+- время buoyancy solver;
+- количество collision contacts;
+- состояние каждого плавучего тела;
+- осадку, крен и дифферент;
+- скорость дрейфа;
+- активное водное событие и его фазу;
+- предупреждения о перегрузке и потере устойчивости.
+
+Нужен режим визуализации точек плавучести, нормалей, векторов сил, течений и фронта волны.
+
+## 10. Тесты и критерии приёмки
+
+### Water model parity
+- CPU height и shader height совпадают в заданном допуске для одних и тех же параметров и точек.
+- Нормаль/уклон не скачут на непрерывных участках.
+- Время непрерывно.
+- Периодический train волн не создаёт визуального/физического скачка.
+- Различия LOD и local modifiers покрыты тестами.
+
+### Buoyancy
+- Нейтральное тело стабилизируется около ожидаемой ватерлинии.
+- Симметричная нагрузка не создаёт постоянного искусственного крена.
+- Смещённая нагрузка вызывает ожидаемый крен.
+- Добавление массы увеличивает осадку.
+- Удаление плавучего модуля меняет состояние.
+- Solver остаётся устойчивым на заданных fixed timestep и нагрузках.
+
+### Wave interaction
+- Волна вызывает измеряемое движение плавающего тела.
+- Сильное событие создаёт большее воздействие, чем штиль, но без неограниченного численного взрыва.
+- Платформа может дрейфовать без якоря и ограниченно двигаться с якорем.
+- Визуальная и физическая фаза волны синхронизированы.
+
+### Swimming
+- Персонаж различает сушу, мелководье и плавание.
+- Перемещение в течении отличается от перемещения в спокойной воде.
+- Выносливость ограничивает длительное плавание.
+- Выход на доступную поверхность работает без телепортации.
+- Масса экипировки влияет на плавание в заданных пределах.
+
+### Persistence
+- Состояние водного события сохраняется и восстанавливается.
+- Платформа в удалённом регионе обновляет состояние без полной физики.
+- Возврат в активную зону не создаёт необъяснимого скачка.
+- Сохранение после перезапуска сохраняет положение, состояние и связи платформ.
+
+## 11. Этапы реализации
+
+### W0 — Source of Truth — реализовано в ветке, проверяется CI
+- Добавлен CPU `WaterSample` с высотой, нормалью, уклоном и вертикальной скоростью.
+- Профиль волн/цунами и шаг нормали вынесены в проверяемый контракт CPU ↔ GLSL.
+- Camera LOD и raft depression явно обозначены как визуальные модификаторы, исключённые из физического запроса.
+- Время preview передаётся в native renderer из общего Kotlin clock.
+
+**Gate:** Kotlin unit tests, Python shader-contract tests, GLSL/SPIR-V validation, Android build и PR/push CI должны пройти. Геометрическая parity относится к ближней области при `fade=1` и отключённой raft depression; дальний LOD намеренно упрощает визуальные ripples.
+
+### W1 — Water Query API — реализовано в исходниках
+- Добавлен immutable `WaterState` с уровнем, состоянием моря, амплитудой и центром цунами, скоростью фронта и simulation time.
+- Добавлен `WaterRuntime` с фиксированным шагом, ограничением catch-up, остаточной интерполяцией и учётом отброшенного времени.
+- Игровой код получает `WaterSample` напрямую из состояния без обращения к Vulkan renderer.
+- Добавлены unit tests для независимого запроса, накопления fixed step, ограничения больших delta, reset и невалидных значений.
+
+**Gate:** Kotlin unit tests и Android build/CI должны пройти. Этот этап ещё не добавляет rigid bodies, buoyancy, swimming или интеграцию в полноценный игровой цикл, которого пока нет.
+
+### W2 — Minimal Buoyancy
+- Минимальный rigid body API.
+- Несколько точек плавучести.
+- Силы и демпфирование.
+- Debug vectors и benchmark.
+
+**Gate:** тестовый корпус держится на поверхности, качается от волн и реагирует на смещённую нагрузку.
+
+### W3 — Floating Platform
+- Модульная платформа.
+- Масса и центр масс.
+- Якорь/швартовка.
+- Сохранение состояния.
+- Размещение строительных модулей.
+
+**Gate:** пользователь может построить платформу, добавить груз и увидеть физически согласованную реакцию.
+
+### W4 — Water Character
+- Wading/swimming/climbing.
+- Влияние течения и волн.
+- Выносливость и переохлаждение.
+- Контакт с платформой.
+
+**Gate:** персонаж может безопасно перемещаться по мелководью, плавать и выходить на платформу.
+
+### W5 — Storm and Tsunami Gameplay
+- События волн и их фазы.
+- Предупреждение и отступление воды.
+- Воздействие на тела, платформы и низкие участки.
+- Повреждения и затопление.
+
+**Gate:** тестовая область переживает штормовое событие; результат зависит от закрепления и нагрузки построек.
+
+### W6 — Persistent Water World
+- Событийный расчёт удалённых регионов.
+- Сохранение и миграции.
+- Восстановление объектов при возвращении.
+- Performance budget.
+
+**Gate:** состояние плавучей базы меняется во время отсутствия игрока и корректно восстанавливается.
+
+## 12. Ограничения первого технического прототипа
+
+Не пытаться сразу реализовать:
+- полноценную Navier–Stokes fluid simulation;
+- реалистичную гидродинамику корпуса;
+- сложные мягкие тела;
+- разрушение всех строительных элементов;
+- физику океана на глобальном масштабе.
+
+Первая цель — убедительная и предсказуемая игровая физика для ограниченного числа плавучих тел и персонажей. Она должна использовать существующую модель волн, а не подменять её несвязанной анимацией.
+
+## 13. Definition of Done
+
+Водная система считается интегрированной в игровой runtime только когда:
+1. есть общий WaterState и WaterSample;
+2. renderer и physics используют согласованную модель;
+3. есть automated tests;
+4. buoyancy и swimming работают в тестовой сцене;
+5. плавучая платформа реагирует на нагрузку и волны;
+6. сохранение восстанавливает состояние;
+7. Android build и связанные CI runs успешны;
+8. реальное устройство подтверждает поведение и приемлемую производительность.
+
+Зелёная сборка сама по себе не доказывает физическую корректность или визуальную синхронизацию.
+@@@END
 @@@FILE {"path":"docs/README.md","final_newline":true}
 # Документация Ella Engine
 
@@ -17860,6 +19841,8 @@ This environment-scale feature is a later milestone after the single-object pipe
 - [Дорожная карта реализации](ELLA_ENGINE_ROADMAP.md)
 - [План автономного моделирования Эллы](ELLA_AUTONOMOUS_MODELING_PLAN.md)
 - [Исследование изображений и конвейер Image-to-3D](ELLA_IMAGE_TO_3D.md)
+- [GDD первой игры «Мелководье»](ELLA_FIRST_GAME_PLAN.md)
+- [Техническая спецификация водного gameplay](ELLA_WATER_GAMEPLAY_TECHNICAL_SPEC.md)
 
 Документы описывают согласованное направление и целевую архитектуру. Они не означают, что перечисленные подсистемы уже реализованы в приложении. Текущее состояние и ограничения указаны в корневом README.
 
@@ -18243,6 +20226,94 @@ class EllaSourceBundleTests(unittest.TestCase):
     def test_rejects_unknown_format(self):
         with self.assertRaises(BundleError):
             parse_bundle("not a bundle\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
+@@@END
+@@@FILE {"path":"tools/test_water_shader_contract.py","final_newline":true}
+#!/usr/bin/env python3
+"""Guard the CPU water query, Vulkan shader profile, and shared Studio clock."""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+WATER_MATH = (ROOT / "app/src/main/java/com/ella/ai/WaterMath.kt").read_text(encoding="utf-8")
+WATER_VERT = (ROOT / "app/src/main/shaders/water.vert").read_text(encoding="utf-8")
+BRIDGE = (ROOT / "app/src/main/java/com/ella/ai/NativeEngineBridge.kt").read_text(encoding="utf-8")
+ACTIVITY = (ROOT / "app/src/main/java/com/ella/ai/EngineStudioActivity.kt").read_text(encoding="utf-8")
+NATIVE = (ROOT / "app/src/main/cpp/native_engine.cpp").read_text(encoding="utf-8")
+
+
+def kotlin_waves():
+    values = re.findall(r"floatArrayOf\(([^)]*)\)", WATER_MATH)
+    return [[float(part.strip().removesuffix("f")) for part in row.split(",")] for row in values]
+
+
+def shader_waves():
+    values = re.findall(r"const vec4 W[0-4] = vec4\(([^)]*)\);", WATER_VERT)
+    return [[float(part.strip()) for part in row.split(",")] for row in values]
+
+
+class WaterShaderContractTest(unittest.TestCase):
+    def test_wave_directions_amplitudes_and_wavelengths_match(self):
+        cpu, gpu = kotlin_waves(), shader_waves()
+        self.assertEqual(5, len(cpu))
+        self.assertEqual(5, len(gpu))
+        for index, (a, b) in enumerate(zip(cpu, gpu)):
+            with self.subTest(wave=index):
+                for component in range(4):
+                    self.assertAlmostEqual(a[component], b[component], places=5)
+
+    def test_wave_phase_speeds_match(self):
+        cpu = kotlin_waves()
+        gpu = [float(v) for v in re.findall(r"waveH\(p, W[0-4], t, ([0-9.]+) \* spd", WATER_VERT)]
+        self.assertEqual(5, len(gpu))
+        for index, (a, b) in enumerate(zip(cpu, gpu)):
+            with self.subTest(wave=index):
+                self.assertAlmostEqual(a[4], b, places=3)
+
+    def test_sea_amplitude_and_speed_match(self):
+        self.assertIn("val amp = safeSea * 3f", WATER_MATH)
+        self.assertIn("val speed = 0.6f + 0.9f * safeSea", WATER_MATH)
+        self.assertIn("float amp = u.seaState * 3.0", WATER_VERT)
+        self.assertIn("float spd = mix(0.6, 1.5, u.seaState)", WATER_VERT)
+
+    def test_tsunami_profile_constants_match(self):
+        pairs = [
+            ("TSUNAMI_DIR_X", r"TSUNAMI_DIRECTION = vec2\(([0-9.]+),"),
+            ("TSUNAMI_DIR_Z", r"TSUNAMI_DIRECTION = vec2\([0-9.]+, ([0-9.]+)\)"),
+            ("RIDGE_WIDTH", r"TSUNAMI_RIDGE_WIDTH = ([0-9.]+)"),
+            ("TROUGH_WIDTH", r"TSUNAMI_TROUGH_WIDTH = ([0-9.]+)"),
+            ("TROUGH_AHEAD", r"TSUNAMI_TROUGH_AHEAD = ([0-9.]+)"),
+            ("TRAIN_SPAN", r"TSUNAMI_TRAIN_SPAN = ([0-9.]+)"),
+        ]
+        for name, pattern in pairs:
+            a = re.search(rf"const val {name} = ([0-9.]+)f", WATER_MATH)
+            b = re.search(pattern, WATER_VERT)
+            self.assertIsNotNone(a, name)
+            self.assertIsNotNone(b, name)
+            self.assertAlmostEqual(float(a.group(1)), float(b.group(1)), places=5)
+
+    def test_slope_step_matches_shader(self):
+        self.assertIn("val e = SLOPE_STEP", WATER_MATH)
+        self.assertIn("const val SLOPE_STEP = 0.02f", WATER_MATH)
+        self.assertIn("float e = 0.02", WATER_VERT)
+
+    def test_visual_lod_and_hull_depression_are_not_physics(self):
+        self.assertIn("Render-only LOD", WATER_VERT)
+        self.assertIn("Render-only hull depression", WATER_VERT)
+        self.assertNotIn("raftInfluence", WATER_MATH)
+        self.assertIn("near-field parity is exact at fade=1", WATER_VERT)
+
+    def test_renderer_and_studio_use_one_explicit_water_clock(self):
+        self.assertIn("simulationTime: Float", BRIDGE)
+        self.assertIn("(System.nanoTime() - waterEpochNanos) / 1_000_000_000f", ACTIVITY)
+        self.assertIn("(frameStart - waterEpochNanos) / 1_000_000_000f", ACTIVITY)
+        self.assertIn("float g_waterTime = 0.0f", NATIVE)
+        self.assertIn("uniforms.time = waterTime", NATIVE)
+        self.assertNotIn("g_waterEpoch", NATIVE)
 
 
 if __name__ == "__main__":

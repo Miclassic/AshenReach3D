@@ -449,6 +449,9 @@ class MainActivity : Activity() {
 
     private fun showAppMenu(anchor: View) {
         android.widget.PopupMenu(this, anchor).apply {
+            menu.add("Первое демо игры · Мелководье").setOnMenuItemClickListener {
+                startActivity(Intent(this@MainActivity, FirstGameDemoActivity::class.java)); true
+            }
             menu.add("ELLA ENGINE Studio").setOnMenuItemClickListener {
                 startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java)); true
             }
