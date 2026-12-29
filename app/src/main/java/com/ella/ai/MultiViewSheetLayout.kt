@@ -19,7 +19,9 @@ object MultiViewSheetLayout {
 
     fun isFourViewRequest(prompt: String, imageWidth: Int, imageHeight: Int): Boolean {
         if (imageWidth < 4 || imageHeight < 2) return false
-        return explicitFourView.containsMatchIn(prompt) || imageWidth.toFloat() / imageHeight.toFloat() >= 1.8f
+        val isModelCreationPrompt = Regex("(?iu)(создай|создать|сделай|сделать|построй|построить|смоделируй|сгенерируй|create|make|build|model).*?(3d|3\\s*d|модел|объект|mesh)").containsMatchIn(prompt)
+        return explicitFourView.containsMatchIn(prompt) ||
+            (isModelCreationPrompt && imageWidth.toFloat() / imageHeight.toFloat() >= 1.8f)
     }
 
     fun panels(imageWidth: Int, imageHeight: Int): List<MultiViewPanel> {
