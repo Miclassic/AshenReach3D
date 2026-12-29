@@ -1377,7 +1377,10 @@ class MainActivity : Activity() {
                             providerName, purpose, requestBody.optString("model"), configuredModelId
                         )
                         providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "started"))
-                        runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР", "Запрос отправляется: $providerName · $modelId") }
+                        runOnUiThread {
+                            appendLiveActivityLog("ПРОВАЙДЕР", "Запрос отправляется: $providerName · $modelId")
+                            appendLiveActivityLog("HTTP REQUEST", "POST $endpoint · model=$modelId · purpose=$purpose · Authorization: Bearer [СКРЫТ] · состав payload будет показан ниже")
+                        }
                         var requestConnection: HttpURLConnection? = null
                         try {
                             val providerBody = JSONObject(requestBody.toString()).put("model", modelId)
@@ -1485,6 +1488,12 @@ class MainActivity : Activity() {
                                 }.trim()
                                 val contentIsPresent = contentText.isNotBlank()
                                 val finishReason = choice?.optString("finish_reason").orEmpty()
+                                runOnUiThread {
+                                    appendLiveActivityLog(
+                                        "ОТВЕТ МОДЕЛИ · $providerName · $modelId",
+                                        "HTTP=${responseCode} · finish_reason=${finishReason.ifBlank { "не указан" }} · content_chars=${contentText.length}\\n${contentText.take(18000)}${if (contentText.length > 18000) "\\n[ответ длиннее; показана первая часть]" else ""}"
+                                    )
+                                }
                                 val jsonContent = extractFirstJsonObject(contentText).orEmpty()
                                 val contentIsValidJson = try {
                                     if (jsonContent.isBlank()) false else {
@@ -1625,6 +1634,12 @@ class MainActivity : Activity() {
                 val multiViewPanels = if (multiViewImageRequest) imageForModel?.let {
                     MultiViewSheetLayout.panels(it.width, it.height, multiViewPanelCount)
                 } ?: emptyList() else emptyList()
+                if (imageForModel != null) runOnUiThread {
+                    appendLiveActivityLog(
+                        "ИЗОБРАЖЕНИЕ · ПОДГОТОВКА",
+                        "файлов от пользователя=${if (imageForRequest != null) 1 else 0} · источник=${if (imageForRequest != null) "вложение чата" else if (directImageBitmap != null) "ссылка" else "найденный референс"} · исходный размер=${imageForModel.width}×${imageForModel.height} · автоматическое разбиение=${if (multiViewImageRequest) "$multiViewPanelCount панелей" else "нет"}"
+                    )
+                }
                 val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null && imageModelingRequest) "\n\nВНИМАНИЕ: пользователь просит создать редактируемую 3D-модель по приложенному изображению. Не ограничивайся описанием фотографии: сформируй scene_actions для реальной геометрии, если видимого достаточно. Используй несколько procedural_mesh-компонентов с общим assembly_id, согласованными размерами и координатами; применяй только поддерживаемые движком формы. Не создавай плоскую картинку, случайные кубы или заглушку. Невидимые детали отмечай как предположения. Если данных недостаточно, верни пустой scene_actions и честно объясни почему." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
                 val userContent = when {
                     isViewportReview -> (prompt.take(1100) + visualInstruction).take(1500)
@@ -1645,6 +1660,12 @@ class MainActivity : Activity() {
                         Bitmap.createBitmap(imageForModel, it.left, it.top, it.width, it.height)
                     } else listOf(imageForModel)
                     val parts = JSONArray()
+                    runOnUiThread {
+                        appendLiveActivityLog(
+                            "IMAGE PAYLOAD",
+                            "в один user-content будет вложено ${panelBitmaps.size} image_url part(ов); это число отправляемых изображений, не число исходных файлов"
+                        )
+                    }
                     val imageDescription = if (multiViewImageRequest) {
                         userContent + "\n\nЭто один лист с несколькими видами ОДНОГО объекта. Переданные отдельные панели идут в порядке чтения. Сопоставь пропорции и соответствующие части между видами; не создавай отдельные объекты."
                     } else userContent + if (imageForRequest != null) {
@@ -1985,6 +2006,16 @@ class MainActivity : Activity() {
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
                 val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 var sceneActions = if (!ImageSceneActionPolicy.shouldApplySceneActions(imageForRequest != null, imageModelingRequest)) JSONArray() else (parsed.optJSONArray("scene_actions") ?: JSONArray())
+                val actionTypes = (0 until sceneActions.length()).mapNotNull { sceneActions.optJSONObject(it)?.optString("type") }
+                runOnUiThread {
+                    appendLiveActivityLog(
+                        "РАЗБОР ОТВЕТА",
+                        "scene_actions=${sceneActions.length()} · типы операций=${if (actionTypes.isEmpty()) "нет" else actionTypes.groupingBy { it }.eachCount().entries.joinToString { "${it.key}: ${it.value}" }} · режим=${if (imageModelingRequest) "создание 3D из фото" else "обычный запрос"}"
+                    )
+                    if (imageModelingRequest && sceneActions.length() == 0) {
+                        appendLiveActivityLog("ГЕОМЕТРИЯ НЕ СОЗДАНА", "Модель не вернула ни одной операции сцены; анализ фото не будет выдан за создание 3D.", true)
+                    }
+                }
                 if (sceneActions.length() > 0) {
                     val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
                     val ack = Regex("(?iu)^\\s*(да|ага|ок|окей|хорошо|верно|именно|yes|yep|okay|ok)[.!?\\s]*$").matches(prompt)
@@ -2013,6 +2044,7 @@ class MainActivity : Activity() {
                     saveConversationTurn(prompt, historyReply)
                     addEllaMessage(reply, details, important, watch, imageForRequest)
                     if (sceneActions.length() > 0) {
+                        appendLiveActivityLog("ПЕРЕДАЧА В ELLA STUDIO", "Отправляю ${sceneActions.length()} scene_actions. Фактическое применение подтвердит только отчёт движка после обработки.")
                         status.text = "ELLA ENGINE · применяю изменения сцены"
                         startActivity(Intent(this@MainActivity, EngineStudioActivity::class.java).putExtra("ella_scene_actions", sceneActions.toString()))
                     }
