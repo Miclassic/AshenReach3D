@@ -1269,6 +1269,31 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             }
                         }
                     }
+                    "mesh_operation" -> {
+                        val target = findAgentTarget(action.optString("target")) ?: continue
+                        val sourceMesh = target.meshData ?: continue
+                        val operation = action.optString("operation").trim().lowercase()
+                        val editedMesh = try {
+                            MeshEditOperations.apply(
+                                sourceMesh,
+                                operation,
+                                action.optBoolean("smooth_normals", true)
+                            ).also { result ->
+                                val quality = MeshQualityAnalyzer.inspect(result)
+                                require(quality.degenerateTriangles == 0) { "Mesh contains degenerate triangles" }
+                                require(quality.nonManifoldEdges == 0) { "Mesh contains non-manifold edges" }
+                            }
+                        } catch (_: Throwable) {
+                            continue
+                        }
+                        target.meshData = editedMesh
+                        if (uploadMesh(target)) {
+                            applied++; appliedActionIndexes.add(i)
+                        } else {
+                            target.meshData = sourceMesh
+                            uploadMesh(target)
+                        }
+                    }
                     "set_mesh" -> {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         val positionsJson = action.optJSONArray("positions") ?: continue

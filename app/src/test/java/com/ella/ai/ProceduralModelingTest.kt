@@ -123,6 +123,48 @@ class ProceduralModelingTest {
         }
     }
 
+    @Test fun meshEditOperationsRecalculateNormalsAndGenerateUv() {
+        val source = ProceduralMeshFactory.roundedBox("editable", 1f, 1f, 1f, 0f, 1)
+            .copy(normals = emptyList(), uvs = emptyList())
+        val withNormals = MeshEditOperations.apply(source, "recalculate_normals")
+        assertEquals(withNormals.vertexCount * 3, withNormals.normals.size)
+        val withUv = MeshEditOperations.apply(withNormals, "generate_cylindrical_uv")
+        assertEquals(withUv.vertexCount * 2, withUv.uvs.size)
+        assertTrue(withUv.validate().isEmpty())
+    }
+
+    @Test fun meshEditFlipFacesReversesWindingAndNormals() {
+        val source = ProceduralMeshFactory.roundedBox("flip", 1f, 1f, 1f, 0f, 1)
+        val flipped = MeshEditOperations.apply(source, "flip_faces")
+        assertEquals(source.indices.chunked(3).flatMap { listOf(it[0], it[2], it[1]) }, flipped.indices)
+        assertEquals(source.normals.map { -it }, flipped.normals)
+        assertTrue(flipped.validate().isEmpty())
+    }
+
+    @Test fun meshEditSubdivisionPreservesMaterialAssignmentsAndSubmeshes() {
+        val base = ProceduralMeshFactory.roundedBox("slots", 1f, 1f, 1f, 0f, 1)
+        val triangles = base.triangleCount
+        val source = base.copy(
+            triangleMaterialSlots = List(triangles) { it % 2 },
+            submeshes = listOf(MeshSubmesh(0, base.indices.size, 0))
+        )
+        val refined = MeshEditOperations.apply(source, "subdivide")
+        assertEquals(triangles * 4, refined.triangleMaterialSlots.size)
+        assertEquals(source.submeshes.single().indexCount * 4, refined.submeshes.single().indexCount)
+        assertEquals(source.submeshes.single().materialSlot, refined.submeshes.single().materialSlot)
+        assertTrue(refined.validate(materialCount = 2).isEmpty())
+    }
+
+    @Test fun meshEditRejectsUnsupportedOperations() {
+        val source = ProceduralMeshFactory.roundedBox("safe", 1f, 1f, 1f, 0f, 1)
+        try {
+            MeshEditOperations.apply(source, "boolean_union")
+            fail("Unsupported operation must be rejected")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().contains("Unsupported mesh operation"))
+        }
+    }
+
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)

@@ -16,6 +16,7 @@
   Лимиты меша: 65536 вершин, 32768 индексов. Детали одного предмета — один `assembly_id`.
 - `set_mesh` — передача индексированной геометрии существующему объекту:
   `target`, `positions` (плоский xyz), `indices`, необязательные `normals`, `uvs`.
+- `mesh_operation` — редактирование уже существующей процедурной/индексированной сетки: `target` и `operation` (`subdivide`, `recalculate_normals`, `generate_cylindrical_uv`, `flip_faces`). Для `recalculate_normals` можно задать `smooth_normals` (по умолчанию `true`). Операция проверяет сетку и применяется только после успешной загрузки в Vulkan; неподдерживаемые операции отклоняются.
 - `set_material` — `target` (ID/имя/assembly_id) и `material`.
   Материалы: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black,
   yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow.

@@ -99,6 +99,29 @@ data class MeshData(
     }
 }
 
+/**
+ * Safe non-destructive mesh editing operations exposed to Ella's scene-action layer.
+ * Each operation returns a new mesh; callers validate and upload it before committing.
+ */
+object MeshEditOperations {
+    fun apply(mesh: MeshData, operation: String, smoothNormals: Boolean = true): MeshData {
+        require(mesh.validate().isEmpty()) { mesh.validate().joinToString("; ") }
+        val edited = when (operation.trim().lowercase()) {
+            "subdivide" -> ProceduralMeshFactory.subdivide(mesh)
+            "recalculate_normals" -> ProceduralMeshFactory.withComputedNormals(mesh, smoothNormals)
+            "generate_cylindrical_uv" -> ProceduralMeshFactory.withCylindricalUv(mesh)
+            "flip_faces" -> mesh.copy(
+                indices = mesh.indices.chunked(3).flatMap { listOf(it[0], it[2], it[1]) },
+                normals = mesh.normals.map { -it }
+            )
+            else -> error("Unsupported mesh operation: $operation")
+        }
+        val errors = edited.validate()
+        require(errors.isEmpty()) { errors.joinToString("; ") }
+        return edited
+    }
+}
+
 /** A transformable, independently addressable scene component. */
 data class SceneComponent(
     val id: String = UUID.randomUUID().toString(),
