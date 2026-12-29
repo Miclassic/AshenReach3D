@@ -10757,7 +10757,7 @@ object MeshComponentPicker {
   val i=index*3;return project(world(V(mesh.positions[i],mesh.positions[i+1],mesh.positions[i+2]),t),c,w,h)
  }
  fun pick(mesh:MeshData,t:GizmoTransform,c:GizmoCamera,w:Int,h:Int,sx:Float,sy:Float,mode:MeshComponentMode,tol:Float):MeshComponentHit? {
-  if(mesh.validate().isNotEmpty()||w<=0||h<=0||!sx.isFinite()||!sy.isFinite()||tol<=0f)return null
+  if(mesh.positions.isEmpty()||mesh.positions.size%3!=0||mesh.indices.isEmpty()||mesh.indices.size%3!=0||mesh.positions.any{!it.isFinite()}||mesh.indices.any{it !in 0 until mesh.vertexCount}||w<=0||h<=0||!sx.isFinite()||!sy.isFinite()||tol<=0f)return null
   val p=(0 until mesh.vertexCount).map{projectVertex(mesh,it,t,c,w,h)}
   if(mode==MeshComponentMode.VERTEX){
    var best:MeshComponentHit?=null
