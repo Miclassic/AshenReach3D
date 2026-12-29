@@ -817,6 +817,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             setPadding(dp(10),dp(10),dp(10),dp(10))
             setOnClickListener { exportSceneGlb() }
         })
+        toolsPanel.addView(label("Импортировать GLB",11f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            background=rounded(0xff414141.toInt(),9)
+            setPadding(dp(10),dp(10),dp(10),dp(10))
+            setOnClickListener { openGlbImport() }
+        })
         val axisRow = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
         listOf("Свободно", "X", "Y", "Z").forEachIndexed { index, axis ->
             val control = label(axis, 11f, 0xffeeeeee.toInt()).apply {
@@ -1014,6 +1020,59 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
 
+
+    private fun openGlbImport() {
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type="*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("model/gltf-binary","application/octet-stream"))
+        }
+        try { startActivityForResult(intent,7403) }
+        catch(error:Throwable) { android.widget.Toast.makeText(this,"Не удалось открыть GLB: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    private fun addImportedGlb(imported:List<ImportedGltfObject>) {
+        if(imported.isEmpty()) return
+        if(sceneObjects.size+imported.size>256) {
+            android.widget.Toast.makeText(this,"В сцене недостаточно места для всех объектов GLB",android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val assembly="glb-import-${System.currentTimeMillis()}"
+        val created=mutableListOf<StudioObject>()
+        beginEdit()
+        try {
+            imported.forEach { item ->
+                val id=nextObjectId++
+                val nativeCreated=NativeEngineBridge.nativeAddObject(id,item.x,item.y,item.z,1f,0)
+                if(!nativeCreated) throw IllegalStateException("Vulkan не создал объект ${item.name}")
+                val obj=StudioObject(id,item.name.take(40).ifBlank{"Imported mesh"},item.x,item.y,item.z,
+                    item.rotationX,item.rotationY,item.rotationZ,1f,0,item.mesh,
+                    materialName=item.materialName,assemblyId=assembly)
+                if(!uploadMesh(obj)) {
+                    NativeEngineBridge.nativeRemoveObject(id)
+                    throw IllegalStateException("Не удалось загрузить геометрию ${item.name}")
+                }
+                sceneObjects.add(obj);created.add(obj)
+            }
+            activeObjectId=created.last().id;activeAssemblyId=assembly
+            componentMode=null;selectedComponentHit=null;componentOverlay?.invalidate()
+            gizmoOverlay?.visibility=View.VISIBLE
+            refreshObjectPicker();refreshInspector()
+            focusCameraOnCreatedObjects(created)
+            endEdit()
+            android.widget.Toast.makeText(this,"Импортировано объектов: ${created.size}",android.widget.Toast.LENGTH_LONG).show()
+        } catch(error:Throwable) {
+            created.forEach { obj ->
+                runCatching { NativeEngineBridge.nativeRemoveObject(obj.id) }
+                sceneObjects.remove(obj)
+            }
+            activeObjectId=null;activeAssemblyId=null
+            refreshObjectPicker();refreshInspector()
+            endEdit()
+            android.widget.Toast.makeText(this,"Импорт отменён: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun exportSceneGlb() {
         if(sceneObjects.isEmpty()) {
             android.widget.Toast.makeText(this,"Сцена пуста — нечего экспортировать",android.widget.Toast.LENGTH_SHORT).show()
@@ -1045,6 +1104,27 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 7403) {
+            if(resultCode!=RESULT_OK) return
+            val uri=data?.data ?: return
+            Thread({
+                try {
+                    val bytes=contentResolver.openInputStream(uri)?.use { input ->
+                        val output=java.io.ByteArrayOutputStream()
+                        val buffer=ByteArray(8192);var total=0
+                        while(true){val read=input.read(buffer);if(read<0)break;total+=read
+                            require(total<=64*1024*1024){"GLB file exceeds 64 MB"}
+                            output.write(buffer,0,read)}
+                        output.toByteArray()
+                    } ?: throw IllegalStateException("Не удалось открыть GLB")
+                    val imported=GlbImporter.parse(bytes)
+                    runOnUiThread { addImportedGlb(imported) }
+                } catch(error:Throwable) {
+                    runOnUiThread { android.widget.Toast.makeText(this,"Не удалось импортировать GLB: ${error.message ?: "ошибка"}",android.widget.Toast.LENGTH_LONG).show() }
+                }
+            },"ella-glb-import").start()
+            return
+        }
         if (requestCode == 7402) {
             val payload=pendingGlbExport
             pendingGlbExport=null
