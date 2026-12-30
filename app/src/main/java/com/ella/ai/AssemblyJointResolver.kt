@@ -37,35 +37,37 @@ internal object AssemblyJointResolver {
                 if (a.assembly != b.assembly) continue
                 val ba = bounds(a) ?: continue
                 val bb = bounds(b) ?: continue
-                val axis = findJointAxis(ba, bb) ?: continue
-                val signedGap = max(ba.min[axis], bb.min[axis]) - min(ba.max[axis], bb.max[axis])
-                // Do not keep pushing a pair once the intended overlap has been created.
-                if (signedGap < -0.0005f) continue
-                val minThickness = min(ba.size[axis], bb.size[axis]).coerceAtLeast(0.001f)
-                val desiredOverlap = (minThickness * 0.025f).coerceIn(0.0015f, 0.012f)
-                val shift = (max(0f, signedGap) + desiredOverlap) * 0.5f
-                if (shift <= 0.0005f) continue
-                val ca = ba.center[axis]
-                val cb = bb.center[axis]
-                val direction = if (ca <= cb) 1f else -1f
-                // Move the two faces toward each other, not away from the joint.
-                val deltaA = direction * shift
-                val deltaB = -direction * shift
-                if (abs((moved[a.index]?.get(axis) ?: 0f) + deltaA) > 0.035f ||
-                    abs((moved[b.index]?.get(axis) ?: 0f) + deltaB) > 0.035f) continue
-                move(a, axis, deltaA, moved)
-                move(b, axis, deltaB, moved)
-                corrections++
+                val axes = findJointAxes(ba, bb) ?: continue
+                for (axis in axes) {
+                    val signedGap = max(ba.min[axis], bb.min[axis]) - min(ba.max[axis], bb.max[axis])
+                    // Do not keep pushing a pair once the intended overlap has been created.
+                    if (signedGap < -0.0005f) continue
+                    val minThickness = min(ba.size[axis], bb.size[axis]).coerceAtLeast(0.001f)
+                    val desiredOverlap = (minThickness * 0.025f).coerceIn(0.0015f, 0.012f)
+                    val shift = (max(0f, signedGap) + desiredOverlap) * 0.5f
+                    if (shift <= 0.0005f) continue
+                    val ca = ba.center[axis]
+                    val cb = bb.center[axis]
+                    val direction = if (ca <= cb) 1f else -1f
+                    // Move the two parts toward each other on every contact axis.
+                    val deltaA = direction * shift
+                    val deltaB = -direction * shift
+                    if (abs((moved[a.index]?.get(axis) ?: 0f) + deltaA) > 0.035f ||
+                        abs((moved[b.index]?.get(axis) ?: 0f) + deltaB) > 0.035f) continue
+                    move(a, axis, deltaA, moved)
+                    move(b, axis, deltaB, moved)
+                    corrections++
+                }
             }
         }
         return corrections
     }
 
-    private fun findJointAxis(a: Bounds, b: Bounds): Int? {
+    private fun findJointAxes(a: Bounds, b: Bounds): IntArray? {
         val gaps = FloatArray(3) { axis ->
             max(0f, max(a.min[axis], b.min[axis]) - min(a.max[axis], b.max[axis]))
         }
-        val candidates = (0..2).filter { axis ->
+        val faceCandidates = (0..2).filter { axis ->
             val other = (0..2).filter { it != axis }
             val overlap1 = min(a.max[other[0]], b.max[other[0]]) - max(a.min[other[0]], b.min[other[0]])
             val overlap2 = min(a.max[other[1]], b.max[other[1]]) - max(a.min[other[1]], b.min[other[1]])
@@ -74,14 +76,28 @@ internal object AssemblyJointResolver {
             val threshold = (min(a.size[axis], b.size[axis]) * 0.18f).coerceIn(0.008f, 0.055f)
             overlap1 >= required1 && overlap2 >= required2 && gaps[axis] <= threshold
         }
-        // Prefer the axis whose opposing faces are closest to tangent. This avoids
-        // mistaking a broad shared projection (e.g. the depth of a chair back) for a joint.
-        return candidates.maxByOrNull { axis ->
-            val ca = a.center[axis]
-            val cb = b.center[axis]
+        // First prefer a conventional face-to-face joint with overlap in two dimensions.
+        val faceAxis = faceCandidates.maxByOrNull { axis ->
             val halfSum = (a.size[axis] + b.size[axis]) * 0.5f
-            if (halfSum <= 1e-6f) 0f else abs(ca - cb) / halfSum
+            if (halfSum <= 1e-6f) 0f else abs(a.center[axis] - b.center[axis]) / halfSum
         }
+        if (faceAxis != null) return intArrayOf(faceAxis)
+
+        // Some real assemblies meet only along an edge: two axes are tangent while
+        // the third has a meaningful shared span (e.g. a chair back touching a seat
+        // at its rear upper edge). Resolve both small gaps together.
+        val edgeCandidates = (0..2).mapNotNull { sharedAxis ->
+            val contactAxes = (0..2).filter { it != sharedAxis }
+            val overlap = min(a.max[sharedAxis], b.max[sharedAxis]) -
+                max(a.min[sharedAxis], b.min[sharedAxis])
+            val required = min(a.size[sharedAxis], b.size[sharedAxis]) * 0.35f
+            val closeOnBoth = contactAxes.all { axis ->
+                val threshold = (min(a.size[axis], b.size[axis]) * 0.18f).coerceIn(0.008f, 0.055f)
+                gaps[axis] <= threshold
+            }
+            if (overlap >= required && closeOnBoth) contactAxes.toIntArray() else null
+        }
+        return edgeCandidates.firstOrNull()
     }
 
     private fun bounds(part: Part): Bounds? {
