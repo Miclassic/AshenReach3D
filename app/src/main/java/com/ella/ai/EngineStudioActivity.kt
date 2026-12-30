@@ -1363,6 +1363,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 StudioDiagnostics.record(this, "ART DIRECTION · CHARACTER",
                     characterProportions.messages.joinToString("\n").take(3000))
             }
+            val characterHierarchy = CharacterHierarchyValidator.validate(actions)
+            if (characterHierarchy.characterAssemblies > 0) {
+                val hierarchyText = if (characterHierarchy.valid) {
+                    "Проверено сборок: " + characterHierarchy.characterAssemblies +
+                        "; semantic parts: " + characterHierarchy.partCount +
+                        "; циклов и потерянных родителей нет."
+                } else {
+                    characterHierarchy.issues.joinToString("\n").take(3000)
+                }
+                StudioDiagnostics.record(this, "CHARACTER HIERARCHY", hierarchyText)
+            }
             // Recompute QA after art-direction deformation so the report describes uploaded geometry.
             meshQaEntries.clear()
             for ((index, builtMesh) in preparedMeshes.toSortedMap()) {
