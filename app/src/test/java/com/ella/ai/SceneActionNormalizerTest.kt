@@ -78,4 +78,44 @@ class SceneActionNormalizerTest {
         )
         assertNull(parsed)
     }
+
+    @Test fun photoGeometryGateRejectsLowPolyPlaceholderAssembly() {
+        val boxLikeParts = List(13) { index ->
+            MeshData(
+                name = "part-$index",
+                positions = listOf(-1f,-1f,-1f, 1f,-1f,-1f, 1f,1f,-1f, -1f,1f,-1f,
+                    -1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,1f,1f),
+                indices = listOf(
+                    0,1,2, 0,2,3, 4,6,5, 4,7,6, 0,4,5, 0,5,1,
+                    1,5,6, 1,6,2, 2,6,7, 2,7,3, 3,7,4, 3,4,0
+                )
+            )
+        }
+        val result = ImageModelGeometryGate.assess(boxLikeParts)
+        assertFalse(result.accepted)
+        assertTrue(result.totalTriangles < 600)
+    }
+
+    @Test fun photoGeometryGateAcceptsDenseMultiPartMeshes() {
+        val denseParts = List(6) { index ->
+            MeshData(
+                name = "detailed-$index",
+                positions = listOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f, 0f,0f,1f),
+                indices = buildList {
+                    repeat(100) {
+                        when (it % 4) {
+                            0 -> addAll(listOf(0,1,2))
+                            1 -> addAll(listOf(0,1,3))
+                            2 -> addAll(listOf(0,2,3))
+                            else -> addAll(listOf(1,2,3))
+                        }
+                    }
+                }
+            )
+        }
+        val result = ImageModelGeometryGate.assess(denseParts)
+        assertTrue(result.reason, result.accepted)
+        assertEquals(600, result.totalTriangles)
+        assertEquals(6, result.detailedMeshCount)
+    }
 }
