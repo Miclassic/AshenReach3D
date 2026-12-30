@@ -29,7 +29,19 @@ object SkeletalAnimationRuntime {
     /** Sample one glTF sampler at a clip-local time, including cubic spline Hermite tracks. */
     fun sample(sampler: GlbRigImporter.AnimationSampler, timeSeconds: Float, rotation: Boolean = false): FloatArray {
         require(sampler.componentCount == 3 || sampler.componentCount == 4)
+        require(timeSeconds.isFinite()) { "Animation sample time must be finite" }
         require(sampler.inputTimes.isNotEmpty())
+        require(sampler.inputTimes.all { it.isFinite() && it >= 0f } &&
+            sampler.inputTimes.zipWithNext().all { it.first < it.second }) {
+            "Animation sampler times must be finite and strictly increasing"
+        }
+        val expectedValues = sampler.inputTimes.size * sampler.componentCount *
+            if (sampler.interpolation == "CUBICSPLINE") 3 else 1
+        require(sampler.interpolation in setOf("LINEAR", "STEP", "CUBICSPLINE") &&
+            sampler.outputValues.size == expectedValues &&
+            sampler.outputValues.all { it.isFinite() }) {
+            "Animation sampler output does not match its interpolation and key count"
+        }
         val times = sampler.inputTimes
         val components = sampler.componentCount
         val cubic = sampler.interpolation == "CUBICSPLINE"
@@ -37,7 +49,10 @@ object SkeletalAnimationRuntime {
         val t = timeSeconds.coerceIn(times.first(), times.last())
         var left = 0
         while (left + 1 < times.size && times[left + 1] <= t) left++
-        if (left == times.lastIndex) return valueAt(sampler, left, if (cubic) 1 else 0, components)
+        if (left == times.lastIndex) {
+            val value = valueAt(sampler, left, if (cubic) 1 else 0, components)
+            return if (rotation) normalizeQuaternion(value) else value
+        }
         val right = left + 1
         val dt = times[right] - times[left]
         val u = ((t - times[left]) / dt).coerceIn(0f, 1f)
@@ -93,6 +108,7 @@ object SkeletalAnimationRuntime {
             visiting[index] = true
             val local = compose(locals[index])
             val parent = rig.nodes[index].parentIndex
+            require(parent == null || parent in rig.nodes.indices) { "Node references a missing parent" }
             worlds[index] = if (parent == null) local else multiply(resolve(parent), local)
             visiting[index] = false
             done[index] = true
