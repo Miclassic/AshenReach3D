@@ -1,0 +1,20 @@
+package com.ella.ai
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class LearningTextProcessorTest {
+    @Test fun stripsHtmlAndKeepsReadableText() {
+        val clean = LearningTextProcessor.clean("<h1>Topology</h1><script>bad()</script><p>Mesh normals and UV mapping</p>")
+        assertTrue(clean.contains("Topology")); assertTrue(clean.contains("Mesh normals")); assertFalse(clean.contains("bad()"))
+    }
+    @Test fun splitsLargeMaterialWithOverlapAndBoundedChunks() {
+        val source = (1..180).joinToString(" ") { "Topology normals UV mesh modeling reference" }
+        val chunks = LearningTextProcessor.chunks(source)
+        assertTrue(chunks.size > 1); assertTrue(chunks.all { it.length <= 1100 })
+    }
+    @Test fun tokenizationRemovesDuplicatesAndPunctuation() {
+        assertEquals(listOf("mesh", "topology"), LearningTextProcessor.tokens("Mesh, topology! mesh"))
+    }
+    @Test fun documentLimitIsExplicit() { assertEquals(2 * 1024 * 1024, LearningTextProcessor.MAX_DOCUMENT_CHARS) }
+}

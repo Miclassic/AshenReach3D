@@ -115,6 +115,7 @@ class MainActivity : Activity() {
     @Volatile private var nextRequestIsVisualReview = false
     private var imageAttachmentButton: TextView? = null
     private val imagePickerRequestCode = 9412
+    private val learningImportRequestCode = 9413
     private val progressHandler by lazy { android.os.Handler(mainLooper) }
     private var activityResumed = false
     private var lastAutonomousProgress = ""
@@ -480,6 +481,7 @@ class MainActivity : Activity() {
                 showStudioDiagnostics(); true
             }
             menu.add("Память и обучение").setOnMenuItemClickListener { showAgentMemory(); true }
+            menu.add("Обучение Ella AI · база знаний").setOnMenuItemClickListener { showLearningLibrary(); true }
             menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
             menu.add("Управление экраном").setOnMenuItemClickListener { showAccessibilityHelp(); true }
             menu.add("Статус подключения").setOnMenuItemClickListener {
@@ -1193,6 +1195,39 @@ class MainActivity : Activity() {
             }
             return
         }
+        if (requestCode == learningImportRequestCode) {
+            if (resultCode != RESULT_OK) return
+            val uri = data?.data ?: return
+            worker.execute {
+                try {
+                    val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                        val output = ByteArrayOutputStream(); val buffer = ByteArray(8192); var total = 0
+                        while (true) {
+                            val count = stream.read(buffer); if (count < 0) break
+                            total += count
+                            require(total <= LearningTextProcessor.MAX_DOCUMENT_CHARS * 4) { "Файл слишком большой (лимит 8 МБ)" }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    } ?: throw IllegalStateException("Не удалось открыть материал")
+                    val mime = contentResolver.getType(uri).orEmpty()
+                    val name = (uri.lastPathSegment ?: "learning_material").substringAfterLast('/').take(180)
+                    require(mime.startsWith("text/") || name.endsWith(".txt", true) || name.endsWith(".md", true) ||
+                        name.endsWith(".html", true) || name.endsWith(".htm", true) || name.endsWith(".json", true)) {
+                        "Пока поддерживаются TXT, Markdown, HTML и JSON. PDF и 3D-файлы пока не подключены."
+                    }
+                    val result = LearningLibrary(this).importText(name, uri.toString(), bytes.toString(Charsets.UTF_8))
+                    runOnUiThread {
+                        Toast.makeText(this, if (result.added) "Добавлено: ${result.chunks} фрагм. · ${result.characters} символов" else "Этот материал уже добавлен", Toast.LENGTH_LONG).show()
+                        showLearningLibrary()
+                    }
+                } catch (error: Exception) {
+                    runOnUiThread { android.app.AlertDialog.Builder(this).setTitle("Не удалось изучить материал")
+                        .setMessage(error.message ?: "Ошибка чтения файла").setPositiveButton("ОК", null).show() }
+                }
+            }
+            return
+        }
         if (requestCode != imagePickerRequestCode || resultCode != RESULT_OK) return
         val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return
         if (data != null &&
@@ -1725,6 +1760,7 @@ class MainActivity : Activity() {
                 val userMessage = JSONObject().put("role", "user")
                 val agentMemory = AgentMemory(this@MainActivity)
                 val memoryContext = if (isViewportReview || imageModelingRequest) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
+                val learningContext = if (isViewportReview) "" else try { LearningLibrary(this@MainActivity).recall(prompt) } catch (_: Exception) { "" }
                 val sceneContext = if (isViewportReview || imageModelingRequest) "" else currentSceneContext(prompt)
                 val multiViewPanelCount = if (imageForRequest != null && imageForModel != null) {
                     MultiViewSheetLayout.panelCount(prompt, imageForModel.width, imageForModel.height)
@@ -1818,7 +1854,7 @@ class MainActivity : Activity() {
                     if (directImageBitmap != null) directImageBitmap.recycle()
                     if (referenceBitmap != null) referenceBitmap.recycle()
                 } else userMessage.put("content", userContent)
-                val requestSystem = if (isViewportReview) {
+                val requestSystemBase = if (isViewportReview) {
                     "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
                 } else if (imageModelingRequest) {
                     """Ты — Ella, генератор редактируемой 3D-геометрии по прикреплённым изображениям одного предмета.
@@ -1828,6 +1864,7 @@ class MainActivity : Activity() {
 Поддерживаемые shape: rounded_box, beveled_box, box (width,height,depth,bevel,segments); ellipsoid (radius_x,radius_y,radius_z,segments,rings); torus (major_radius,minor_radius,segments,tube_segments); lathe (profile=[[radius,y],...],segments); sweep/smooth_sweep (path=[[x,y,z],...],radius,segments); extrude (profile=[[x,y],...],depth). Материалы: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow.
 Сопоставь ракурсы одного объекта и создай одну сборку, не отдельную модель для каждого вида. Не создавай плоскую картинку, случайные кубы или заглушку. Держи JSON компактным: не добавляй normals, UV и вершины — их генерирует движок. Невидимые детали можно восстановить как допущения. Пустой scene_actions допустим только если объект нельзя определить или представить доступными формами. Не заявляй о создании, если массив пустой."""
                 } else system
+                val requestSystem = if (!isViewportReview && learningContext.isNotBlank()) requestSystemBase + "\n\n" + learningContext else requestSystemBase
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
                 if (!isViewportReview && !imageModelingRequest) {
                     val history = recentConversationMessages()
@@ -2671,6 +2708,31 @@ class MainActivity : Activity() {
         status.text = "Команды обработаны"
     }
 
+
+    private fun showLearningLibrary() {
+        val library = LearningLibrary(this)
+        val titles = library.titles()
+        val message = buildString {
+            appendLine("Материалы: ${library.materialCount()}")
+            appendLine("Фрагменты для поиска: ${library.chunkCount()}")
+            appendLine("Объём текста: ${library.totalCharacters()} символов")
+            appendLine()
+            appendLine("Материалы хранятся локально на телефоне. Элла подбирает подходящие фрагменты к запросам и использует их как справочный контекст.")
+            appendLine("Это локальная база знаний, а не обучение весов нейросети. Исходные документы не отправляются автоматически в облако.")
+            if (titles.isNotEmpty()) { appendLine(); appendLine("Последние материалы:"); titles.take(12).forEach { appendLine("• $it") } }
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Обучение Ella AI").setMessage(message)
+            .setPositiveButton("Добавить материал") { _, _ ->
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "text/markdown", "text/html", "application/json"))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try { startActivityForResult(intent, learningImportRequestCode) }
+                catch (error: Exception) { Toast.makeText(this, "Не удалось открыть файлы: ${error.message}", Toast.LENGTH_LONG).show() }
+            }.setNeutralButton("Память Эллы") { _, _ -> showAgentMemory() }
+            .setNegativeButton("Закрыть", null).show()
+    }
 
     private fun showAgentMemory() {
         val memory = AgentMemory(this)
