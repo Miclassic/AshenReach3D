@@ -2023,26 +2023,38 @@ class MainActivity : Activity() {
                     }
                     val originalMessages = body.optJSONArray("messages")
                         ?: throw Exception("Не удалось восстановить исходный запрос для исправления геометрии")
+                    // Keep the repair context compact. Replaying the full chat history and the
+                    // 13k-character main system prompt consumed most of the free model's context,
+                    // leaving too little completion budget for a complete replacement plan.
                     val repairMessages = JSONArray()
-                    for (messageIndex in 0 until originalMessages.length()) {
-                        val originalMessage = originalMessages.optJSONObject(messageIndex) ?: continue
-                        repairMessages.put(JSONObject(originalMessage.toString()))
-                    }
-                    repairMessages.put(JSONObject()
-                        .put("role", "user")
-                        .put("content",
-                            "ИСПРАВЬ ПРЕДЫДУЩИЙ ПЛАН ГЕОМЕТРИИ ДО ПРИМЕНЕНИЯ. Исходный запрос пользователя: " +
-                                prompt.take(1800) +
-                                "\n\nСтруктурная проверка обнаружила: " + initialPlanQuality.reason +
-                                "\n\nПредыдущий JSON-план: " + parsed.toString().take(6500) +
-                                "\n\nВерни полный новый JSON в том же контракте. Сохрани назначение, пропорции, имена и assembly_id. " +
-                                "Не добавляй примитивы ради количества. Замени неподходящие коробчатые детали подходящими универсальными формами: lathe, sweep/smooth_sweep, ellipsoid или extrude, где это соответствует силуэту. " +
-                                "Оставь коробчатую форму только для действительно плоских панелей и брусков. Все детали должны иметь осмысленные координаты и физически соединяться. " +
-                                "Не изменяй существующие объекты сцены и не возвращай пустой scene_actions."
-                        ))
+                        .put(JSONObject()
+                            .put("role", "system")
+                            .put("content",
+                                "Ты — модуль исправления геометрии Ella Engine. Верни ТОЛЬКО один полный JSON-объект без Markdown: " +
+                                    "{\\"reply\\":string,\\"important\\":string,\\"watch\\":string,\\"details\\":string,\\"actions\\":[],\\"scene_actions\\":[...],\\"memory_candidates\\":[]}. " +
+                                    "Используй только универсальные операции procedural_mesh, set_mesh, set_material, transform_object, rename_object, select_object, set_camera. " +
+                                    "Для procedural_mesh указывай name, shape, реальные размеры/профиль/путь, position и общий assembly_id. " +
+                                    "Доступные shape: box, rounded_box, beveled_box, ellipsoid, torus, lathe (profile=[[radius,y],...]), sweep и smooth_sweep (path=[[x,y,z],...], radius), extrude (выпуклый profile и depth). " +
+                                    "Для ножек/стоек выбирай профиль lathe или подходящий sweep; для изогнутых деталей smooth_sweep; для панелей допустимы box-like формы. " +
+                                    "Сохраняй исходный замысел и все существующие объекты. Не создавай случайные кубы, не используй предметно-специфичные операции, не очищай сцену. " +
+                                    "Проверь, что детали физически соприкасаются/перекрываются в стыках. Не утверждай, что модель уже применена."
+                            ))
+                        .put(JSONObject()
+                            .put("role", "user")
+                            .put("content",
+                                "ИСПРАВЬ ПЛАН ДО ПРИМЕНЕНИЯ. Исходный запрос пользователя:\\n" +
+                                    prompt.take(1800) +
+                                    "\\n\\nПричина отклонения: " + initialPlanQuality.reason +
+                                    "\\n\\nПредыдущий план, который нужно переработать полностью:\\n" +
+                                    parsed.toString().take(6500) +
+                                    "\\n\\nВерни полноценный новый JSON с scene_actions. Сохрани назначение, пропорции, имена деталей и assembly_id. " +
+                                    "Замени коробчатые ножки/стойки на lathe или sweep, если это улучшает реальную форму. " +
+                                    "Оставь коробчатые формы только для сиденья, плоских панелей и конструктивно прямых перекладин. " +
+                                    "Не сокращай модель до нескольких примитивов."
+                            ))
                     val repairBody = JSONObject(body.toString())
                         .put("messages", repairMessages)
-                        .put("max_tokens", maxOf(3600, body.optInt("max_tokens", 3600)))
+                        .put("max_tokens", 6000)
                     val excludedRepairProvider = if (groqKey.isNotBlank() && openRouterKey.isNotBlank()) activeProvider else null
                     val repairResult = executeProviderRequest(
                         repairBody,
