@@ -67,6 +67,26 @@ object ProceduralMeshFactory {
                 }
                 sweep(name, points, action.optDouble("radius", 0.08).toFloat(), action.optInt("segments", 10))
             }
+            "loft" -> {
+                val profileJson = action.optJSONArray("profile") ?: error("loft requires a convex profile [[x,y], ...]")
+                val profile = (0 until profileJson.length()).map { i ->
+                    val point = profileJson.optJSONArray(i) ?: error("Invalid loft profile point")
+                    require(point.length() >= 2)
+                    point.getDouble(0).toFloat() to point.getDouble(1).toFloat()
+                }
+                val sectionsJson = action.optJSONArray("sections") ?: error("loft requires sections")
+                val sections = (0 until sectionsJson.length()).map { i ->
+                    val section = sectionsJson.optJSONObject(i) ?: error("Invalid loft section")
+                    listOf(
+                        section.optDouble("z", Double.NaN).toFloat(),
+                        section.optDouble("scale_x", 1.0).toFloat(),
+                        section.optDouble("scale_y", 1.0).toFloat(),
+                        section.optDouble("offset_x", 0.0).toFloat(),
+                        section.optDouble("offset_y", 0.0).toFloat()
+                    )
+                }
+                loft(name, profile, sections)
+            }
             "extrude" -> {
                 val polygon = action.optJSONArray("profile") ?: error("extrude requires convex profile [[x,y], ...]")
                 val points = (0 until polygon.length()).map { i ->
@@ -333,6 +353,83 @@ object ProceduralMeshFactory {
             indices.addAll(listOf(base,base+1,base+2,base+1,base+3,base+2))
         }
         return withComputedNormals(MeshData(name=name,positions=positions,indices=indices,uvs=uvs),false)
+    }
+
+    /**
+     * Generic closed-contour loft. Ordered sections scale and offset one convex
+     * profile through depth, producing a watertight solid without object templates.
+     */
+    fun loft(name: String, profile: List<Pair<Float, Float>>, sections: List<List<Float>>): MeshData {
+        require(profile.size >= 3 && profile.all { it.first.isFinite() && it.second.isFinite() }) {
+            "Loft profile must contain at least three finite points"
+        }
+        require(isConvex(profile) && abs(signedArea(profile)) > 1e-6f) {
+            "Loft requires a non-zero convex, non-self-intersecting profile"
+        }
+        require(sections.size in 2..64) { "Loft requires 2..64 sections" }
+        require(sections.all { it.size >= 5 && it.take(5).all { value -> value.isFinite() } }) {
+            "Each section must contain finite [z, scale_x, scale_y, offset_x, offset_y]"
+        }
+        require(sections.zipWithNext().all { (a, b) -> b[0] > a[0] }) {
+            "Loft section Z coordinates must be strictly increasing"
+        }
+        require(sections.all { it[1] > 1e-5f && it[2] > 1e-5f }) { "Loft scales must be positive" }
+        val points = if (signedArea(profile) > 0f) profile else profile.reversed()
+        val positions = mutableListOf<Float>()
+        val uvs = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        val count = points.size
+        sections.forEachIndexed { sectionIndex, section ->
+            val (z, sx, sy, ox, oy) = section
+            points.forEachIndexed { pointIndex, point ->
+                positions.add(point.first * sx + ox)
+                positions.add(point.second * sy + oy)
+                positions.add(z)
+                uvs.add(pointIndex.toFloat() / count)
+                uvs.add(sectionIndex.toFloat() / (sections.size - 1))
+            }
+        }
+        for (row in 0 until sections.lastIndex) {
+            val lower = row * count
+            val upper = lower + count
+            for (point in 0 until count) {
+                val next = (point + 1) % count
+                val a = lower + point
+                val b = lower + next
+                val c = upper + point
+                val d = upper + next
+                indices.addAll(listOf(a, b, c, b, d, c))
+            }
+        }
+        fun addCap(sectionIndex: Int, reverse: Boolean) {
+            val section = sections[sectionIndex]
+            val centerIndex = positions.size / 3
+            val centerX = section[3] + points.map { it.first * section[1] }.average().toFloat()
+            val centerY = section[4] + points.map { it.second * section[2] }.average().toFloat()
+            positions.addAll(listOf(centerX, centerY, section[0]))
+            uvs.add(0.5f); uvs.add(0.5f)
+            val ringStart = sectionIndex * count
+            for (point in 0 until count) {
+                val next = (point + 1) % count
+                if (reverse) indices.addAll(listOf(centerIndex, ringStart + next, ringStart + point))
+                else indices.addAll(listOf(centerIndex, ringStart + point, ringStart + next))
+            }
+        }
+        addCap(0, reverse = true)
+        addCap(sections.lastIndex, reverse = false)
+        require(positions.size / 3 <= MAX_VERTICES && indices.size <= MAX_INDICES) {
+            "Loft exceeds editor mesh limits"
+        }
+        val mesh = withComputedNormals(
+            MeshData(name = name, positions = positions, indices = indices, uvs = uvs),
+            smooth = true
+        )
+        val quality = MeshQualityAnalyzer.inspect(mesh)
+        require(quality.degenerateTriangles == 0 && quality.nonManifoldEdges == 0 &&
+            quality.boundaryEdges == 0 && quality.normalOrientationErrors == 0) {
+            "Loft generated invalid topology: ${quality.toJson()}"
+        }
+        return mesh
     }
 
     /** One Loop-style triangle split pass. Shared edge midpoints are cached to avoid cracks. */
