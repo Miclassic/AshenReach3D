@@ -12,7 +12,6 @@ object DialogueLearningCommand {
         val match = command.matchEntire(prompt.trim()) ?: return null
         val content = match.groupValues[1].trim()
             .removeSurrounding("«", "»")
-            .removeSurrounding("\\"")
             .replace(Regex("\\s+"), " ")
         if (content.length !in 8..500) return null
         if (Regex("(?iu)(api[_ -]?key|bearer\\s+[a-z0-9._-]{12,}|парол[ья]|password|секретн(ый|ого) ключ)").containsMatchIn(content)) {
