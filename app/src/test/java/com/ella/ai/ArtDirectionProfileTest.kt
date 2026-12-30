@@ -51,6 +51,16 @@ class ArtDirectionProfileTest {
         }
     }
 
+    @Test fun rejectsNullOrNonObjectCategoryBlocks() {
+        val nullBlock = profile()
+        nullBlock.getJSONObject("categories").put("prop", JSONObject.NULL)
+        assertRejected { ArtDirectionProfile.resolve(nullBlock.toString(), "character") }
+
+        val scalarBlock = profile()
+        scalarBlock.getJSONObject("categories").put("environment", "weathered")
+        assertRejected { ArtDirectionProfile.resolve(scalarBlock.toString(), "character") }
+    }
+
     private fun assertRejected(block: () -> Unit) {
         try {
             block()
