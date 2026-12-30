@@ -2112,7 +2112,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     appendLiveActivityLog(
                         "РАЗБОР ОТВЕТА",
-                        "scene_actions=${sceneActions.length()} · типы операций=${if (actionTypes.isEmpty()) "нет" else actionTypes.groupingBy { it }.eachCount().entries.joinToString { "${it.key}: ${it.value}" }} · режим=${if (imageModelingRequest) "создание 3D из фото" else "обычный запрос"}"
+                        "scene_actions=${sceneActions.length()} · типы операций=${if (actionTypes.isEmpty()) "нет" else actionTypes.groupingBy { it }.eachCount().entries.joinToString { "${it.key}: ${it.value}" }} · режим=${when { isViewportReview -> "visual_review · только чтение"; imageModelingRequest -> "image_to_3d"; imageForRequest != null -> "image_analysis"; else -> "text" }}"
                     )
                     if (imageModelingRequest && sceneActions.length() == 0) {
                         appendLiveActivityLog("ГЕОМЕТРИЯ НЕ СОЗДАНА", "Модель не вернула ни одной операции сцены; анализ фото не будет выдан за создание 3D.", true)
