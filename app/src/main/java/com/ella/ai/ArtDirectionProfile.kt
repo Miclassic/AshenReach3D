@@ -77,6 +77,11 @@ object ArtDirectionProfile {
         val core = root.optJSONObject("core") ?: JSONObject()
         val categoryRoot = root.optJSONObject("categories") ?: JSONObject()
         require(categoryRoot.keys().asSequence().all { it in categories }) { "Unknown art direction category block" }
+        for (categoryName in categoryRoot.keys()) {
+            require(categoryRoot.opt(categoryName) is JSONObject) {
+                "Art direction category '$categoryName' must be an object"
+            }
+        }
         val categoryValues = categoryRoot.optJSONObject(category) ?: JSONObject()
         val layers = listOf(core, categoryValues, assetOverrides)
         val allowed = defaults.keys
