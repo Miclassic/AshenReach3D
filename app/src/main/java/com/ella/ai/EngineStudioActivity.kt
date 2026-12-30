@@ -1014,11 +1014,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
             if (project != null) {
                 val importedNodeNames = parts.map { it.mesh.name }
-                val unmatched = project.parts.filter { metadata ->
-                    importedNodeNames.none { it == metadata.glbNodeName || it.startsWith(metadata.glbNodeName + " ·") }
+                val matches = project.parts.map { metadata ->
+                    importedNodeNames.count { it == metadata.glbNodeName || it.startsWith(metadata.glbNodeName + " ·") }
                 }
-                require(unmatched.isEmpty()) {
-                    "В GLB отсутствуют узлы из manifest.json: " + unmatched.joinToString { it.glbNodeName }
+                require(matches.all { it == 1 } && importedNodeNames.size == project.parts.size) {
+                    "manifest.json должен однозначно описывать каждый импортируемый GLB-узел и примитив"
                 }
             }
             val assemblyId = "glb-import-${System.currentTimeMillis()}"
@@ -2143,7 +2143,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("parentPartId", obj.parentPartId ?: "")
                     .put("editability", obj.editability)
                     .put("massKg", obj.massKg ?: JSONObject.NULL)
-                    .put("centerOfMass", obj.centerOfMass?.let(::JSONArray) ?: JSONObject.NULL)
+                    .put("centerOfMass", obj.centerOfMass?.let { values ->
+                        JSONArray().apply { values.forEach { put(it) } }
+                    } ?: JSONObject.NULL)
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2223,7 +2225,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("parentPartId", obj.parentPartId ?: "")
                 .put("editability", obj.editability)
                 .put("massKg", obj.massKg ?: JSONObject.NULL)
-                .put("centerOfMass", obj.centerOfMass?.let(::JSONArray) ?: JSONObject.NULL)
+                .put("centerOfMass", obj.centerOfMass?.let { values ->
+                        JSONArray().apply { values.forEach { put(it) } }
+                    } ?: JSONObject.NULL)
                 .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
