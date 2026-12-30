@@ -108,7 +108,38 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
         return saved
     }
 
-    /** Retrieves only multi-source verified facts; candidates and conversation text are excluded. */
+    /**
+     * Stores a fact only after an explicit user command such as "Запомни: ...".
+     * The user's own stated preference is authoritative for their workflow, but is
+     * kept separately from externally researched engineering facts.
+     */
+    fun rememberUserFact(content: String, category: String = "user_preference"): Boolean {
+        val normalizedContent = content.trim().replace(Regex("\\s+"), " ")
+        if (normalizedContent.length !in 8..500) return false
+        if (Regex("(?iu)(api[_ -]?key|bearer\\s+[a-z0-9._-]{12,}|парол[ья]|password|секретн(ый|ого) ключ)").containsMatchIn(normalizedContent)) {
+            return false
+        }
+        val normalized = normalizedContent.lowercase(Locale.ROOT)
+            .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ").trim()
+        if (normalized.length < 8) return false
+        val safeCategory = category.lowercase(Locale.ROOT)
+            .filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(32).ifBlank { "user_preference" }
+        val values = ContentValues().apply {
+            put("category", safeCategory)
+            put("content", normalizedContent)
+            put("normalized", normalized)
+            put("sources", "Явная команда пользователя в чате Ella")
+            put("confidence", 1.0)
+            put("status", "verified")
+            put("created_at", System.currentTimeMillis())
+        }
+        val result = writableDatabase.insertWithOnConflict(
+            "knowledge", null, values, SQLiteDatabase.CONFLICT_REPLACE
+        )
+        return result != -1L
+    }
+
+    /** Retrieves only multi-source verified facts and explicitly user-confirmed preferences. */
     fun recall(query: String, limit: Int = 8): String {
         val tokens = query.lowercase(Locale.ROOT)
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
