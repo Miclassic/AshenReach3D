@@ -22,6 +22,15 @@ class ScenePlanQualityGateTest {
     }
 
     @Test
+    fun treatsMissingShapeAsTheFactoryDefaultRoundedBox() {
+        val actions = JSONArray()
+        repeat(5) { actions.put(JSONObject().put("type", "procedural_mesh")) }
+        val result = ScenePlanQualityGate.assess(actions)
+        assertFalse(result.accepted)
+        assertTrue(result.boxLikeCount == 5)
+    }
+
+    @Test
     fun acceptsAssemblyWithDifferentGeometryFamilies() {
         val actions = JSONArray()
             .put(mesh("rounded_box"))
