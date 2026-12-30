@@ -78,7 +78,8 @@ object ProceduralMeshFactory {
             }
             else -> error("Unsupported procedural shape: $type")
         }
-        val refined = if (action.optBoolean("subdivide", false)) subdivide(mesh) else mesh
+        val modified = MeshModifierStack.apply(mesh, action.optJSONArray("modifiers"))
+        val refined = if (action.optBoolean("subdivide", false)) subdivide(modified) else modified
         val uvMesh = if (refined.uvs.isEmpty()) withCylindricalUv(refined) else refined
         val errors = uvMesh.validate()
         require(errors.isEmpty()) { errors.joinToString("; ") }
