@@ -758,8 +758,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 } else {
                     val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "model/gltf-binary"
-                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("model/gltf-binary", "application/octet-stream", "*/*"))
+                        // File providers disagree about the registered MIME type for .glb.
+                        // Let the parser validate the selected file instead of hiding valid GLBs.
+                        type = "*/*"
                     }
                     startActivityForResult(pick, 7402)
                 }
