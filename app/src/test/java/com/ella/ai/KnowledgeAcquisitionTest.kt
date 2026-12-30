@@ -5,16 +5,14 @@ import org.junit.Test
 
 class KnowledgeAcquisitionTest {
     @Test fun eyeModelingSelectsAnatomyResearchWithoutHardcodingAnEyeCommand() {
-        val query = KnowledgeAcquisition.queryFor("сделай 3D модель человеческого глаза")
-        assertNotNull(query)
-        assertTrue(query!!.contains("human eye anatomy"))
+        val query = requireNotNull(KnowledgeAcquisition.queryFor("сделай 3D модель человеческого глаза"))
+        assertTrue(query.contains("human eye anatomy"))
         assertTrue(query.contains("eyelids"))
     }
 
     @Test fun characterModelingSelectsTopologyAndRiggingResearch() {
-        val query = KnowledgeAcquisition.queryFor("создай 3D персонажа")
-        assertNotNull(query)
-        assertTrue(query!!.contains("retopology"))
+        val query = requireNotNull(KnowledgeAcquisition.queryFor("создай 3D персонажа"))
+        assertTrue(query.contains("retopology"))
         assertTrue(query.contains("rigging"))
     }
 
