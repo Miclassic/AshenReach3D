@@ -1331,6 +1331,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val material = item.optString("material").trim().lowercase()
                 try {
                     require(material.isBlank() || material in validMaterials) { "Unsupported material: $material" }
+                    val physics = PartPhysicsMetadata.fromAction(item)
                     val builtMesh = ProceduralMeshFactory.fromAction(item)
                     val quality = MeshQualityAnalyzer.inspect(builtMesh)
                     val dimensions = (0..2).map { axis -> quality.boundsMax[axis] - quality.boundsMin[axis] }
@@ -1345,6 +1346,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         quality.normalOrientationErrors, quality.boundaryEdges, quality.nonManifoldEdges,
                         material.ifBlank { "default" }
                     )
+                    if (physics.massKg != null || physics.centerOfMass != null) {
+                        meshQaEntries += "PHYSICS " + item.optString("name", builtMesh.name) +
+                            ": mass_kg=" + (physics.massKg?.toString() ?: "unknown") +
+                            " center_of_mass_local_m=" + (physics.centerOfMass?.toString() ?: "unknown")
+                    }
                     preparedMeshes[index] = builtMesh
                 } catch (error: Throwable) {
                     meshFailureReasons[index] = (error.message ?: error.javaClass.simpleName)
@@ -1438,7 +1444,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             assemblyId = assemblyId,
                             semanticPartId = action.optString("semantic_part_id").trim().takeIf { it.isNotBlank() },
                             semanticRole = action.optString("semantic_role").trim().ifBlank { "part" }.take(80),
-                            parentPartId = action.optString("parent_part_id").trim().takeIf { it.isNotBlank() })
+                            parentPartId = action.optString("parent_part_id").trim().takeIf { it.isNotBlank() },
+                            massKg = PartPhysicsMetadata.fromAction(action).massKg,
+                            centerOfMass = PartPhysicsMetadata.fromAction(action).centerOfMass)
                         if (material.isNotBlank()) applyProceduralMaterial(obj, material)
                         sceneObjects.add(obj)
                         if (uploadMesh(obj) && (material.isBlank() || uploadTexture(obj))) {
@@ -2122,7 +2130,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (safeMode) 0 else item.optInt("textureHeight", 0).coerceIn(0,128),
                         if (safeMode) ByteArray(0) else try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) },
                          item.optString("materialName", "default").take(32),
-                         item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", ""))
+                         item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", "")),
+                         semanticPartId = item.optString("semanticPartId", "").takeIf { it.isNotBlank() },
+                         semanticRole = item.optString("semanticRole", "part").take(80),
+                         parentPartId = item.optString("parentPartId", "").takeIf { it.isNotBlank() },
+                         editability = item.optString("editability", "mesh").takeIf { it in setOf("parametric", "mesh", "hybrid") } ?: "mesh",
+                         massKg = if (!item.isNull("massKg") && item.has("massKg")) item.optDouble("massKg", Double.NaN).toFloat().takeIf { it.isFinite() && it in 0.000001f..1_000_000f } else null,
+                         centerOfMass = item.optJSONArray("centerOfMass")?.takeIf { it.length() == 3 }?.let { values ->
+                             (0..2).map { values.optDouble(it, Double.NaN).toFloat() }
+                                 .takeIf { coordinates -> coordinates.all { it.isFinite() && it in -1000f..1000f } }
+                         },
+                         rigDataJson = item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" }
                     ))
                 }
             }
