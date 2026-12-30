@@ -227,7 +227,11 @@ object ProceduralMeshFactory {
         }
         for (row in 0 until profile.lastIndex) for (s in 0 until sides) {
             val a=row*(sides+1)+s; val b=a+sides+1
-            indices.addAll(listOf(a,b,a+1,a+1,b,b+1))
+            // A zero-radius profile endpoint is a pole. Adjacent seam vertices
+            // coincide there, so emit one triangle per segment instead of a
+            // degenerate quad pair. This keeps pointed lathe profiles valid.
+            if (profile[row].first > 1e-6f) indices.addAll(listOf(a,b,a+1))
+            if (profile[row + 1].first > 1e-6f) indices.addAll(listOf(a+1,b,b+1))
         }
         return withComputedNormals(MeshData(name=name,positions=positions,indices=indices,uvs=uvs), true)
     }
