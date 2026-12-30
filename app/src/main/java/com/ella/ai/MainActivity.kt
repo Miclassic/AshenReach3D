@@ -2868,7 +2868,7 @@ class MainActivity : Activity() {
     private fun showAgentMemory() {
         val memory = AgentMemory(this)
         val candidates = memory.candidates()
-        val summary = "Проверенные знания: ${memory.verifiedCount()}\nОжидают проверки: ${memory.candidateCount()}\n\nЭлла сохраняет не переписки, а короткие повторно используемые знания. Веб-факты автоматически становятся проверенными только при наличии двух независимых источников; остальные остаются кандидатами."
+        val summary = "Встроенные инженерные правила: ${ModelingKnowledgeCore.ruleCount()}\nПроверенные знания: ${memory.verifiedCount()}\nОжидают проверки: ${memory.candidateCount()}\n\nВстроенные инженерные правила доступны офлайн и используются как справочный контекст при моделировании. Элла отдельно сохраняет проверенные знания, а не переписки. Веб-факты автоматически становятся проверенными только при наличии двух независимых источников; остальные остаются кандидатами."
         if (candidates.isEmpty()) {
             android.app.AlertDialog.Builder(this).setTitle("Память и обучение")
                 .setMessage(summary + "\n\nСейчас нет новых кандидатов на проверку.")
