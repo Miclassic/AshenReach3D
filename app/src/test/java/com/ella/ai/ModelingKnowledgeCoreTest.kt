@@ -1,0 +1,33 @@
+package com.ella.ai
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ModelingKnowledgeCoreTest {
+    @Test fun retrievesRelevantGeometryAndTopologyRulesOffline() {
+        val context = ModelingKnowledgeCore.contextFor("Создай 3D mesh с корректной topology, normals и UV")
+        assertTrue(context.contains("АВТОНОМНОЕ ЯДРО ЗНАНИЙ"))
+        assertTrue(context.contains("Топология"))
+        assertTrue(context.contains("нормал"))
+    }
+
+    @Test fun characterRequestFindsRiggingAndAnimationKnowledge() {
+        val ids = ModelingKnowledgeCore.factIdsForTests("персонаж skeleton rig skinning animation IK")
+        assertTrue(ids.contains("rig-hierarchy"))
+        assertTrue(ids.contains("animation-pose"))
+        assertTrue(ids.contains("ik-fk"))
+    }
+
+    @Test fun unrelatedChatDoesNotReceiveModelingContext() {
+        assertEquals("", ModelingKnowledgeCore.contextFor("Привет, как дела?"))
+    }
+
+    @Test fun retrievalIsDeterministicAndBounded() {
+        val query = "Создай деревянный стул с деталями, фасками, PBR материалами и проверь геометрию"
+        val first = ModelingKnowledgeCore.contextFor(query, 5)
+        val second = ModelingKnowledgeCore.contextFor(query, 5)
+        assertEquals(first, second)
+        assertTrue(first.length < 5000)
+        assertTrue(first.contains("Фаска"))
+    }
+}
