@@ -83,3 +83,6 @@ Procedural character/prop actions may optionally include:
 - `center_of_mass`: three-number `[x,y,z]` vector in local mesh coordinates, metres.
 
 These values are optional and remain unknown when the planner cannot justify them. Ella must not fabricate mass or density. Engine Studio validates and stores the values on the corresponding semantic part; scene save/restore preserves them. This is metadata groundwork only: it does not yet enable rigid-body simulation, joint constraints, balance solving, or automatic center-of-mass estimation.
+
+
+Semantic character part IDs and parent links are checked by Engine Studio before scene upload. Duplicate IDs, missing parents, self-parent links, and cycles are reported in the diagnostic journal. This is a validated logical part hierarchy only; it is not yet a deforming bone rig or a running animation system.
