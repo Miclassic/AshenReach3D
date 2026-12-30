@@ -134,10 +134,18 @@ object ProceduralMeshFactory {
      * }
      */
     private fun resolveActionArtDirection(action: JSONObject): ArtDirectionProfile.Resolved? {
-        val config = action.optJSONObject("art_direction") ?: return null
+        if (!action.has("art_direction")) return null
+        val config = action.optJSONObject("art_direction")
+            ?: error("art_direction must be an object")
+        require(config.keys().asSequence().all { it in setOf("profile", "category", "overrides") }) {
+            "art_direction contains an unknown field"
+        }
         val profile = config.optJSONObject("profile")
             ?: error("art_direction.profile must contain an Ella Art Direction profile object")
         val category = config.optString("category", "")
+        require(!config.has("overrides") || config.optJSONObject("overrides") != null) {
+            "art_direction.overrides must be an object"
+        }
         val overrides = config.optJSONObject("overrides") ?: JSONObject()
         return ArtDirectionProfile.resolve(profile.toString(), category, overrides) { message ->
             // The caller can retain this diagnostic in the action report without affecting geometry.
