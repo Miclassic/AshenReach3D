@@ -1655,7 +1655,13 @@ class MainActivity : Activity() {
                                 val contentIsValidJson = if (imageModelingRequest) {
                                     meshActionCount >= 3 && allMeshActionsBuild
                                 } else normalizedCompletion != null
-                                val recoverableTruncation = imageModelingRequest && finishReason == "length" && contentIsValidJson
+                                val recoverableTruncation = SceneCompletionPolicy.canRecoverCompleteSceneActions(
+                                    finishReason = finishReason,
+                                    hasValidJson = contentIsValidJson,
+                                    meshActionCount = meshActionCount,
+                                    allMeshActionsBuild = allMeshActionsBuild,
+                                    imageModelingRequest = imageModelingRequest
+                                )
                                 if (completion == null || choice == null || !contentIsPresent ||
                                     !contentIsValidJson || (finishReason == "length" && !recoverableTruncation)) {
                                     val geometryReason = geometryAssessment?.takeIf { !it.accepted }?.reason?.let { ", geometry_gate=$it" }.orEmpty()
@@ -1895,7 +1901,7 @@ class MainActivity : Activity() {
                 }
                 messages.put(userMessage)
                 // Keep completion budgets bounded for free OpenRouter routing.
-                val outputTokenBudget = if (imageModelingRequest) 4600 else if (imageForModel != null) 1400 else 2000
+                val outputTokenBudget = if (imageModelingRequest) 4600 else if (imageForModel != null) 1400 else 3600
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                 // Vision endpoints on free routing may reject constrained JSON mode.
