@@ -1331,7 +1331,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val material = item.optString("material").trim().lowercase()
                 try {
                     require(material.isBlank() || material in validMaterials) { "Unsupported material: $material" }
-                    val physics = PartPhysicsMetadata.fromAction(item)
+                    PartPhysicsMetadata.fromAction(item)
                     val builtMesh = ProceduralMeshFactory.fromAction(item)
                     val quality = MeshQualityAnalyzer.inspect(builtMesh)
                     val dimensions = (0..2).map { axis -> quality.boundsMax[axis] - quality.boundsMin[axis] }
