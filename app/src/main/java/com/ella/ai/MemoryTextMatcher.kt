@@ -26,6 +26,7 @@ internal object MemoryTextMatcher {
         "а", "я", "ы", "и", "е", "о", "у", "ю", "ь"
     ).distinct().sortedByDescending { it.length }
 
+    private val normalizedIgnored = ignored + setOf("мен", "созда", "пожал", "учитыва", "учетом")
     private val englishSuffixes = listOf("ies", "ing", "ed", "es", "s")
 
     fun tokens(text: String): Set<String> = text.lowercase(Locale.ROOT)
@@ -33,7 +34,7 @@ internal object MemoryTextMatcher {
         .asSequence()
         .filter { it.length >= 2 && it !in ignored }
         .map(::stem)
-        .filter { it.length >= 2 }
+        .filter { it.length >= 2 && it !in normalizedIgnored }
         .toSet()
 
     fun score(query: String, candidate: String): Int {
