@@ -38,16 +38,19 @@ internal object AssemblyJointResolver {
                 val ba = bounds(a) ?: continue
                 val bb = bounds(b) ?: continue
                 val axis = findJointAxis(ba, bb) ?: continue
-                val gap = max(0f, max(ba.min[axis], bb.min[axis]) - min(ba.max[axis], bb.max[axis]))
+                val signedGap = max(ba.min[axis], bb.min[axis]) - min(ba.max[axis], bb.max[axis])
+                // Do not keep pushing a pair once the intended overlap has been created.
+                if (signedGap < -0.0005f) continue
                 val minThickness = min(ba.size[axis], bb.size[axis]).coerceAtLeast(0.001f)
                 val desiredOverlap = (minThickness * 0.025f).coerceIn(0.0015f, 0.012f)
-                val shift = (gap + desiredOverlap) * 0.5f
+                val shift = (max(0f, signedGap) + desiredOverlap) * 0.5f
                 if (shift <= 0.0005f) continue
                 val ca = ba.center[axis]
                 val cb = bb.center[axis]
                 val direction = if (ca <= cb) 1f else -1f
-                val deltaA = -direction * shift
-                val deltaB = direction * shift
+                // Move the two faces toward each other, not away from the joint.
+                val deltaA = direction * shift
+                val deltaB = -direction * shift
                 if (abs((moved[a.index]?.get(axis) ?: 0f) + deltaA) > 0.035f ||
                     abs((moved[b.index]?.get(axis) ?: 0f) + deltaB) > 0.035f) continue
                 move(a, axis, deltaA, moved)
@@ -71,7 +74,14 @@ internal object AssemblyJointResolver {
             val threshold = (min(a.size[axis], b.size[axis]) * 0.18f).coerceIn(0.008f, 0.055f)
             overlap1 >= required1 && overlap2 >= required2 && gaps[axis] <= threshold
         }
-        return candidates.minByOrNull { gaps[it] }
+        // Prefer the axis whose opposing faces are closest to tangent. This avoids
+        // mistaking a broad shared projection (e.g. the depth of a chair back) for a joint.
+        return candidates.maxByOrNull { axis ->
+            val ca = a.center[axis]
+            val cb = b.center[axis]
+            val halfSum = (a.size[axis] + b.size[axis]) * 0.5f
+            if (halfSum <= 1e-6f) 0f else abs(ca - cb) / halfSum
+        }
     }
 
     private fun bounds(part: Part): Bounds? {
