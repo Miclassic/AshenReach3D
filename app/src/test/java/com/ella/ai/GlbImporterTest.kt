@@ -7,11 +7,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GlbImporterTest {
-    private fun fixture(): ByteArray {
+    private fun fixture(zUp: Boolean = false): ByteArray {
         val binary = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
             putFloat(0f); putFloat(0f); putFloat(0f)
             putFloat(1f); putFloat(0f); putFloat(0f)
-            putFloat(0f); putFloat(1f); putFloat(0f)
+            putFloat(0f); putFloat(if (zUp) 0f else 1f); putFloat(if (zUp) 1f else 0f)
             putShort(0); putShort(1); putShort(2)
             putShort(0)
         }.array()
@@ -35,6 +35,12 @@ class GlbImporterTest {
         assertEquals("Walnut", parts[0].material.name)
         assertEquals(0.4f, parts[0].material.baseColorR, 0.001f)
         assertEquals(2.8f, parts[0].mesh.positions.maxOrNull()!!, 0.001f)
+    }
+
+    @Test fun rotatesZUpModelsIntoEllaYUpCoordinates() {
+        val parts = GlbImporter.read(fixture(zUp = true))
+        val maxY = parts.single().mesh.positions.chunked(3).maxOf { it[1] }
+        assertEquals(2.8f, maxY, 0.001f)
     }
 
     @Test fun rejectsNonGlbInput() {
