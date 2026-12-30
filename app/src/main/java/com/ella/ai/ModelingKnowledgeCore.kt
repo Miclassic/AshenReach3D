@@ -68,6 +68,8 @@ object ModelingKnowledgeCore {
         }
     }
 
+    fun ruleCount(): Int = rules.size
+
     /** Returns relevant bounded facts without network access or a model call. */
     fun contextFor(query: String, limit: Int = 8): String {
         val queryTokens = tokens(query)
