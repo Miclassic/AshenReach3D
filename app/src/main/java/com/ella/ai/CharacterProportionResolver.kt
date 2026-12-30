@@ -12,6 +12,13 @@ internal object CharacterProportionResolver {
     private data class Part(val index: Int, val action: JSONObject, val mesh: MeshData, val role: String)
     private data class BoundsY(val min: Float, val max: Float) { val height: Float get() = max - min }
     private val headRoles = setOf("head", "head_mesh", "skull")
+    private val bodyRoles = setOf(
+        "torso", "chest", "abdomen", "pelvis", "hip", "neck",
+        "shoulder", "upper_arm", "forearm", "arm", "left_arm", "right_arm",
+        "thigh", "upper_leg", "shin", "lower_leg", "calf", "leg", "legs",
+        "left_leg", "right_leg", "foot", "left_foot", "right_foot",
+        "hand", "left_hand", "right_hand", "hand_left", "hand_right"
+    )
     private val handRoles = setOf("hand", "left_hand", "right_hand", "hand_left", "hand_right", "left_palm", "right_palm", "palm")
 
     fun resolve(actions: JSONArray, meshes: MutableMap<Int, MeshData>): Report {
@@ -39,7 +46,7 @@ internal object CharacterProportionResolver {
             val heads = parts.filter { it.role in headRoles }
             val hands = parts.filter { it.role in handRoles }
             if (heads.isNotEmpty()) {
-                val bodyBounds = unionBounds(parts.filter { it !in heads }.mapNotNull { worldBoundsY(it) })
+                val bodyBounds = unionBounds(parts.filter { it.role in bodyRoles }.mapNotNull { worldBoundsY(it) })
                 val headBounds = unionBounds(heads.mapNotNull { worldBoundsY(it) })
                 if (bodyBounds == null || headBounds == null || bodyBounds.height <= 1e-4f || headBounds.height <= 1e-4f) {
                     messages += assembly + ": пропорция головы пропущена — недостаточно геометрии корпуса/головы"
