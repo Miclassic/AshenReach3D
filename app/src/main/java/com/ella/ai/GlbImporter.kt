@@ -221,9 +221,14 @@ object GlbImporter {
         val scale = 2.8f / largestExtent
         val centerX=(minX+maxX)*0.5f;val centerY=(minY+maxY)*0.5f;val centerZ=(minZ+maxZ)*0.5f
         return transformed.map { (mesh,materialIndex,_) ->
-            val normalized=mesh.copy(positions=mesh.positions.chunked(3).flatMap { listOf((it[0]-centerX)*scale,(it[1]-minY)*scale,(it[2]-centerZ)*scale) })
-            require(normalized.validate().isEmpty()) { normalized.validate().joinToString("; ") }
-            Part(normalized,materials[materialIndex])
+            val normalized = mesh.copy(positions = mesh.positions.chunked(3).flatMap {
+                listOf((it[0] - centerX) * scale, (it[1] - minY) * scale, (it[2] - centerZ) * scale)
+            })
+            val withNormals = if (normalized.normals.isEmpty())
+                ProceduralMeshFactory.withComputedNormals(normalized, smooth = true)
+            else normalized
+            require(withNormals.validate().isEmpty()) { withNormals.validate().joinToString("; ") }
+            Part(withNormals, materials[materialIndex])
         }
     }
 }
