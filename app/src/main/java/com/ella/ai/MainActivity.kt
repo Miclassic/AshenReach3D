@@ -2254,6 +2254,15 @@ class MainActivity : Activity() {
                 }
                 try { agentMemory.ingestCandidates(parsed.optJSONArray("memory_candidates"), webContext) } catch (_: Exception) { /* Memory failures must not block the assistant response. */ }
                 var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
+                // A provider's claim is not proof that Studio has applied geometry.
+                // Keep the user-facing wording truthful until the editor reports back.
+                if (imageModelingRequest) {
+                    reply = if ((parsed.optJSONArray("scene_actions")?.length() ?: 0) > 0) {
+                        "План 3D-модели подготовлен и передан в Ella Studio. Фактическое создание будет подтверждено после применения геометрии."
+                    } else {
+                        "План 3D-модели не содержит применимых операций геометрии. Объект не создан."
+                    }
+                }
                 val baseDetails = cleanAssistantField(parsed.optString("details", ""))
                 var details = listOf(baseDetails, independentReviewDetails).filter { it.isNotBlank() }.joinToString("\n")
                 if (isProviderDiagnostics) {
