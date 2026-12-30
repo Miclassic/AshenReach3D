@@ -2059,7 +2059,7 @@ class MainActivity : Activity() {
                             val part = repairContentValue.optJSONObject(index) ?: return@mapNotNull null
                             if (part.optString("type") !in setOf("text", "output_text")) return@mapNotNull null
                             part.optString("text").takeIf { it.isNotBlank() }
-                        }.joinToString("\\n")
+                        }.joinToString("\n")
                         else -> ""
                     }.trim()
                     val repaired = SceneActionNormalizer.parseCompletion(repairText)
