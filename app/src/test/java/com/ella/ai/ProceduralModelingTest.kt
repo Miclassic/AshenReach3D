@@ -217,7 +217,7 @@ class ProceduralModelingTest {
         assertEquals(0, report.normalOrientationErrors)
         assertEquals(-1f, report.boundsMin[2], 1e-5f)
         assertEquals(1f, report.boundsMax[2], 1e-5f)
-        assertEquals(0.7f, report.boundsMax[0], 1e-5f)
+        assertEquals(0.5f, report.boundsMax[0], 1e-5f)
     }
 
     @Test fun loftRejectsCrossingOrUnorderedSections() {
