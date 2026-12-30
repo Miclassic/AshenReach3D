@@ -1238,6 +1238,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 actions.optJSONObject(it)?.optString("type") == "set_camera"
             }
             val preparedMeshes = mutableMapOf<Int, MeshData>()
+            val meshFailureReasons = mutableMapOf<Int, String>()
             val failedAssemblyIds = mutableSetOf<String>()
             val assemblyActionIndexes = mutableMapOf<String, MutableList<Int>>()
             val validMaterials = agentMaterialNames
@@ -1250,7 +1251,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 try {
                     require(material.isBlank() || material in validMaterials) { "Unsupported material: $material" }
                     preparedMeshes[index] = ProceduralMeshFactory.fromAction(item)
-                } catch (_: Throwable) {
+                } catch (error: Throwable) {
+                    meshFailureReasons[index] = (error.message ?: error.javaClass.simpleName)
+                        .replace(Regex("\\s+"), " ").take(180)
                     if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
                 }
             }
@@ -1450,7 +1453,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val rejected = actions.optJSONObject(index)
                 val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
                 val reason = when (type) {
-                    "procedural_mesh", "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
+                    "procedural_mesh" -> meshFailureReasons[index]?.let { "ошибка геометрии: $it" }
+                        ?: if (rejected?.optString("assembly_id").orEmpty() in failedAssemblyIds) {
+                            "отменено: другая деталь этой сборки не прошла проверку"
+                        } else "геометрия не прошла проверку или загрузку"
+                    "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
                     "add_object" -> "тип примитива не поддерживается, достигнут лимит сцены или создание не удалось"
                     "transform_object", "select_object", "rename_object", "delete_object" -> "цель не найдена или параметры команды некорректны"
                     else -> "команда не поддерживается или её параметры отклонены"
