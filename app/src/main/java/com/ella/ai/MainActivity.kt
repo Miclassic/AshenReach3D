@@ -1356,11 +1356,11 @@ class MainActivity : Activity() {
         appendLiveActivityLog("СТАРТ", if (imageForRequest != null) "Получено изображение для анализа." else "Сообщение принято.")
         val visualAnalysis = imageForRequest != null
         val imageModelingRequest = imageForRequest != null &&
-            ImageSceneActionPolicy.isModelingRequest(prompt, isInternalVisualReview)
+            ImageSceneActionPolicy.isModelingRequest(prompt, isViewportReview)
         appendLiveActivityLog(
             "РЕЖИМ ЗАПРОСА",
             when {
-                isInternalVisualReview -> "visual_review · только чтение; генерация и применение scene_actions запрещены"
+                isViewportReview -> "visual_review · только чтение; генерация и применение scene_actions запрещены"
                 imageModelingRequest -> "image_to_3d · генерация геометрии разрешена"
                 visualAnalysis -> "image_analysis · анализ изображения без применения геометрии"
                 else -> "text · обычный запрос"
