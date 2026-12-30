@@ -21,8 +21,8 @@ class ChairAssemblyCompleterTest {
         .put(part("BackLeftLeg", -0.225, 0.225, 0.225, 0.05, 0.45, 0.05))
         .put(part("BackRightLeg", 0.225, 0.225, 0.225, 0.05, 0.45, 0.05))
         .put(part("Backrest", 0.0, 0.8, 0.275, 0.5, 0.6, 0.05))
-        .put(part("FrontRail", 0.0, 0.425, -0.225, 0.5, 0.03, 0.05))
-        .put(part("BackRail", 0.0, 0.425, 0.225, 0.5, 0.03, 0.05))
+        .put(part("FrontRail", 0.0, 0.225, -0.225, 0.5, 0.03, 0.05))
+        .put(part("BackRail", 0.0, 0.225, 0.225, 0.5, 0.03, 0.05))
 
     @Test fun addsTwoIndependentSideRailsToIncompleteChair() {
         val actions = incompleteChair()
@@ -36,6 +36,7 @@ class ChairAssemblyCompleterTest {
             assertEquals("procedural_mesh", it.getString("type"))
             assertTrue(it.getDouble("depth") >= 0.45)
             assertEquals(0.03, it.getDouble("height"), 1e-6)
+            assertEquals(0.225, it.getDouble("y"), 1e-6)
         }
     }
 
