@@ -1355,6 +1355,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             if (meshQaEntries.isNotEmpty()) {
                 StudioDiagnostics.record(this, "MESH QA", meshQaEntries.joinToString("\n").take(6000))
             }
+            val characterProportions = CharacterProportionResolver.resolve(actions, preparedMeshes)
+            if (characterProportions.messages.isNotEmpty()) {
+                StudioDiagnostics.record(this, "ART DIRECTION · CHARACTER",
+                    characterProportions.messages.joinToString("\n").take(3000))
+            }
             // Resolve tiny assembly gaps from actual generated mesh bounds before native upload.
             // This is shape-agnostic and only adjusts near-touching parts inside one assembly.
             val jointFixes = AssemblyJointResolver.resolve(actions, preparedMeshes)
@@ -1415,7 +1420,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             continue
                         }
                         val obj = StudioObject(id, action.optString("name", mesh.name).take(40), x, y, z,
-                            rotationX, rotationY, rotationZ, scale, 0, mesh, assemblyId = assemblyId)
+                            rotationX, rotationY, rotationZ, scale, 0, mesh,
+                            assemblyId = assemblyId,
+                            semanticPartId = action.optString("semantic_part_id").trim().takeIf { it.isNotBlank() },
+                            semanticRole = action.optString("semantic_role").trim().ifBlank { "part" }.take(80),
+                            parentPartId = action.optString("parent_part_id").trim().takeIf { it.isNotBlank() })
                         if (material.isNotBlank()) applyProceduralMaterial(obj, material)
                         sceneObjects.add(obj)
                         if (uploadMesh(obj) && (material.isBlank() || uploadTexture(obj))) {
