@@ -944,8 +944,19 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun importGlbModel(uri: android.net.Uri) {
         if (recoveryMode) return
         try {
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes(64 * 1024 * 1024) }
-                ?: throw IllegalStateException("Не удалось открыть выбранный файл")
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(chunk)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 64 * 1024 * 1024) { "Размер GLB превышает 64 МБ" }
+                    output.write(chunk, 0, count)
+                }
+                output.toByteArray()
+            } ?: throw IllegalStateException("Не удалось открыть выбранный файл")
             val parts = GlbImporter.read(bytes)
             require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
             val assemblyId = "glb-import-${System.currentTimeMillis()}"
@@ -953,7 +964,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             beginEdit()
             try {
                 parts.forEachIndexed { index, part ->
-                    val id = nextObjectId++
+                    val id = maxOf(nextObjectId, 100).also { nextObjectId = it + 1 }
                     val material = part.material
                     val rgba = byteArrayOf(
                         (material.baseColorR * 255f).toInt().toByte(),
