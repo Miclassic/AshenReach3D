@@ -49,10 +49,26 @@ object GlbRigImporter {
         val durationSeconds: Float
     )
 
+    data class VertexInfluence(
+        /** Joint indices are local to the node's glTF skin.joints array. */
+        val joints: List<Int>,
+        /** Normalized weights; the four values sum to one for influenced vertices. */
+        val weights: List<Float>
+    )
+
+    data class MeshSkinBinding(
+        val nodeIndex: Int,
+        val meshIndex: Int,
+        val skinIndex: Int,
+        val primitiveIndex: Int,
+        val influences: List<VertexInfluence>
+    )
+
     data class Rig(
         val nodes: List<Node>,
         val skins: List<Skin>,
-        val animations: List<Animation>
+        val animations: List<Animation>,
+        val meshSkinBindings: List<MeshSkinBinding> = emptyList()
     )
 
     fun toJsonString(rig: Rig): String {
@@ -167,6 +183,53 @@ object GlbRigImporter {
             return result
         }
 
+        fun readSkinAttribute(index: Int, expectedType: String, jointsAttribute: Boolean): List<List<Float>> {
+            require(index in 0 until accessors.length()) { "Skin attribute accessor index out of range" }
+            val accessor = accessors.getJSONObject(index)
+            require(accessor.optString("type") == expectedType && !accessor.has("sparse")) {
+                "Skin attribute must be a non-sparse $expectedType accessor"
+            }
+            val componentType = accessor.optInt("componentType", -1)
+            require(if (jointsAttribute) componentType == 5121 || componentType == 5123
+                else componentType == 5126 || componentType == 5121 || componentType == 5123) {
+                "Unsupported skin attribute component type"
+            }
+            if (!jointsAttribute && componentType != 5126) {
+                require(accessor.optBoolean("normalized", false)) { "Integer WEIGHTS_0 accessor must be normalized" }
+            }
+            if (jointsAttribute) require(!accessor.optBoolean("normalized", false)) { "JOINTS_0 must not be normalized" }
+            val viewIndex = accessor.optInt("bufferView", -1)
+            require(viewIndex in 0 until views.length()) { "Skin attribute bufferView is missing" }
+            val view = views.getJSONObject(viewIndex)
+            require(view.optInt("buffer", 0) == 0) { "Only embedded BIN buffer 0 is supported" }
+            val count = accessor.optInt("count", -1)
+            require(count in 1..262144) { "Skin attribute count exceeds import limits" }
+            val componentSize = when (componentType) { 5121 -> 1; 5123 -> 2; 5126 -> 4; else -> error("Unsupported component type") }
+            val elementBytes = 4 * componentSize
+            val stride = view.optInt("byteStride", elementBytes)
+            require(stride >= elementBytes && stride <= 252) { "Invalid skin attribute stride" }
+            val viewOffset = view.optInt("byteOffset", 0)
+            val viewLength = view.optInt("byteLength", -1)
+            val offset = accessor.optInt("byteOffset", 0)
+            val end = offset.toLong() + (count - 1L) * stride + elementBytes
+            require(viewOffset >= 0 && viewLength >= 0 && viewOffset.toLong() + viewLength <= declaredBin &&
+                offset >= 0 && end <= viewLength) { "Skin attribute exceeds BIN bufferView" }
+            val start = viewOffset + offset
+            return List(count) { vertex ->
+                List(4) { component ->
+                    val at = start + vertex * stride + component * componentSize
+                    when (componentType) {
+                        5121 -> (bin[at].toInt() and 0xff).toFloat() /
+                            if (jointsAttribute) 1f else 255f
+                        5123 -> (ByteBuffer.wrap(bin, at, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xffff).toFloat() /
+                            if (jointsAttribute) 1f else 65535f
+                        5126 -> ByteBuffer.wrap(bin, at, 4).order(ByteOrder.LITTLE_ENDIAN).float
+                        else -> error("Unsupported component type")
+                    }.also { require(it.isFinite()) { "Skin attribute contains non-finite value" } }
+                }
+            }
+        }
+
         val nodesJson = root.optJSONArray("nodes") ?: JSONArray()
         require(nodesJson.length() <= 4096) { "Слишком много узлов glTF" }
         val parents = IntArray(nodesJson.length()) { -1 }
@@ -258,6 +321,45 @@ object GlbRigImporter {
             val duration = samplers.maxOf { it.inputTimes.last() }
             Animation(item.optString("name", "Animation ${ai + 1}").take(80), samplers, channels, duration)
         }
-        return Rig(nodes, skins, animations)
+        val meshesJson = root.optJSONArray("meshes") ?: JSONArray()
+        val meshSkinBindings = mutableListOf<MeshSkinBinding>()
+        for (nodeIndex in 0 until nodesJson.length()) {
+            val nodeJson = nodesJson.getJSONObject(nodeIndex)
+            if (!nodeJson.has("mesh") || !nodeJson.has("skin")) continue
+            val meshIndex = nodeJson.getInt("mesh")
+            val skinIndex = nodeJson.getInt("skin")
+            require(meshIndex in 0 until meshesJson.length() && skinIndex in skins.indices) {
+                "Skinned node references a missing mesh or skin"
+            }
+            val primitives = meshesJson.getJSONObject(meshIndex).optJSONArray("primitives")
+                ?: error("Skinned mesh has no primitives")
+            for (primitiveIndex in 0 until primitives.length()) {
+                val attributes = primitives.getJSONObject(primitiveIndex).optJSONObject("attributes")
+                    ?: error("Skinned primitive has no attributes")
+                require(attributes.has("JOINTS_0") == attributes.has("WEIGHTS_0")) {
+                    "JOINTS_0 and WEIGHTS_0 must be provided together"
+                }
+                if (!attributes.has("JOINTS_0")) continue
+                val joints = readSkinAttribute(attributes.getInt("JOINTS_0"), "VEC4", jointsAttribute = true)
+                val weights = readSkinAttribute(attributes.getInt("WEIGHTS_0"), "VEC4", jointsAttribute = false)
+                require(joints.size == weights.size) { "JOINTS_0/WEIGHTS_0 vertex count mismatch" }
+                val influences = joints.indices.map { vertex ->
+                    val jointIndices = joints[vertex].map { value ->
+                        require(value >= 0f && value <= Int.MAX_VALUE.toFloat() && value % 1f == 0f) {
+                            "JOINTS_0 contains an invalid joint index"
+                        }
+                        value.toInt().also { require(it in skins[skinIndex].joints.indices) {
+                            "Vertex references a joint outside the skin"
+                        } }
+                    }
+                    val rawWeights = weights[vertex].map { it.coerceAtLeast(0f) }
+                    val total = rawWeights.sum()
+                    require(total.isFinite() && total > 1e-8f) { "Vertex has zero total skin weight" }
+                    VertexInfluence(jointIndices, rawWeights.map { it / total })
+                }
+                meshSkinBindings += MeshSkinBinding(nodeIndex, meshIndex, skinIndex, primitiveIndex, influences)
+            }
+        }
+        return Rig(nodes, skins, animations, meshSkinBindings)
     }
 }
