@@ -111,6 +111,21 @@ object GlbRigImporter {
                             }
                         }))
                 }
+            })
+            .put("meshSkinBindings", JSONArray().apply {
+                rig.meshSkinBindings.forEach { binding ->
+                    put(JSONObject()
+                        .put("nodeIndex", binding.nodeIndex)
+                        .put("meshIndex", binding.meshIndex)
+                        .put("skinIndex", binding.skinIndex)
+                        .put("primitiveIndex", binding.primitiveIndex)
+                        .put("influences", JSONArray().apply {
+                            binding.influences.forEach { influence ->
+                                put(JSONObject().put("joints", JSONArray(influence.joints))
+                                    .put("weights", floats(influence.weights)))
+                            }
+                        }))
+                }
             }).toString()
     }
 
