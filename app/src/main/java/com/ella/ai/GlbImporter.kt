@@ -219,11 +219,28 @@ object GlbImporter {
         val extentZ = maxZ - minZ
         val largestExtent = maxOf(extentX, extentY, extentZ).coerceAtLeast(1e-5f)
         val scale = 2.8f / largestExtent
+        // Ella's editor uses Y-up. Some exporters (including the current model authoring
+        // pipeline) emit Z-up coordinates without a compensating root-node rotation.
+        // Rotate only when Z is clearly the dominant vertical axis.
+        val zUp = extentZ > extentY * 1.25f && extentZ >= extentX
         val centerX=(minX+maxX)*0.5f;val centerY=(minY+maxY)*0.5f;val centerZ=(minZ+maxZ)*0.5f
         return transformed.map { (mesh,materialIndex,_) ->
-            val normalized = mesh.copy(positions = mesh.positions.chunked(3).flatMap {
-                listOf((it[0] - centerX) * scale, (it[1] - minY) * scale, (it[2] - centerZ) * scale)
-            })
+            val normalized = mesh.copy(
+                positions = mesh.positions.chunked(3).flatMap { v ->
+                    if (zUp) listOf(
+                        (v[0] - centerX) * scale,
+                        (v[2] - minZ) * scale,
+                        -(v[1] - centerY) * scale
+                    ) else listOf(
+                        (v[0] - centerX) * scale,
+                        (v[1] - minY) * scale,
+                        (v[2] - centerZ) * scale
+                    )
+                },
+                normals = if (zUp && mesh.normals.isNotEmpty()) mesh.normals.chunked(3).flatMap {
+                    listOf(it[0], it[2], -it[1])
+                } else mesh.normals
+            )
             val withNormals = if (normalized.normals.isEmpty())
                 ProceduralMeshFactory.withComputedNormals(normalized, smooth = true)
             else normalized
