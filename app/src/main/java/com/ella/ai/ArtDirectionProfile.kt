@@ -41,10 +41,17 @@ object ArtDirectionProfile {
         require(root.optString("profile_id") == PROFILE_ID) { "Unsupported art direction profile id" }
         require(root.optString("version") == VERSION) { "Unsupported art direction profile version" }
         val units = root.optJSONObject("units") ?: error("Art direction units are required")
+        require(units.keys().asSequence().toSet() == setOf("length", "up", "color_space")) {
+            "Art direction units contain missing or unknown fields"
+        }
         require(units.optString("length") == "m" && units.optString("up") == "+Y" &&
             units.optString("color_space") == "linear_srgb") { "Unsupported art direction units" }
-        val seed = root.optInt("seed", -1)
-        require(seed >= 0) { "Art direction seed must be non-negative" }
+        val seedValue = root.opt("seed")
+        require(seedValue is Number && seedValue.toDouble().isFinite() &&
+            seedValue.toDouble() == seedValue.toInt().toDouble() && seedValue.toLong() in 0L..Int.MAX_VALUE.toLong()) {
+            "Art direction seed must be a non-negative 32-bit integer"
+        }
+        val seed = seedValue.toInt()
 
         val defaults = linkedMapOf<String, Any>(
             "edge_policy" to "chamfer_soft",
@@ -66,6 +73,10 @@ object ArtDirectionProfile {
             }
         }
 
+        require(!root.has("core") || root.optJSONObject("core") != null) { "Art direction core must be an object" }
+        require(!root.has("categories") || root.optJSONObject("categories") != null) {
+            "Art direction categories must be an object"
+        }
         val core = root.optJSONObject("core") ?: JSONObject()
         val categoryRoot = root.optJSONObject("categories") ?: JSONObject()
         require(categoryRoot.keys().asSequence().all { it in categories }) { "Unknown art direction category block" }
