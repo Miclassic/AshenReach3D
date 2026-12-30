@@ -91,6 +91,17 @@ object SceneActionNormalizer {
         for (index in 0 until source.length()) {
             val original = source.optJSONObject(index) ?: continue
             val action = try { JSONObject(original.toString()) } catch (_: Throwable) { continue }
+            // Provider variants often wrap mesh parameters in "params". Flatten
+            // them into the Studio contract while preserving explicit root values.
+            // Keep the original params object for diagnostics/replay.
+            val nestedParams = action.optJSONObject("params")
+            if (nestedParams != null) {
+                val keys = nestedParams.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (!action.has(key)) action.put(key, nestedParams.get(key))
+                }
+            }
             var type = action.optString("type").ifBlank {
                 action.optString("action").ifBlank { action.optString("op") }
             }.trim().lowercase()
