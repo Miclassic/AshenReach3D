@@ -1759,10 +1759,12 @@ class MainActivity : Activity() {
                 // Image-to-3D already has the user's actual reference attached. Web search,
                 // external reference sheets and unrelated research only inflate the vision
                 // prompt and can make providers truncate the geometry JSON.
-                val wantsReferences = !isViewportReview && !imageModelingRequest && (
-                    (ReferenceResearch.shouldSearchForCreation(prompt) &&
-                        !(deterministicKeyboardCreation && !explicitReferenceRequest)) ||
-                    listOf("референс", "референсы", "найди фото", "найди изображение", "поиск изображений", "создай модель", "смоделируй", "3d модель").any { prompt.contains(it, ignoreCase = true) }
+                // A model-generation request is not permission to search for and attach
+                // arbitrary web images. Only explicit reference-search wording may do that.
+                val wantsReferences = ReferenceAttachmentPolicy.shouldSearch(
+                    prompt = prompt,
+                    isViewportReview = isViewportReview,
+                    imageModelingRequest = imageModelingRequest
                 )
                 val wantsWebResearch = !imageModelingRequest && (WebResearch.shouldResearch(prompt) || wantsReferences)
                 runOnUiThread {
@@ -1775,7 +1777,9 @@ class MainActivity : Activity() {
                 }
                 val directImageUrls = if (imageForRequest == null) WebResearch.extractImageUrls(prompt) else emptyList()
                 val directImageBitmap = if (directImageUrls.isNotEmpty()) WebResearch.downloadImage(directImageUrls.first()) else null
-                val references = if (wantsReferences && imageForRequest == null && directImageBitmap == null) try { if (ReferenceResearch.shouldSearchForCreation(prompt)) ReferenceResearch.searchForCreation(prompt) else ReferenceResearch.search(prompt) } catch (_: Exception) { emptyList() } else emptyList()
+                val references = if (wantsReferences && imageForRequest == null && directImageBitmap == null) try {
+                    ReferenceResearch.search(prompt)
+                } catch (_: Exception) { emptyList() } else emptyList()
                 val referenceContext = when {
                     directImageBitmap != null -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: изображение успешно загружено по прямой HTTPS-ссылке ${directImageUrls.first()} и передано модели для визуального анализа."
                     directImageUrls.isNotEmpty() -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: ссылка обнаружена, но загрузка или декодирование изображения не удались. Не утверждай, что видел изображение. URL: ${directImageUrls.first()}"
@@ -1901,7 +1905,7 @@ class MainActivity : Activity() {
                 }
                 messages.put(userMessage)
                 // Keep completion budgets bounded for free OpenRouter routing.
-                val outputTokenBudget = if (imageModelingRequest) 4600 else if (imageForModel != null) 1400 else 3600
+                val outputTokenBudget = if (imageModelingRequest) 4600 else 3600
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                 // Vision endpoints on free routing may reject constrained JSON mode.
