@@ -18,6 +18,14 @@ class ModelingKnowledgeCoreTest {
         assertTrue(ids.contains("ik-fk"))
     }
 
+    @Test fun offlineKnowledgeCoreHasBroadDomainCoverage() {
+        assertTrue(ModelingKnowledgeCore.ruleCount() >= 20)
+        val ids = ModelingKnowledgeCore.factIdsForTests("построй геометрию стула с деревянными деталями и фасками")
+        assertTrue(ids.contains("geometry-degenerate"))
+        assertTrue(ids.contains("composition-parts"))
+        assertTrue(ids.contains("bevel-hard-surface"))
+    }
+
     @Test fun unrelatedChatDoesNotReceiveModelingContext() {
         assertEquals("", ModelingKnowledgeCore.contextFor("Привет, как дела?"))
     }
