@@ -1418,7 +1418,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val palette = when (material) {
-            "wood" -> intArrayOf(0xff302018.toInt(), 0xff68432b.toInt(), 0xff8a5a35.toInt())
+            "wood" -> intArrayOf(0xff60442f.toInt(), 0xffa77a50.toInt(), 0xffc69a68.toInt())
             "wall" -> intArrayOf(0xff625c56.toInt(), 0xff82786e.toInt(), 0xffa19586.toInt())
             "fabric" -> intArrayOf(0xff172331.toInt(), 0xff26394b.toInt(), 0xff365064.toInt())
             "metal" -> intArrayOf(0xff343b42.toInt(), 0xff7c858b.toInt(), 0xffaeb5b8.toInt())
@@ -1448,15 +1448,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             "wood" -> {
                 // Longitudinal, gently irregular grain. Avoid cross-hatching: it reads as a
                 // checker/grid on the small UV islands used by box-shaped furniture parts.
-                for (band in 0..10) {
-                    val baseY = 3f + band * 5.7f
+                for (band in 0..8) {
+                    val baseY = 3f + band * 7.0f
                     paint.color = when (band % 4) {
-                        0 -> 0xffb78350.toInt()
+                        0 -> 0xffb8895d.toInt()
                         1 -> palette[1]
                         2 -> palette[2]
-                        else -> 0xff3d2618.toInt()
+                        else -> 0xff765538.toInt()
                     }
-                    paint.strokeWidth = if (band % 3 == 0) 1.8f else 0.9f
+                    paint.strokeWidth = if (band % 3 == 0) 1.15f else 0.65f
                     var previousX = 0f
                     var previousY = baseY
                     for (x in 2..64 step 2) {
@@ -1474,10 +1474,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 for (k in 0..2) {
                     val x = 10f + k * 21f
                     val y = 10f + (k % 2) * 31f
-                    paint.color = 0xff24170f.toInt()
-                    paint.strokeWidth = 0.85f
+                    paint.color = 0xff6a4a31.toInt()
+                    paint.strokeWidth = 0.6f
                     canvas.drawOval(x, y, x + 7f, y + 2.8f, paint)
-                    paint.color = 0xffc18a52.toInt()
+                    paint.color = 0xffd0a477.toInt()
                     paint.strokeWidth = 0.65f
                     canvas.drawOval(x + 1.2f, y + 0.65f, x + 5.8f, y + 2.15f, paint)
                 }
