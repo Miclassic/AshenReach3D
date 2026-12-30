@@ -56,7 +56,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var textureHeight: Int = 0,
         var textureRgba: ByteArray = ByteArray(0),
         var materialName: String = "default",
-        var assemblyId: String? = null
+        var assemblyId: String? = null,
+        var semanticPartId: String? = null,
+        var semanticRole: String = "part",
+        var parentPartId: String? = null,
+        var editability: String = "mesh",
+        var massKg: Float? = null,
+        var centerOfMass: List<Float>? = null
     )
     // Start with an intentionally empty viewport. No platform, sun or demo cubes.
     private val sceneObjects = mutableListOf<StudioObject>()
@@ -791,7 +797,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(addPrimitiveButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
-        val importModelButton = label("⬇ Импортировать 3D-модель · GLB", 12f, 0xffeeeeee.toInt()).apply {
+        val importModelButton = label("⬇ Импортировать 3D-модель · GLB / ELLA3D", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff356b70.toInt(), 10)
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -997,13 +1003,24 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     val count = input.read(chunk)
                     if (count < 0) break
                     total += count
-                    require(total <= 64 * 1024 * 1024) { "Размер GLB превышает 64 МБ" }
+                    require(total <= 96 * 1024 * 1024) { "Размер файла модели превышает 96 МБ" }
                     output.write(chunk, 0, count)
                 }
                 output.toByteArray()
             } ?: throw IllegalStateException("Не удалось открыть выбранный файл")
-            val parts = GlbImporter.read(bytes)
+            val isElla3d = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()
+            val project = if (isElla3d) Ella3dProject.read(bytes) else null
+            val parts = GlbImporter.read(project?.sceneGlb ?: bytes)
             require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
+            if (project != null) {
+                val importedNodeNames = parts.map { it.mesh.name }
+                val unmatched = project.parts.filter { metadata ->
+                    importedNodeNames.none { it == metadata.glbNodeName || it.startsWith(metadata.glbNodeName + " ·") }
+                }
+                require(unmatched.isEmpty()) {
+                    "В GLB отсутствуют узлы из manifest.json: " + unmatched.joinToString { it.glbNodeName }
+                }
+            }
             val assemblyId = "glb-import-${System.currentTimeMillis()}"
             val created = mutableListOf<StudioObject>()
             beginEdit()
@@ -1011,6 +1028,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 parts.forEachIndexed { index, part ->
                     val id = maxOf(nextObjectId, 100).also { nextObjectId = it + 1 }
                     val material = part.material
+                    val metadata = project?.parts?.firstOrNull { item ->
+                        part.mesh.name == item.glbNodeName || part.mesh.name.startsWith(item.glbNodeName + " ·")
+                    }
                     val rgba = byteArrayOf(
                         (material.baseColorR * 255f).toInt().toByte(),
                         (material.baseColorG * 255f).toInt().toByte(),
@@ -1020,7 +1040,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     val hasUvs = part.mesh.uvs.isNotEmpty()
                     val obj = StudioObject(
                         id = id,
-                        name = part.mesh.name.ifBlank { "GLB · деталь ${index + 1}" }.take(80),
+                        name = metadata?.name ?: part.mesh.name.ifBlank { "GLB · деталь ${index + 1}" }.take(80),
                         x = 0f, y = 0f, z = 0f,
                         rotationX = 0f, rotationY = 0f, rotationZ = 0f,
                         scale = 1f,
@@ -1030,7 +1050,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         textureHeight = if (hasUvs) 1 else 0,
                         textureRgba = if (hasUvs) rgba else ByteArray(0),
                         materialName = material.name.take(32),
-                        assemblyId = assemblyId
+                        assemblyId = assemblyId,
+                        semanticPartId = metadata?.id,
+                        semanticRole = metadata?.role ?: "part",
+                        parentPartId = metadata?.parentId,
+                        editability = metadata?.editability ?: "mesh",
+                        massKg = metadata?.massKg,
+                        centerOfMass = metadata?.centerOfMass
                     )
                     val added = NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0)
                     require(added) { "Vulkan не смог создать деталь ${obj.name}" }
@@ -1985,7 +2011,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 background = rounded(0xff252a31.toInt(), 9)
                 setPadding(dp(5), dp(3), dp(5), dp(3))
             }
-            val button = label("${index + 1}.  ${obj.name}", 11f, 0xffeeeeee.toInt()).apply {
+            val hierarchyPrefix = if (obj.parentPartId != null) "   ↳ " else ""
+            val button = label("${index + 1}.  $hierarchyPrefix${obj.name}", 11f, 0xffeeeeee.toInt()).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -2110,7 +2137,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
                     .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
                     .put("materialName", obj.materialName)
-                .put("assemblyId", obj.assemblyId ?: "")
+                 .put("assemblyId", obj.assemblyId ?: "")
+                    .put("semanticPartId", obj.semanticPartId ?: "")
+                    .put("semanticRole", obj.semanticRole)
+                    .put("parentPartId", obj.parentPartId ?: "")
+                    .put("editability", obj.editability)
+                    .put("massKg", obj.massKg ?: JSONObject.NULL)
+                    .put("centerOfMass", obj.centerOfMass?.let(::JSONArray) ?: JSONObject.NULL)
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2184,7 +2217,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
                 .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
                 .put("materialName", obj.materialName)
-                .put("assemblyId", obj.assemblyId ?: "")
+                 .put("assemblyId", obj.assemblyId ?: "")
+                .put("semanticPartId", obj.semanticPartId ?: "")
+                .put("semanticRole", obj.semanticRole)
+                .put("parentPartId", obj.parentPartId ?: "")
+                .put("editability", obj.editability)
+                .put("massKg", obj.massKg ?: JSONObject.NULL)
+                .put("centerOfMass", obj.centerOfMass?.let(::JSONArray) ?: JSONObject.NULL)
                 .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2250,7 +2289,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     item.optInt("textureHeight", 0).coerceIn(0,128),
                     try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) },
                      item.optString("materialName", "default").take(32),
-                     item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", ""))
+                     item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", "")),
+                     item.optString("semanticPartId", "").takeIf { it.isNotBlank() },
+                     item.optString("semanticRole", "part").take(80),
+                     item.optString("parentPartId", "").takeIf { it.isNotBlank() },
+                     item.optString("editability", "mesh").takeIf { it in setOf("parametric", "mesh", "hybrid") } ?: "mesh",
+                     if (!item.isNull("massKg") && item.has("massKg")) item.optDouble("massKg", Double.NaN).toFloat().takeIf { it.isFinite() && it > 0f } else null,
+                     item.optJSONArray("centerOfMass")?.takeIf { it.length() == 3 }?.let { a ->
+                         (0..2).map { a.optDouble(it, Double.NaN).toFloat() }.takeIf { values -> values.all { it.isFinite() } }
+                     }
                 ))
             }
             sceneObjects.clear()
