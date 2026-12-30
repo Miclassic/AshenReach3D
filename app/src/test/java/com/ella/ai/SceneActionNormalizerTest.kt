@@ -6,6 +6,60 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SceneActionNormalizerTest {
+
+    @Test fun migratesSceneCommandsFromActionsWithoutLosingAndroidActions() {
+        val parsed = SceneActionNormalizer.parseCompletion("""{
+            "reply":"plan",
+            "actions":[
+                {"type":"procedural_mesh","shape":"ellipsoid","name":"eyeball","position":[0,0,0]},
+                {"type":"open_app","package":"com.example.app","app_name":"Example"},
+                {"type":"set_material","target":"eyeball","material":"ivory"}
+            ]
+        }""")!!
+        val scene = parsed.getJSONArray("scene_actions")
+        val android = parsed.getJSONArray("actions")
+        assertEquals(2, scene.length())
+        assertEquals("procedural_mesh", scene.getJSONObject(0).getString("type"))
+        assertEquals("set_material", scene.getJSONObject(1).getString("type"))
+        assertEquals(1, android.length())
+        assertEquals("open_app", android.getJSONObject(0).getString("type"))
+    }
+
+    @Test fun fillsEmptySceneActionsFromMixedActionsArray() {
+        val parsed = SceneActionNormalizer.parseCompletion("""{
+            "scene_actions":[],
+            "actions":[
+                {"action":"procedural_mesh","shape":"ellipsoid","name":"iris"},
+                {"type":"click_text","text":"Continue"}
+            ]
+        }""")!!
+        assertEquals(1, parsed.getJSONArray("scene_actions").length())
+        assertEquals("ella-photo-model", parsed.getJSONArray("scene_actions")
+            .getJSONObject(0).getString("assembly_id"))
+        assertEquals("click_text", parsed.getJSONArray("actions").getJSONObject(0).getString("type"))
+    }
+
+    @Test fun leavesAndroidOnlyActionsUntouchedWhenNoSceneCommandsExist() {
+        val parsed = SceneActionNormalizer.parseCompletion("""{
+            "actions":[{"type":"open_app","package":"x","app_name":"X"}]
+        }""")!!
+        assertFalse(parsed.has("scene_actions"))
+        assertEquals(1, parsed.getJSONArray("actions").length())
+    }
+
+    @Test fun partialRecoveryAcceptsLegacyActionsArrayButOnlyKnownSceneOperations() {
+        val truncated = """{"reply":"partial","actions":[
+            {"type":"procedural_mesh","shape":"ellipsoid","name":"sclera"},
+            {"type":"input_text","text":"not a scene action"},
+            {"type":"add_object","name":"eye_root","primitive":"sphere"
+        """
+        val parsed = SceneActionNormalizer.parseCompletion(truncated, allowPartial = true)!!
+        val scene = parsed.getJSONArray("scene_actions")
+        assertEquals(1, scene.length())
+        assertEquals("sclera", scene.getJSONObject(0).getString("name"))
+        assertTrue(parsed.optBoolean("_ella_partial_recovery"))
+    }
+
     @Test fun normalizesActionPositionAndDegreeRotationToStudioContract() {
         val source = JSONObject().put("scene_actions", JSONArray().put(
             JSONObject().put("action", "procedural_mesh")
