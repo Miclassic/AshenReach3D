@@ -1,0 +1,61 @@
+package com.ella.ai
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.CRC32
+
+class GlbRigImporterTest {
+    private fun glb(json: JSONObject, binary: ByteArray = ByteArray(0)): ByteArray {
+        val jsonBytes = json.toString().toByteArray(Charsets.UTF_8)
+        val paddedJson = jsonBytes + ByteArray((4 - jsonBytes.size % 4) % 4) { 0x20 }
+        val paddedBin = binary + ByteArray((4 - binary.size % 4) % 4)
+        val total = 12 + 8 + paddedJson.size + if (binary.isNotEmpty()) 8 + paddedBin.size else 0
+        val out = ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN)
+        out.putInt(0x46546C67); out.putInt(2); out.putInt(total)
+        out.putInt(paddedJson.size); out.putInt(0x4E4F534A); out.put(paddedJson)
+        if (binary.isNotEmpty()) { out.putInt(paddedBin.size); out.putInt(0x004E4942); out.put(paddedBin) }
+        return out.array()
+    }
+
+    private fun rigJson() = JSONObject()
+        .put("asset", JSONObject().put("version", "2.0"))
+        .put("nodes", JSONArray()
+            .put(JSONObject().put("name", "Root").put("children", JSONArray().put(1)))
+            .put(JSONObject().put("name", "Hand").put("translation", JSONArray(listOf(0.0, 1.0, 0.0))))
+        .put("skins", JSONArray().put(JSONObject().put("name", "Body").put("skeleton", 0).put("joints", JSONArray().put(0).put(1))))
+        .put("animations", JSONArray())
+
+    @Test fun readsJointHierarchyAndDefaultInverseBindMatrices() {
+        val rig = GlbRigImporter.read(glb(rigJson()))
+        assertEquals(2, rig.nodes.size)
+        assertEquals(0, rig.nodes[1].parentIndex)
+        assertEquals("Hand", rig.nodes[1].name)
+        assertEquals(listOf(0, 1), rig.skins.single().joints)
+        assertEquals(2, rig.skins.single().inverseBindMatrices.size)
+        assertEquals(1f, rig.skins.single().inverseBindMatrices[0][0], 0.0001f)
+        assertTrue(rig.animations.isEmpty())
+    }
+
+    @Test fun rejectsDuplicateJointAndInvalidHierarchy() {
+        val duplicate = rigJson()
+        duplicate.getJSONArray("skins").getJSONObject(0).put("joints", JSONArray().put(0).put(0))
+        assertRejected(glb(duplicate))
+        val badParent = rigJson()
+        badParent.getJSONArray("nodes").getJSONObject(0).put("children", JSONArray().put(9))
+        assertRejected(glb(badParent))
+    }
+
+    private fun assertRejected(bytes: ByteArray) {
+        try {
+            GlbRigImporter.read(bytes)
+            fail("Expected malformed rig to be rejected")
+        } catch (_: IllegalArgumentException) {
+        } catch (_: org.json.JSONException) {
+        }
+    }
+}
