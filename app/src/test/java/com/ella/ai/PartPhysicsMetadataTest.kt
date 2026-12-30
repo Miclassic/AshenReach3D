@@ -25,7 +25,7 @@ class PartPhysicsMetadataTest {
             JSONObject().put("mass_kg", "heavy"),
             JSONObject().put("mass_kg", -1.0),
             JSONObject().put("mass_kg", 0.0),
-            JSONObject().put("mass_kg", Double.NaN)
+            JSONObject().put("mass_kg", 1.0e100)
         )
         invalidMass.forEach { action ->
             try {
@@ -37,7 +37,7 @@ class PartPhysicsMetadataTest {
         val invalidCenter = listOf(
             JSONObject().put("center_of_mass", JSONArray().put(0).put(1)),
             JSONObject().put("center_of_mass", JSONArray().put(0).put("middle").put(0)),
-            JSONObject().put("center_of_mass", JSONArray().put(0).put(Double.POSITIVE_INFINITY).put(0)),
+            JSONObject().put("center_of_mass", JSONArray().put(0).put(1.0e100).put(0)),
             JSONObject().put("center_of_mass", JSONArray().put(0).put(0).put(1001))
         )
         invalidCenter.forEach { action ->
