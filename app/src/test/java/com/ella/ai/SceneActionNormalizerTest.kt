@@ -79,6 +79,44 @@ class SceneActionNormalizerTest {
         assertFalse(action.has("rotation"))
     }
 
+    @Test fun flattensNestedParamsForEllipsoidAndLatheWithoutOverridingRootValues() {
+        val raw = JSONArray()
+            .put(JSONObject()
+                .put("type", "procedural_mesh").put("shape", "ellipsoid")
+                .put("name", "sclera").put("assembly_id", "eye-assembly")
+                .put("x", 1.25)
+                .put("params", JSONObject()
+                    .put("radius_x", 0.42).put("radius_y", 0.31).put("radius_z", 0.28)
+                    .put("segments", 24).put("rings", 16).put("x", 9.0)))
+            .put(JSONObject()
+                .put("type", "procedural_mesh").put("shape", "lathe")
+                .put("params", JSONObject()
+                    .put("name", "cornea").put("assembly_id", "eye-assembly")
+                    .put("profile", JSONArray()
+                        .put(JSONArray(listOf(0.0, -0.08)))
+                        .put(JSONArray(listOf(0.12, -0.04)))
+                        .put(JSONArray(listOf(0.16, 0.0)))
+                        .put(JSONArray(listOf(0.12, 0.04)))
+                        .put(JSONArray(listOf(0.0, 0.08)))
+                    ).put("segments", 24)))
+        val normalized = SceneActionNormalizer.normalizeSceneActions(raw)
+        assertEquals(2, normalized.length())
+        val ellipsoid = normalized.getJSONObject(0)
+        assertEquals(0.42, ellipsoid.getDouble("radius_x"), 1e-6)
+        assertEquals(1.25, ellipsoid.getDouble("x"), 1e-6)
+        assertEquals("eye-assembly", ellipsoid.getString("assembly_id"))
+        assertTrue(ellipsoid.has("params"))
+        val lathe = normalized.getJSONObject(1)
+        assertEquals("cornea", lathe.getString("name"))
+        assertEquals("eye-assembly", lathe.getString("assembly_id"))
+        assertEquals(5, lathe.getJSONArray("profile").length())
+        for (index in 0 until normalized.length()) {
+            val mesh = ProceduralMeshFactory.fromAction(normalized.getJSONObject(index))
+            assertTrue(mesh.validate().isEmpty())
+            assertTrue(MeshQualityAnalyzer.inspect(mesh).isUsable)
+        }
+    }
+
     @Test fun normalizedPhotoActionsProduceValidatedEditableMeshes() {
         val raw = JSONArray()
             .put(JSONObject().put("action", "procedural_mesh").put("shape", "ellipsoid")
