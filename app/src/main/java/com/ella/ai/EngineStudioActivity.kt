@@ -1407,7 +1407,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
     private fun applyProceduralMaterial(obj: StudioObject, material: String) {
-        val size = 32
+        val size = 64
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1440,24 +1440,42 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         canvas.drawColor(palette[0])
         when (material) {
             "wood" -> {
-                for (i in 0..15) {
-                    paint.color = when (i % 4) { 0 -> 0xffb78350.toInt(); 1 -> palette[1]; 2 -> palette[2]; else -> 0xff3d2618.toInt() }
-                    paint.strokeWidth = if (i % 4 == 0) 2.4f else 0.9f
-                    val y = i * 2f + ((i * 3) % 3)
-                    canvas.drawLine(0f, y, 32f, y + ((i % 3) - 1), paint)
+                // Longitudinal, gently irregular grain. Avoid cross-hatching: it reads as a
+                // checker/grid on the small UV islands used by box-shaped furniture parts.
+                for (band in 0..10) {
+                    val baseY = 3f + band * 5.7f
+                    paint.color = when (band % 4) {
+                        0 -> 0xffb78350.toInt()
+                        1 -> palette[1]
+                        2 -> palette[2]
+                        else -> 0xff3d2618.toInt()
+                    }
+                    paint.strokeWidth = if (band % 3 == 0) 1.8f else 0.9f
+                    var previousX = 0f
+                    var previousY = baseY
+                    for (x in 2..64 step 2) {
+                        val phase = band * 0.73f
+                        val y = baseY +
+                            kotlin.math.sin((x * 0.105f) + phase) * 1.05f +
+                            kotlin.math.sin((x * 0.037f) + phase * 1.7f) * 0.65f
+                        canvas.drawLine(previousX, previousY, x.toFloat(), y, paint)
+                        previousX = x.toFloat()
+                        previousY = y
+                    }
                 }
+                // A few subtle elongated knots, aligned with the grain.
                 paint.style = Paint.Style.STROKE
                 for (k in 0..2) {
-                    paint.color = if (k % 2 == 0) 0xffc18a52.toInt() else 0xff24170f.toInt()
-                    paint.strokeWidth = 0.8f
-                    val x = 7f + k * 11f
-                    val y = 5f + (k % 2) * 17f
-                    canvas.drawOval(x, y, x + 5f, y + 2.4f, paint)
-                    canvas.drawOval(x + 1f, y + 0.5f, x + 4f, y + 1.9f, paint)
+                    val x = 10f + k * 21f
+                    val y = 10f + (k % 2) * 31f
+                    paint.color = 0xff24170f.toInt()
+                    paint.strokeWidth = 0.85f
+                    canvas.drawOval(x, y, x + 7f, y + 2.8f, paint)
+                    paint.color = 0xffc18a52.toInt()
+                    paint.strokeWidth = 0.65f
+                    canvas.drawOval(x + 1.2f, y + 0.65f, x + 5.8f, y + 2.15f, paint)
                 }
                 paint.style = Paint.Style.FILL
-                paint.color = 0xffd0a06a.toInt(); paint.strokeWidth = 1.1f
-                for (x in 2..30 step 6) canvas.drawLine(x.toFloat(), 0f, x.toFloat() + 2f, 32f, paint)
             }
             "wall" -> {
                 for (i in 0..15) {
