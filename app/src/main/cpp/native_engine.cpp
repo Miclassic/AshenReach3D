@@ -299,7 +299,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     constexpr float nearPlane=0.12f,farPlane=500.0f;
     // A clipped triangle can have at most five vertices. Keep clipping on the stack:
-// the old vector-based path allocated two heap vectors for every source triangle.
+    // the old vector-based path allocated two heap vectors for every source triangle.
     auto clipPlane=[](const CameraVertex* input,size_t inputCount,float plane,bool greater,
                       std::array<CameraVertex,8>& output)->size_t {
         if(inputCount==0)return 0;
@@ -368,8 +368,6 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             size_t polygonCount=clipPlane(polygonA.data(),3,nearPlane,true,polygonB);
             polygonCount=clipPlane(polygonB.data(),polygonCount,farPlane,false,polygonA);
             if(polygonCount<3)continue;
-            const bool contact=object.id==contactId;
-            const float boostObject=boost;
             const float groundColor[3]={0.20f,0.48f,0.25f};
             const float sunColor[3]={1.0f,0.78f,0.20f};
             const float customColor[3]={0.78f,0.78f,0.78f};
@@ -384,7 +382,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                     const float localLamp=point.localLamp;
                     for(int ch=0;ch<3;++ch){
                         const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
-                        const float selectionBoost=contact?1.0f:boostObject;
+                        const float selectionBoost=contact?1.0f:boost;
                         const float diffuseWithLamp=customLighting+localLamp*g_pointLightColor[static_cast<size_t>(ch)];
                         v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:diffuseWithLamp)
                             + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
