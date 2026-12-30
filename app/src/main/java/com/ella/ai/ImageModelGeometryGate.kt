@@ -11,6 +11,7 @@ object ImageModelGeometryGate {
         val meshCount: Int,
         val totalTriangles: Int,
         val detailedMeshCount: Int,
+        val curvedSurfaceRatio: Double,
         val reason: String
     )
 
@@ -19,8 +20,11 @@ object ImageModelGeometryGate {
         val totalTriangles = valid.sumOf { it.triangleCount }
         val detailed = valid.count { mesh ->
             mesh.triangleCount >= MIN_DETAILED_MESH_TRIANGLES &&
-                smoothNormalDirectionCount(mesh) >= MIN_SMOOTH_NORMAL_DIRECTIONS
+                smoothNormalDirectionCount(mesh) >= MIN_SMOOTH_NORMAL_DIRECTIONS &&
+                curvedSurfaceAreaRatio(mesh) >= MIN_CURVED_SURFACE_RATIO
         }
+        val curvedSurfaceRatio = if (valid.isEmpty()) 0.0 else
+            valid.map(::curvedSurfaceAreaRatio).average()
         val boundsValid = valid.all { mesh ->
             val p = mesh.positions
             if (p.size < 9) false else {
@@ -44,14 +48,15 @@ object ImageModelGeometryGate {
         if (valid.size != meshes.size) reasons += "есть некорректные меши"
         if (valid.size < MIN_MESH_COUNT) reasons += "нужно не менее $MIN_MESH_COUNT корректных мешей (получено ${valid.size})"
         if (totalTriangles < MIN_TOTAL_TRIANGLES) reasons += "недостаточная детализация: $totalTriangles треугольников, требуется минимум $MIN_TOTAL_TRIANGLES"
-        if (detailed < MIN_DETAILED_MESH_COUNT) reasons += "только $detailed сглаженных детализированных частей; требуется минимум $MIN_DETAILED_MESH_COUNT"
+        if (detailed < MIN_DETAILED_MESH_COUNT) reasons += "только $detailed действительно округлых детализированных частей; требуется минимум $MIN_DETAILED_MESH_COUNT (плоские грани с небольшими фасками не засчитываются)"
         if (!boundsValid) reasons += "обнаружена плоская или вырожденная геометрия"
         return Assessment(
             accepted = reasons.isEmpty(),
             meshCount = valid.size,
             totalTriangles = totalTriangles,
             detailedMeshCount = detailed,
-            reason = if (reasons.isEmpty()) "структурный порог пройден: ${valid.size} мешей, $totalTriangles треугольников, сглаженных детализированных частей: $detailed" else reasons.joinToString("; ")
+            curvedSurfaceRatio = curvedSurfaceRatio,
+            reason = if (reasons.isEmpty()) "структурный порог пройден: ${valid.size} мешей, $totalTriangles треугольников, округлых детализированных частей: $detailed" else reasons.joinToString("; ")
         )
     }
 
@@ -60,6 +65,31 @@ object ImageModelGeometryGate {
      * Count distinct vertex-normal directions instead, so tessellation alone
      * cannot make a box look like a detailed organic surface.
      */
+    /** Reject bevel-only normal variation when most of a mesh remains planar. */
+    private fun curvedSurfaceAreaRatio(mesh: MeshData): Double {
+        val p = mesh.positions
+        val ids = mesh.indices
+        var totalArea = 0.0
+        var curvedArea = 0.0
+        for (i in ids.indices step 3) {
+            val a = ids[i] * 3
+            val b = ids[i + 1] * 3
+            val c = ids[i + 2] * 3
+            val abx = p[b] - p[a]; val aby = p[b + 1] - p[a + 1]; val abz = p[b + 2] - p[a + 2]
+            val acx = p[c] - p[a]; val acy = p[c + 1] - p[a + 1]; val acz = p[c + 2] - p[a + 2]
+            val nx = aby * acz - abz * acy
+            val ny = abz * acx - abx * acz
+            val nz = abx * acy - aby * acx
+            val magnitude = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).toDouble()
+            val area = magnitude * 0.5
+            if (area <= 1e-12) continue
+            totalArea += area
+            val alignment = maxOf(kotlin.math.abs(nx), kotlin.math.abs(ny), kotlin.math.abs(nz)) / magnitude
+            if (alignment < MAX_CURVED_FACE_AXIS_ALIGNMENT) curvedArea += area
+        }
+        return if (totalArea <= 1e-12) 0.0 else curvedArea / totalArea
+    }
+
     private fun smoothNormalDirectionCount(mesh: MeshData): Int {
         if (mesh.normals.size != mesh.positions.size || mesh.normals.isEmpty()) return 0
         return mesh.normals.chunked(3).mapNotNull { normal ->
@@ -78,4 +108,6 @@ object ImageModelGeometryGate {
     private const val MIN_DETAILED_MESH_COUNT = 4
     private const val MIN_DETAILED_MESH_TRIANGLES = 96
     private const val MIN_SMOOTH_NORMAL_DIRECTIONS = 12
+    private const val MIN_CURVED_SURFACE_RATIO = 0.35
+    private const val MAX_CURVED_FACE_AXIS_ALIGNMENT = 0.92
 }

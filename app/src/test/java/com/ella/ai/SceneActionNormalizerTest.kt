@@ -93,6 +93,20 @@ class SceneActionNormalizerTest {
         assertEquals(0, result.detailedMeshCount)
     }
 
+    @Test fun photoGeometryGateRejectsBevelledBoxesWithMostlyFlatFaces() {
+        val bevelledParts = List(6) { index ->
+            ProceduralMeshFactory.fromAction(JSONObject()
+                .put("type", "procedural_mesh").put("shape", "beveled_box")
+                .put("name", "bevelled-$index")
+                .put("width", 0.3).put("height", 0.4).put("depth", 0.2)
+                .put("bevel", 0.04).put("segments", 3))
+        }
+        val result = ImageModelGeometryGate.assess(bevelledParts)
+        assertFalse(result.accepted)
+        assertTrue("curved surface ratio was ${result.curvedSurfaceRatio}", result.curvedSurfaceRatio < 0.35)
+        assertEquals(0, result.detailedMeshCount)
+    }
+
     @Test fun photoGeometryGateAcceptsDenseMultiPartMeshes() {
         val denseParts = List(6) { index ->
             ProceduralMeshFactory.fromAction(JSONObject()
