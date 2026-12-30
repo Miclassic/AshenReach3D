@@ -67,10 +67,7 @@ object ArtDirectionProfile {
                 defaults["silhouette_first"] = true
             }
             "environment" -> defaults["weathering"] = 0.5
-            "prop" -> {
-                defaults["prop_thickness_bias"] = 1.0
-                defaults["prop_edge_policy"] = "chamfer_soft"
-            }
+            "prop" -> Unit
         }
 
         require(!root.has("core") || root.optJSONObject("core") != null) { "Art direction core must be an object" }
@@ -136,7 +133,5 @@ object ArtDirectionProfile {
         if ("face_planes" in values) oneOf("face_planes", setOf("planar_sculpt", "soft_planes", "graphic_planes"))
         if ("silhouette_first" in values) require(values["silhouette_first"] is Boolean)
         if ("weathering" in values) number("weathering", 0.0, 1.0)
-        if ("prop_thickness_bias" in values) number("prop_thickness_bias", 0.5, 2.0)
-        if ("prop_edge_policy" in values) oneOf("prop_edge_policy", setOf("hard", "chamfer_soft", "chamfer_broad"))
     }
 }
