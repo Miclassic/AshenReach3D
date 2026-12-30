@@ -44,6 +44,43 @@ class SkeletalAnimationRuntimeTest {
         assertEquals(listOf(0f,1f,0f), result.normals)
     }
 
+    @Test fun cubicSplineUsesHermiteTangentsAndQuaternionEndpointsAreNormalized() {
+        val cubic = GlbRigImporter.AnimationSampler(
+            inputTimes = listOf(0f, 1f),
+            outputValues = listOf(
+                0f, 0f, 0f,  0f, 0f, 0f,  2f, 0f, 0f,
+                0f, 0f, 0f,  1f, 0f, 0f,  0f, 0f, 0f
+            ),
+            interpolation = "CUBICSPLINE",
+            componentCount = 3
+        )
+        assertEquals(0.5f, SkeletalAnimationRuntime.sample(cubic, 0.5f)[0], 1e-5f)
+
+        val rotation = GlbRigImporter.AnimationSampler(
+            inputTimes = listOf(0f, 1f),
+            outputValues = listOf(0f, 0f, 0f, 2f, 0f, 0f, 0f, 4f),
+            interpolation = "LINEAR",
+            componentCount = 4
+        )
+        val endpoint = SkeletalAnimationRuntime.sample(rotation, 1f, rotation = true)
+        assertEquals(1f, kotlin.math.sqrt(endpoint.sumOf { (it * it).toDouble() }).toFloat(), 1e-5f)
+        assertEquals(1f, endpoint[3], 1e-5f)
+    }
+
+    @Test fun rejectsNonFiniteTimeAndMalformedSamplerData() {
+        val sampler = GlbRigImporter.AnimationSampler(
+            listOf(0f, 1f), listOf(0f, 0f, 0f, 1f, 1f, 1f), "LINEAR", 3
+        )
+        try {
+            SkeletalAnimationRuntime.sample(sampler, Float.NaN)
+            fail("non-finite sample time must be rejected")
+        } catch (_: IllegalArgumentException) { }
+        try {
+            SkeletalAnimationRuntime.sample(sampler.copy(outputValues = listOf(0f)), 0.5f)
+            fail("malformed output must be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun rejectsMissingJointAndZeroInfluence() {
         try {
             SkeletalAnimationRuntime.Influence(intArrayOf(0,0,0,0), floatArrayOf(0f,0f,0f,0f))
