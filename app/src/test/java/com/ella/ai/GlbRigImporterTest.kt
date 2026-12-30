@@ -4,10 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.zip.CRC32
 
 class GlbRigImporterTest {
     private fun glb(json: JSONObject, binary: ByteArray = ByteArray(0)): ByteArray {
@@ -26,7 +24,7 @@ class GlbRigImporterTest {
         .put("asset", JSONObject().put("version", "2.0"))
         .put("nodes", JSONArray()
             .put(JSONObject().put("name", "Root").put("children", JSONArray().put(1)))
-            .put(JSONObject().put("name", "Hand").put("translation", JSONArray(listOf(0.0, 1.0, 0.0))))
+            .put(JSONObject().put("name", "Hand").put("translation", JSONArray(listOf(0.0, 1.0, 0.0)))))
         .put("skins", JSONArray().put(JSONObject().put("name", "Body").put("skeleton", 0).put("joints", JSONArray().put(0).put(1))))
         .put("animations", JSONArray())
 
