@@ -747,6 +747,26 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(addPrimitiveButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
+        val importModelButton = label("⬇ Импортировать 3D-модель · GLB", 12f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff356b70.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            contentDescription = "Импортировать GLB 3D-модель в сцену"
+            setOnClickListener {
+                if (recoveryMode) {
+                    android.widget.Toast.makeText(this@EngineStudioActivity, "Импорт отключён в безопасном режиме", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "model/gltf-binary"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("model/gltf-binary", "application/octet-stream", "*/*"))
+                    }
+                    startActivityForResult(pick, 7402)
+                }
+            }
+        }
+        toolsPanel.addView(importModelButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
+
         val textureButton = label("▧ Назначить изображение-текстуру", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff356b70.toInt(), 10)
@@ -921,10 +941,82 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         catch (_: Throwable) { false }
     }
 
+    private fun importGlbModel(uri: android.net.Uri) {
+        if (recoveryMode) return
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes(64 * 1024 * 1024) }
+                ?: throw IllegalStateException("Не удалось открыть выбранный файл")
+            val parts = GlbImporter.read(bytes)
+            require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
+            val assemblyId = "glb-import-${System.currentTimeMillis()}"
+            val created = mutableListOf<StudioObject>()
+            beginEdit()
+            try {
+                parts.forEachIndexed { index, part ->
+                    val id = nextObjectId++
+                    val material = part.material
+                    val rgba = byteArrayOf(
+                        (material.baseColorR * 255f).toInt().toByte(),
+                        (material.baseColorG * 255f).toInt().toByte(),
+                        (material.baseColorB * 255f).toInt().toByte(),
+                        (material.baseColorA * 255f).toInt().toByte()
+                    )
+                    val hasUvs = part.mesh.uvs.isNotEmpty()
+                    val obj = StudioObject(
+                        id = id,
+                        name = part.mesh.name.ifBlank { "GLB · деталь ${index + 1}" }.take(80),
+                        x = 0f, y = 0f, z = 0f,
+                        rotationX = 0f, rotationY = 0f, rotationZ = 0f,
+                        scale = 1f,
+                        meshType = 0,
+                        meshData = part.mesh,
+                        textureWidth = if (hasUvs) 1 else 0,
+                        textureHeight = if (hasUvs) 1 else 0,
+                        textureRgba = if (hasUvs) rgba else ByteArray(0),
+                        materialName = material.name.take(32),
+                        assemblyId = assemblyId
+                    )
+                    val added = NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0)
+                    require(added) { "Vulkan не смог создать деталь ${obj.name}" }
+                    sceneObjects.add(obj)
+                    created.add(obj)
+                    require(uploadMesh(obj)) { "Не удалось передать геометрию детали ${obj.name}" }
+                    if (obj.textureRgba.isNotEmpty()) require(uploadTexture(obj)) {
+                        "Не удалось передать материал детали ${obj.name}"
+                    }
+                }
+                refreshObjectPicker()
+                selectSceneObject(created.first().id, detail = true)
+                focusCameraOnCreatedObjects(created)
+                endEdit()
+                StudioDiagnostics.record(this, "GLB IMPORT", "Импортировано деталей: ${created.size}; вершин: ${created.sumOf { it.meshData?.vertexCount ?: 0 }}; треугольников: ${created.sumOf { it.meshData?.triangleCount ?: 0 }}", commit = true)
+                android.widget.Toast.makeText(this, "GLB импортирован: ${created.size} отдельных деталей", android.widget.Toast.LENGTH_LONG).show()
+            } catch (error: Throwable) {
+                created.forEach { NativeEngineBridge.nativeRemoveObject(it.id) }
+                sceneObjects.removeAll(created.toSet())
+                endEdit()
+                syncSceneToNative()
+                throw error
+            }
+        } catch (error: Throwable) {
+            StudioDiagnostics.record(this, "GLB IMPORT ERROR", error.javaClass.simpleName + ": " + (error.message ?: "ошибка") + "\n" + error.stackTraceToString().take(1800), commit = true)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Не удалось импортировать GLB")
+                .setMessage(error.message ?: "Файл повреждён или содержит неподдерживаемые данные.")
+                .setPositiveButton("Закрыть", null)
+                .show()
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 7401 || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (requestCode == 7402) {
+            importGlbModel(uri)
+            return
+        }
+        if (requestCode != 7401) return
         val target = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
