@@ -67,9 +67,17 @@ internal object ChairAssemblyCompleter {
                 } }) continue
 
             val existingNames = parts.map { it.name }.toSet()
-            val seatBottom = seat.y - seat.height * seat.scale * 0.5
-            val railHeight = min(0.03, max(0.018, seat.height * seat.scale * 0.6))
-            val centerY = seatBottom - railHeight * 0.5 - 0.005
+            // Side rails must share the vertical level of the existing front/back rails.
+            // Deriving their height from the seat alone can place them directly under the seat
+            // while the front/back rails are lower, leaving a visually disconnected frame.
+            val frameRails = parts.filter {
+                it.name.contains("front") && it.name.contains("rail") ||
+                    it.name.contains("back") && it.name.contains("rail")
+            }
+            if (frameRails.size < 2) continue
+            val centerY = frameRails.map { it.y }.average()
+            val railHeight = frameRails.map { it.height * it.scale }.average()
+                .coerceIn(0.018, 0.06)
             val legWidth = legs.map { it.width * it.scale }.average().coerceIn(0.025, 0.12)
             val legDepth = legs.map { it.depth * it.scale }.average().coerceIn(0.025, 0.12)
             val railDepth = (maxZ - minZ + legDepth * 0.9).coerceIn(0.08, seat.depth * seat.scale * 1.15)
