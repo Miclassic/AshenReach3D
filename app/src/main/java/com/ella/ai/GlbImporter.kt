@@ -227,8 +227,11 @@ object GlbImporter {
             val withNormals = if (normalized.normals.isEmpty())
                 ProceduralMeshFactory.withComputedNormals(normalized, smooth = true)
             else normalized
-            require(withNormals.validate().isEmpty()) { withNormals.validate().joinToString("; ") }
-            Part(withNormals, materials[materialIndex])
+            val withUvs = if (withNormals.uvs.isEmpty())
+                ProceduralMeshFactory.withCylindricalUv(withNormals)
+            else withNormals
+            require(withUvs.validate().isEmpty()) { withUvs.validate().joinToString("; ") }
+            Part(withUvs, materials[materialIndex])
         }
     }
 }
