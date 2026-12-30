@@ -41,7 +41,8 @@ object GlbImporter {
         val bin = binary ?: error("В GLB отсутствует встроенный BIN buffer")
         val buffers = root.optJSONArray("buffers") ?: error("В GLB отсутствует buffers")
         require(buffers.length() == 1) { "Поддерживается один встроенный GLB buffer" }
-        require(buffers.getJSONObject(0).optInt("byteLength", -1) in 0..bin.size) { "Некорректная длина BIN buffer" }
+        val declaredBufferLength = buffers.getJSONObject(0).optInt("byteLength", -1)
+        require(declaredBufferLength in 0..bin.size) { "Некорректная длина BIN buffer" }
         val views = root.optJSONArray("bufferViews") ?: JSONArray()
         val accessors = root.optJSONArray("accessors") ?: JSONArray()
         fun accessor(index: Int): JSONObject {
@@ -71,6 +72,7 @@ object GlbImporter {
         fun readAccessor(index: Int, expected: String): Pair<List<Float>, JSONObject> {
             val a = accessor(index)
             require(a.optString("type") == expected) { "Accessor $index must be $expected" }
+            require(!a.has("sparse")) { "Sparse GLB accessors are not supported" }
             val viewIndex = a.optInt("bufferView", -1)
             require(viewIndex in 0 until views.length()) { "Sparse or missing bufferView is not supported" }
             val view = views.getJSONObject(viewIndex)
@@ -83,8 +85,15 @@ object GlbImporter {
             val elementBytes = size * components
             val stride = view.optInt("byteStride", elementBytes)
             require(stride >= elementBytes && stride <= 252) { "Invalid accessor stride" }
-            val start = view.optInt("byteOffset", 0) + a.optInt("byteOffset", 0)
-            require(start >= 0 && start.toLong() + (count - 1L) * stride + elementBytes <= bin.size) { "Accessor exceeds BIN buffer" }
+            val viewOffset = view.optInt("byteOffset", 0)
+            val viewLength = view.optInt("byteLength", -1)
+            val accessorOffset = a.optInt("byteOffset", 0)
+            val accessorEnd = accessorOffset.toLong() + (count - 1L) * stride + elementBytes
+            require(viewOffset >= 0 && viewLength >= 0 &&
+                viewOffset.toLong() + viewLength <= declaredBufferLength &&
+                accessorOffset >= 0 && accessorEnd <= viewLength) { "Accessor exceeds its GLB bufferView" }
+            val start = viewOffset + accessorOffset
+            require(start.toLong() + (count - 1L) * stride + elementBytes <= declaredBufferLength) { "Accessor exceeds BIN buffer" }
             val normalized = a.optBoolean("normalized", false)
             val values = ArrayList<Float>(count * components)
             for (i in 0 until count) for (j in 0 until components) {
