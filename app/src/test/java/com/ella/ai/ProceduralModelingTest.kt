@@ -239,4 +239,35 @@ class ProceduralModelingTest {
         assertEquals(-0.5f, report.boundsMin[0], 1e-4f)
         assertEquals(0.5f, report.boundsMax[2], 1e-4f)
     }
+    @Test fun artDirectionHardEdgePolicyDisablesRequestedBevel() {
+        val profile = org.json.JSONObject()
+            .put("profile_id", "ella.painterly").put("version", "0.2.0")
+            .put("units", org.json.JSONObject().put("length", "m").put("up", "+Y").put("color_space", "linear_srgb"))
+            .put("core", org.json.JSONObject().put("edge_policy", "hard"))
+            .put("categories", org.json.JSONObject()).put("seed", 730142)
+        val plain = org.json.JSONObject().put("shape", "rounded_box")
+            .put("width", 1.0).put("height", 1.0).put("depth", 1.0).put("bevel", 0.1).put("segments", 3)
+        val styled = org.json.JSONObject(plain.toString()).put("art_direction",
+            org.json.JSONObject().put("profile", profile).put("category", "prop"))
+        val plainMesh = ProceduralMeshFactory.fromAction(plain)
+        val styledMesh = ProceduralMeshFactory.fromAction(styled)
+        assertNotEquals(plainMesh.positions, styledMesh.positions)
+        assertTrue(styledMesh.validate().isEmpty())
+    }
+
+    @Test fun artDirectionBroadChamferExpandsBevelDeterministically() {
+        val profile = org.json.JSONObject()
+            .put("profile_id", "ella.painterly").put("version", "0.2.0")
+            .put("units", org.json.JSONObject().put("length", "m").put("up", "+Y").put("color_space", "linear_srgb"))
+            .put("core", org.json.JSONObject().put("edge_policy", "chamfer_broad"))
+            .put("categories", org.json.JSONObject()).put("seed", 730142)
+        val action = org.json.JSONObject().put("shape", "rounded_box")
+            .put("width", 1.0).put("height", 1.0).put("depth", 1.0).put("bevel", 0.08).put("segments", 4)
+            .put("art_direction", org.json.JSONObject().put("profile", profile).put("category", "prop"))
+        val first = ProceduralMeshFactory.fromAction(action)
+        val second = ProceduralMeshFactory.fromAction(action)
+        assertEquals(first.positions, second.positions)
+        assertTrue(first.validate().isEmpty())
+    }
+
 }
