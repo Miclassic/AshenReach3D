@@ -26,6 +26,14 @@ class ModelingKnowledgeCoreTest {
         assertTrue(ids.contains("bevel-hard-surface"))
     }
 
+    @Test fun retrievesReusableOrganicAnatomyRulesForEyeAndFaceRequests() {
+        val ids = ModelingKnowledgeCore.factIdsForTests("Создай человеческий глаз с веками, радужкой и роговицей")
+        assertTrue(ids.contains("organic-anatomy"))
+        val context = ModelingKnowledgeCore.contextFor("модель анатомии лица и глаза")
+        assertTrue(context.contains("Органические и анатомические формы"))
+        assertTrue(context.contains("редактируемой"))
+    }
+
     @Test fun unrelatedChatDoesNotReceiveModelingContext() {
         assertEquals("", ModelingKnowledgeCore.contextFor("Привет, как дела?"))
     }
