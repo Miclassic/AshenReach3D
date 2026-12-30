@@ -41,6 +41,15 @@ class CharacterHierarchyValidatorTest {
         assertTrue(report.issues.any { it.contains("цикл родительских связей") })
     }
 
+    @Test fun includesPartsWithoutRepeatedProfileBlockWhenAssemblyIsCharacter() {
+        val root = part("root", role = "torso")
+        val child = JSONObject().put("type", "procedural_mesh").put("assembly_id", "hero")
+            .put("semantic_part_id", "head").put("parent_part_id", "root").put("semantic_role", "head")
+        val report = CharacterHierarchyValidator.validate(JSONArray().put(root).put(child))
+        assertTrue(report.valid)
+        assertEquals(2, report.partCount)
+    }
+
     @Test fun ignoresNonCharacterAssemblies() {
         val action = part("a").put("art_direction", JSONObject().put("category", "prop"))
         val report = CharacterHierarchyValidator.validate(JSONArray().put(action))
