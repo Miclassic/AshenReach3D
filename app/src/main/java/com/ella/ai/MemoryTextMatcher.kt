@@ -8,7 +8,7 @@ import java.util.Locale
  * not arbitrary words or semantic synonyms.
  */
 internal object MemoryTextMatcher {
-    private val tokenPattern = Regex("[^\\\\p{L}\\\\p{N}]+")
+    private val tokenPattern = Regex("[^\\p{L}\\p{N}]+")
     private val ignored = setOf(
         "и", "в", "во", "на", "для", "с", "со", "по", "из", "к", "ко", "у",
         "о", "об", "от", "до", "за", "под", "над", "при", "это", "как", "что",
