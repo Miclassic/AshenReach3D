@@ -2031,7 +2031,7 @@ class MainActivity : Activity() {
                             .put("role", "system")
                             .put("content",
                                 "Ты — модуль исправления геометрии Ella Engine. Верни ТОЛЬКО один полный JSON-объект без Markdown: " +
-                                    "{\\"reply\\":string,\\"important\\":string,\\"watch\\":string,\\"details\\":string,\\"actions\\":[],\\"scene_actions\\":[...],\\"memory_candidates\\":[]}. " +
+                                    "{\"reply\":string,\"important\":string,\"watch\":string,\"details\":string,\"actions\":[],\"scene_actions\":[...],\"memory_candidates\":[]}. " +
                                     "Используй только универсальные операции procedural_mesh, set_mesh, set_material, transform_object, rename_object, select_object, set_camera. " +
                                     "Для procedural_mesh указывай name, shape, реальные размеры/профиль/путь, position и общий assembly_id. " +
                                     "Доступные shape: box, rounded_box, beveled_box, ellipsoid, torus, lathe (profile=[[radius,y],...]), sweep и smooth_sweep (path=[[x,y,z],...], radius), extrude (выпуклый profile и depth). " +
@@ -2042,12 +2042,12 @@ class MainActivity : Activity() {
                         .put(JSONObject()
                             .put("role", "user")
                             .put("content",
-                                "ИСПРАВЬ ПЛАН ДО ПРИМЕНЕНИЯ. Исходный запрос пользователя:\\n" +
+                                "ИСПРАВЬ ПЛАН ДО ПРИМЕНЕНИЯ. Исходный запрос пользователя:\n" +
                                     prompt.take(1800) +
-                                    "\\n\\nПричина отклонения: " + initialPlanQuality.reason +
-                                    "\\n\\nПредыдущий план, который нужно переработать полностью:\\n" +
+                                    "\n\nПричина отклонения: " + initialPlanQuality.reason +
+                                    "\n\nПредыдущий план, который нужно переработать полностью:\n" +
                                     parsed.toString().take(6500) +
-                                    "\\n\\nВерни полноценный новый JSON с scene_actions. Сохрани назначение, пропорции, имена деталей и assembly_id. " +
+                                    "\n\nВерни полноценный новый JSON с scene_actions. Сохрани назначение, пропорции, имена деталей и assembly_id. " +
                                     "Замени коробчатые ножки/стойки на lathe или sweep, если это улучшает реальную форму. " +
                                     "Оставь коробчатые формы только для сиденья, плоских панелей и конструктивно прямых перекладин. " +
                                     "Не сокращай модель до нескольких примитивов."
