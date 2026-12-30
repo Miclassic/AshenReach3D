@@ -87,7 +87,10 @@ class SceneActionNormalizerTest {
         }
         val result = ImageModelGeometryGate.assess(boxParts)
         assertFalse(result.accepted)
-        assertTrue(result.totalTriangles < 600)
+        // Six tessellated hard boxes exceed the triangle threshold, but their normals
+        // still describe only six planar directions and must fail the smoothness gate.
+        assertTrue(result.totalTriangles >= 600)
+        assertEquals(0, result.detailedMeshCount)
     }
 
     @Test fun photoGeometryGateAcceptsDenseMultiPartMeshes() {
