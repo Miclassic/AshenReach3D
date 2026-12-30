@@ -10,21 +10,26 @@ internal object CharacterHierarchyValidator {
     private data class Part(val id: String, val parentId: String?, val role: String)
 
     fun validate(actions: JSONArray): Report {
-        val groups = linkedMapOf<String, MutableList<Part>>()
+        val candidates = linkedMapOf<String, MutableList<org.json.JSONObject>>()
+        val characterAssemblies = mutableSetOf<String>()
         for (index in 0 until actions.length()) {
             val action = actions.optJSONObject(index) ?: continue
             if (action.optString("type") != "procedural_mesh") continue
             val assemblyId = action.optString("assembly_id").trim()
             if (assemblyId.isBlank()) continue
-            val artDirection = action.optJSONObject("art_direction")
-            if (artDirection?.optString("category") != "character") continue
-            groups.getOrPut(assemblyId) { mutableListOf() }.add(
+            candidates.getOrPut(assemblyId) { mutableListOf() }.add(action)
+            if (action.optJSONObject("art_direction")?.optString("category") == "character") {
+                characterAssemblies += assemblyId
+            }
+        }
+        val groups = characterAssemblies.associateWith { assemblyId ->
+            candidates.getValue(assemblyId).map { action ->
                 Part(
                     action.optString("semantic_part_id").trim(),
                     action.optString("parent_part_id").trim().ifBlank { null },
                     action.optString("semantic_role").trim().ifBlank { "part" }
                 )
-            )
+            }.toMutableList()
         }
         val issues = mutableListOf<String>()
         var partCount = 0
