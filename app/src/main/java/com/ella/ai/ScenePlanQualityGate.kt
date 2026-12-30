@@ -24,7 +24,7 @@ object ScenePlanQualityGate {
             }
         }
         val count = meshes.size
-        val boxLike = meshes.count { it.optString("shape").lowercase() in BOX_SHAPES }
+        val boxLike = meshes.count { it.optString("shape").lowercase().ifBlank { "rounded_box" } in BOX_SHAPES }
         val nonBox = count - boxLike
         val ratio = if (count == 0) 0.0 else boxLike.toDouble() / count.toDouble()
         val needsRepair = count >= MIN_COMPLEX_PARTS &&
