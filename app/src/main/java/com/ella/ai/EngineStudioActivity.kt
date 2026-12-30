@@ -62,7 +62,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var parentPartId: String? = null,
         var editability: String = "mesh",
         var massKg: Float? = null,
-        var centerOfMass: List<Float>? = null
+        var centerOfMass: List<Float>? = null,
+        var rigDataJson: String? = null
     )
     // Start with an intentionally empty viewport. No platform, sun or demo cubes.
     private val sceneObjects = mutableListOf<StudioObject>()
@@ -1010,7 +1011,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             } ?: throw IllegalStateException("Не удалось открыть выбранный файл")
             val isElla3d = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()
             val project = if (isElla3d) Ella3dProject.read(bytes) else null
-            val parts = GlbImporter.read(project?.sceneGlb ?: bytes)
+            val glbBytes = project?.sceneGlb ?: bytes
+            val parts = GlbImporter.read(glbBytes)
+            val rigDataJson = GlbRigImporter.read(glbBytes).toJsonString()
             require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
             if (project != null) {
                 val importedNodeNames = parts.map { it.mesh.name }
@@ -1056,7 +1059,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         parentPartId = metadata?.parentId,
                         editability = metadata?.editability ?: "mesh",
                         massKg = metadata?.massKg,
-                        centerOfMass = metadata?.centerOfMass
+                        centerOfMass = metadata?.centerOfMass,
+                        rigDataJson = rigDataJson
                     )
                     val added = NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0)
                     require(added) { "Vulkan не смог создать деталь ${obj.name}" }
@@ -2146,6 +2150,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("centerOfMass", obj.centerOfMass?.let { values ->
                         JSONArray().apply { values.forEach { put(it) } }
                     } ?: JSONObject.NULL)
+                    .put("rigDataJson", obj.rigDataJson ?: JSONObject.NULL)
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2228,6 +2233,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("centerOfMass", obj.centerOfMass?.let { values ->
                         JSONArray().apply { values.forEach { put(it) } }
                     } ?: JSONObject.NULL)
+                .put("rigDataJson", obj.rigDataJson ?: JSONObject.NULL)
                 .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2301,7 +2307,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                      if (!item.isNull("massKg") && item.has("massKg")) item.optDouble("massKg", Double.NaN).toFloat().takeIf { it.isFinite() && it > 0f } else null,
                      item.optJSONArray("centerOfMass")?.takeIf { it.length() == 3 }?.let { a ->
                          (0..2).map { a.optDouble(it, Double.NaN).toFloat() }.takeIf { values -> values.all { it.isFinite() } }
-                     }
+                     },
+                     item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" }
                 ))
             }
             sceneObjects.clear()
