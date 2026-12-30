@@ -74,3 +74,12 @@ Art direction является входом проектирования и ге
 ## Художественное направление
 
 Целевой язык — оригинальный painterly stylized realism: выразительный силуэт, крупные читаемые плоскости, контролируемая асимметрия, приглушённая согласованная палитра и атмосферное освещение. Dishonored 1–2 служит ориентиром общих художественных принципов, а не источником копируемых моделей, текстур, персонажей или иных защищённых ассетов.
+
+
+## Physical metadata for semantic parts
+
+Procedural character/prop actions may optionally include:
+- `mass_kg`: explicit part mass in kilograms, finite and within the supported positive range.
+- `center_of_mass`: three-number `[x,y,z]` vector in local mesh coordinates, metres.
+
+These values are optional and remain unknown when the planner cannot justify them. Ella must not fabricate mass or density. Engine Studio validates and stores the values on the corresponding semantic part; scene save/restore preserves them. This is metadata groundwork only: it does not yet enable rigid-body simulation, joint constraints, balance solving, or automatic center-of-mass estimation.
