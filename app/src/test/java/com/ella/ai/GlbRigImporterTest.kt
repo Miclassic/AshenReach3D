@@ -41,6 +41,34 @@ class GlbRigImporterTest {
         assertTrue(rig.animations.isEmpty())
     }
 
+    @Test fun readsAnimationClipTimesAndTranslationChannels() {
+        val binary = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0f).putFloat(1.25f)
+            .putFloat(0f).putFloat(0.5f).putFloat(0f)
+            .putFloat(0f).putFloat(1f).putFloat(0f).array()
+        val json = JSONObject()
+            .put("asset", JSONObject().put("version", "2.0"))
+            .put("buffers", JSONArray().put(JSONObject().put("byteLength", binary.size)))
+            .put("bufferViews", JSONArray()
+                .put(JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 8))
+                .put(JSONObject().put("buffer", 0).put("byteOffset", 8).put("byteLength", 24)))
+            .put("accessors", JSONArray()
+                .put(JSONObject().put("bufferView", 0).put("componentType", 5126).put("count", 2).put("type", "SCALAR"))
+                .put(JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", 2).put("type", "VEC3")))
+            .put("nodes", JSONArray().put(JSONObject().put("name", "Root")))
+            .put("animations", JSONArray().put(JSONObject().put("name", "Reach")
+                .put("samplers", JSONArray().put(JSONObject().put("input", 0).put("output", 1).put("interpolation", "LINEAR")))
+                .put("channels", JSONArray().put(JSONObject().put("sampler", 0)
+                    .put("target", JSONObject().put("node", 0).put("path", "translation"))))))
+        val clip = GlbRigImporter.read(glb(json, binary)).animations.single()
+        assertEquals("Reach", clip.name)
+        assertEquals(1.25f, clip.durationSeconds, 0.0001f)
+        assertEquals(listOf(0f, 1.25f), clip.samplers.single().inputTimes)
+        assertEquals(3, clip.samplers.single().componentCount)
+        assertEquals("translation", clip.channels.single().path)
+        assertEquals(0, clip.channels.single().targetNode)
+    }
+
     @Test fun rejectsDuplicateJointAndInvalidHierarchy() {
         val duplicate = rigJson()
         duplicate.getJSONArray("skins").getJSONObject(0).put("joints", JSONArray().put(0).put(0))
