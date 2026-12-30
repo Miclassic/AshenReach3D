@@ -16,15 +16,16 @@ object SceneActionNormalizer {
         if (!completeJson.isNullOrBlank()) {
             val parsed = try { JSONObject(completeJson) } catch (_: Throwable) { null }
             if (parsed != null) {
-                parsed.optJSONArray("scene_actions")?.let {
-                    parsed.put("scene_actions", normalizeSceneActions(it))
-                }
+                normalizeCompletionSchema(parsed)
                 return parsed
             }
         }
         if (!allowPartial) return null
 
-        val recovered = extractCompleteArrayObjects(content, "scene_actions")
+        val recovered = extractCompleteArrayObjects(content, "scene_actions").let { native ->
+            if (native.length() > 0) native else extractCompleteArrayObjects(content, "actions")
+                .let(::extractSceneOperations)
+        }
         if (recovered.length() == 0) return null
         val root = JSONObject()
         listOf("reply", "details", "important", "watch").forEach { key ->
@@ -34,6 +35,54 @@ object SceneActionNormalizer {
         root.put("scene_actions", normalizeSceneActions(recovered))
         root.put("_ella_partial_recovery", true)
         return root
+    }
+
+    /**
+     * Provider schemas are not always consistent: some put editor commands in
+     * "actions" beside Android accessibility actions. Split only known Studio
+     * operations; never forward arbitrary/unknown actions to the scene editor.
+     */
+    fun normalizeCompletionSchema(root: JSONObject): JSONObject {
+        val nativeScene = root.optJSONArray("scene_actions")
+        val androidActions = root.optJSONArray("actions")
+        if (nativeScene != null && nativeScene.length() > 0) {
+            root.put("scene_actions", normalizeSceneActions(nativeScene))
+            return root
+        }
+        if (androidActions == null) {
+            if (nativeScene != null) root.put("scene_actions", JSONArray())
+            return root
+        }
+        val scene = extractSceneOperations(androidActions)
+        val remaining = JSONArray()
+        for (index in 0 until androidActions.length()) {
+            val item = androidActions.optJSONObject(index) ?: continue
+            if (!isSceneOperation(item)) remaining.put(item)
+        }
+        if (scene.length() > 0) root.put("scene_actions", normalizeSceneActions(scene))
+        else if (nativeScene != null) root.put("scene_actions", JSONArray())
+        root.put("actions", remaining)
+        return root
+    }
+
+    private fun extractSceneOperations(source: JSONArray): JSONArray {
+        val result = JSONArray()
+        for (index in 0 until source.length()) {
+            val item = source.optJSONObject(index) ?: continue
+            if (isSceneOperation(item)) result.put(item)
+        }
+        return result
+    }
+
+    private fun isSceneOperation(action: JSONObject): Boolean {
+        val type = action.optString("type").ifBlank {
+            action.optString("action").ifBlank { action.optString("op") }
+        }.trim().lowercase()
+        return type in setOf(
+            "procedural_mesh", "mesh", "create_mesh", "create_procedural_mesh", "proceduralmesh",
+            "set_mesh", "add_object", "transform_object", "select_object",
+            "rename_object", "delete_object", "set_material"
+        )
     }
 
     fun normalizeSceneActions(source: JSONArray): JSONArray {
