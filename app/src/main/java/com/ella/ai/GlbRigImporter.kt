@@ -55,12 +55,12 @@ object GlbRigImporter {
         val animations: List<Animation>
     )
 
-    fun Rig.toJsonString(): String {
+    fun toJsonString(rig: Rig): String {
         fun floats(values: List<Float>) = JSONArray().apply { values.forEach { put(it.toDouble()) } }
         return JSONObject()
             .put("schemaVersion", 1)
             .put("nodes", JSONArray().apply {
-                nodes.forEach { node ->
+                rig.nodes.forEach { node ->
                     put(JSONObject().put("index", node.index).put("name", node.name)
                         .put("parentIndex", node.parentIndex ?: JSONObject.NULL)
                         .put("translation", floats(node.translation))
@@ -69,7 +69,7 @@ object GlbRigImporter {
                 }
             })
             .put("skins", JSONArray().apply {
-                skins.forEach { skin ->
+                rig.skins.forEach { skin ->
                     put(JSONObject().put("name", skin.name).put("skeletonRoot", skin.skeletonRoot ?: JSONObject.NULL)
                         .put("joints", JSONArray(skin.joints))
                         .put("inverseBindMatrices", JSONArray().apply {
@@ -78,7 +78,7 @@ object GlbRigImporter {
                 }
             })
             .put("animations", JSONArray().apply {
-                animations.forEach { animation ->
+                rig.animations.forEach { animation ->
                     put(JSONObject().put("name", animation.name).put("durationSeconds", animation.durationSeconds.toDouble())
                         .put("samplers", JSONArray().apply {
                             animation.samplers.forEach { sampler ->
