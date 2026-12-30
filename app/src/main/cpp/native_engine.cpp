@@ -369,7 +369,6 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             polygonCount=clipPlane(polygonB.data(),polygonCount,farPlane,false,polygonA);
             if(polygonCount<3)continue;
             const bool contact=object.id==contactId;
-            const bool selectedObject=selected;
             const float boostObject=boost;
             const float groundColor[3]={0.20f,0.48f,0.25f};
             const float sunColor[3]={1.0f,0.78f,0.20f};
