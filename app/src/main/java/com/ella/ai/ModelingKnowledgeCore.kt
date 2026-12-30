@@ -59,15 +59,21 @@ object ModelingKnowledgeCore {
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
         .split(" ").filter { it.length >= 2 && it !in stopWords }.toSet()
 
+    private fun matchesKeyword(keyword: String, queryTokens: Set<String>): Boolean {
+        return tokens(keyword).any { key ->
+            queryTokens.any { token ->
+                token == key || (minOf(token.length, key.length) >= 4 &&
+                    (token.startsWith(key) || key.startsWith(token)))
+            }
+        }
+    }
+
     /** Returns relevant bounded facts without network access or a model call. */
     fun contextFor(query: String, limit: Int = 8): String {
         val queryTokens = tokens(query)
         if (queryTokens.isEmpty()) return ""
         val ranked = rules.mapNotNull { rule ->
-            val matched = rule.keywords.count { keyword ->
-                val keyTokens = tokens(keyword)
-                keyTokens.isNotEmpty() && keyTokens.any { it in queryTokens }
-            }
+            val matched = rule.keywords.count { keyword -> matchesKeyword(keyword, queryTokens) }
             if (matched == 0) null else (matched * 10 + rule.priority) to rule
         }.sortedWith(compareByDescending<Pair<Int, Rule>> { it.first }.thenBy { it.second.id })
             .take(limit.coerceIn(1, 12))
@@ -83,7 +89,7 @@ object ModelingKnowledgeCore {
 
     fun factIdsForTests(query: String): List<String> {
         val queryTokens = tokens(query)
-        return rules.filter { rule -> rule.keywords.any { keyword -> tokens(keyword).any { it in queryTokens } } }
+        return rules.filter { rule -> rule.keywords.any { keyword -> matchesKeyword(keyword, queryTokens) } }
             .map { it.id }
     }
 }
