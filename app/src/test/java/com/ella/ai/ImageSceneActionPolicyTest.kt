@@ -30,4 +30,15 @@ class ImageSceneActionPolicyTest {
         assertFalse(ImageSceneActionPolicy.shouldApplySceneActions(true, false))
         assertTrue(ImageSceneActionPolicy.shouldApplySceneActions(true, true))
     }
+    @Test
+    fun automaticViewportReviewRemainsReadOnlyEvenWithCreationWordsInDescription() {
+        val reviewPrompt = "Проведи визуальную проверку сцены. Исходное описание: Создай полноценную 3D-модель персонажа по фотографии."
+        assertFalse(ImageSceneActionPolicy.isModelingRequest(reviewPrompt, isVisualReview = true))
+    }
+
+    @Test
+    fun explicitPhotoModelingStillEnablesGeometryGeneration() {
+        assertTrue(ImageSceneActionPolicy.isModelingRequest("Создай 3D модель из фото"))
+    }
+
 }
