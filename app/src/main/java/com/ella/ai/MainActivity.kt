@@ -1321,6 +1321,26 @@ class MainActivity : Activity() {
         val isViewportReview = imageForRequest != null &&
             ImageSceneActionPolicy.isVisualReviewRequest(prompt, isInternalVisualReview)
 
+        // Explicit user memory commands are handled locally and never sent to a provider.
+        val learningCommand = DialogueLearningCommand.parse(prompt)
+        if (learningCommand != null) {
+            input.setText("")
+            addMessage("Ты", prompt)
+            val stored = try {
+                AgentMemory(this).rememberUserFact(learningCommand.content)
+            } catch (_: Exception) {
+                false
+            }
+            val response = if (stored) {
+                "Сохранила это в локальной долговременной памяти. Буду учитывать в подходящих задачах, в том числе без интернета и внешних моделей."
+            } else {
+                "Не удалось сохранить запись. Проверь раздел «Память и обучение» и попробуй ещё раз."
+            }
+            addMessage("Ella", response)
+            status.text = if (stored) "Знание сохранено локально" else "Ошибка сохранения памяти"
+            return
+        }
+
         // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
         val shouldDispatchAutonomously = try {
             AutonomousIntentRouter.shouldDispatch(prompt)
@@ -1806,7 +1826,7 @@ class MainActivity : Activity() {
                         "поиск=${acquiredKnowledge.query} · найдено страниц=${acquiredKnowledge.fetched} · сохранено новых=${acquiredKnowledge.stored} · символов=${acquiredKnowledge.characters} · источники=${acquiredKnowledge.sources.joinToString(" | ").take(900)}"
                     )
                 }
-                val memoryContext = if (isViewportReview || imageModelingRequest) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
+                val memoryContext = if (isViewportReview) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
                 val learningContext = if (isViewportReview) "" else try { learningLibrary.recall(prompt) } catch (_: Exception) { "" }
                 val sceneContext = if (isViewportReview || imageModelingRequest) "" else currentSceneContext(prompt)
                 val multiViewPanelCount = if (imageForRequest != null && imageForModel != null) {
@@ -1918,6 +1938,7 @@ class MainActivity : Activity() {
                 val requestSystem = buildString {
                     append(requestSystemBase)
                     if (modelingCoreContext.isNotBlank()) append("\n\n").append(modelingCoreContext)
+                    if (!isViewportReview && memoryContext.isNotBlank()) append("\n\n").append(memoryContext)
                     if (!isViewportReview && learningContext.isNotBlank()) append("\n\n").append(learningContext)
                 }
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
