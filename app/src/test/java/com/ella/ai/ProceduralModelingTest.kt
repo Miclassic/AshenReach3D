@@ -178,6 +178,41 @@ class ProceduralModelingTest {
         assertTrue(MeshQualityAnalyzer.inspect(outward).isUsable)
     }
 
+    @Test fun genericLoftCreatesClosedTaperedEditableSolid() {
+        val action = org.json.JSONObject()
+            .put("type", "procedural_mesh")
+            .put("shape", "loft")
+            .put("profile", org.json.JSONArray()
+                .put(org.json.JSONArray(listOf(-0.5, -0.4)))
+                .put(org.json.JSONArray(listOf(0.5, -0.4)))
+                .put(org.json.JSONArray(listOf(0.5, 0.4)))
+                .put(org.json.JSONArray(listOf(-0.5, 0.4))))
+            .put("sections", org.json.JSONArray()
+                .put(org.json.JSONObject().put("z", -0.5).put("scale_x", 1.0).put("scale_y", 1.0))
+                .put(org.json.JSONObject().put("z", 0.5).put("scale_x", 0.55).put("scale_y", 0.7).put("offset_x", 0.12)))
+        val mesh = ProceduralMeshFactory.fromAction(action)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.normalOrientationErrors)
+        assertTrue(report.isUsable)
+        assertEquals(10, mesh.vertexCount)
+        assertEquals(16, mesh.triangleCount)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+    }
+
+    @Test fun loftRejectsCrossingOrUnorderedSections() {
+        val profile = listOf(-0.5f to -0.5f, 0.5f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f)
+        try {
+            ProceduralMeshFactory.loft("bad", profile, listOf(
+                listOf(0f, 1f, 1f, 0f, 0f), listOf(0f, 1f, 1f, 0f, 0f)
+            ))
+            fail("Duplicate section depths must be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)
