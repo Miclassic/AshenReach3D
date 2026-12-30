@@ -44,6 +44,21 @@ class CharacterProportionResolverTest {
         assertEquals(6.0f, (bodyHeight + after) / after, 0.02f)
     }
 
+    @Test fun headRatioIgnoresClothingAndAccessories() {
+        val actions = JSONArray()
+            .put(part("torso", "torso", 1.0, 1.0, profile()))
+            .put(part("legs", "legs", 0.25, 0.5))
+            .put(part("hat", "hat", 2.0, 0.8))
+            .put(part("head", "head", 1.8, 0.5))
+        val meshes = (0 until actions.length()).associateWith {
+            ProceduralMeshFactory.fromAction(actions.getJSONObject(it))
+        }.toMutableMap()
+        CharacterProportionResolver.resolve(actions, meshes)
+        val head = MeshQualityAnalyzer.inspect(meshes.getValue(3))
+        val headHeight = head.boundsMax[1] - head.boundsMin[1]
+        assertEquals(6.0f, (1.5f + headHeight) / headHeight, 0.02f)
+    }
+
     @Test fun handScaleChangesOnlyExplicitHandParts() {
         val actions = JSONArray()
             .put(part("torso", "torso", 1.0, 1.0, profile()))
