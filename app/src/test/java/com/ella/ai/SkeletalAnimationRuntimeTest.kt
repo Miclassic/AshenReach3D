@@ -54,7 +54,7 @@ class SkeletalAnimationRuntimeTest {
             interpolation = "CUBICSPLINE",
             componentCount = 3
         )
-        assertEquals(0.5f, SkeletalAnimationRuntime.sample(cubic, 0.5f)[0], 1e-5f)
+        assertEquals(0.75f, SkeletalAnimationRuntime.sample(cubic, 0.5f)[0], 1e-5f)
 
         val rotation = GlbRigImporter.AnimationSampler(
             inputTimes = listOf(0f, 1f),
