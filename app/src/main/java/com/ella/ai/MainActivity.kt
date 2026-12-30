@@ -480,6 +480,10 @@ class MainActivity : Activity() {
             menu.add("Журнал диагностики Studio").setOnMenuItemClickListener {
                 showStudioDiagnostics(); true
             }
+            menu.add("Проверить последнюю сцену").apply {
+                isEnabled = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
+                    .getBoolean("pending_visual_review", false)
+            }.setOnMenuItemClickListener { runPendingVisualReview(); true }
             menu.add("Память и обучение").setOnMenuItemClickListener { showAgentMemory(); true }
             menu.add("Обучение Ella AI · база знаний").setOnMenuItemClickListener { showLearningLibrary(); true }
             menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
@@ -534,53 +538,72 @@ class MainActivity : Activity() {
         val pendingReview = scenePrefs.getBoolean("pending_visual_review", false)
         val viewportEncoded = scenePrefs.getString("last_viewport_review_image", null)
         if (pendingReview && !viewportEncoded.isNullOrBlank()) {
-            val referenceEncoded = scenePrefs.getString("visual_review_reference", null)
-            val reviewDescription = scenePrefs.getString("scene_original_description", null)
-                ?.takeIf { it.isNotBlank() } ?: scenePrefs.getString("visual_review_prompt", "Созданная сцена")
-            scenePrefs.edit()
-                .remove("pending_visual_review")
-                .remove("last_viewport_review_image")
-                .remove("visual_review_reference")
-                .remove("visual_review_prompt")
-                .apply()
-            try {
-                val viewportBytes = Base64.decode(viewportEncoded, Base64.DEFAULT)
-                val viewport = BitmapFactory.decodeByteArray(viewportBytes, 0, viewportBytes.size)
-                    ?: throw IllegalStateException("Не удалось прочитать кадр viewport")
-                val reference = referenceEncoded?.let { encoded ->
-                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }
-                val composite = buildVisualReviewImage(reference, viewport)
-                if (reference != null) reference.recycle()
-                if (composite !== viewport) viewport.recycle()
-                visualCapture = composite
-                val referenceNote = if (reference != null) {
-                    "Фото-референс приложен слева, реальный кадр viewport — справа. Сравни их."
-                } else {
-                    "Фото-референс получить не удалось. Оцени только кадр viewport относительно описания и явно укажи, что сравнение с фото не выполнялось."
-                }
-                input.setText(
-                    "Проведи визуальную проверку сцены ELLA ENGINE по реальному кадру. $referenceNote " +
-                    "Исходное описание: $reviewDescription. " +
-                    "В отчёте перечисли, что совпадает, что не совпадает и что нельзя достоверно оценить. " +
-                    "Не утверждай, что исправил сцену: предложи конкретную правку, если она нужна."
-                )
-                // The review includes the original creation prompt and an image, but is
-                // strictly read-only. Do not let the creation-intent regex classify it
-                // as a new image-to-3D request.
-                nextRequestIsVisualReview = true
-                sendRequest()
-            } catch (error: Throwable) {
-                addMessage("Ella", "Не удалось выполнить автоматическую визуальную проверку: ${error.message ?: "ошибка чтения кадра"}.")
+            // Never replace the user's draft or hijack the next chat request on resume.
+            // The captured review is kept until the user explicitly starts it from the menu.
+            if (!scenePrefs.getBoolean("pending_visual_review_notice_shown", false)) {
+                scenePrefs.edit().putBoolean("pending_visual_review_notice_shown", true).apply()
+                addMessage("Ella", "После последнего изменения сцены доступна визуальная проверка. Она не запускается автоматически, чтобы не перехватывать твои сообщения. Открой меню и выбери «Проверить последнюю сцену», когда захочешь её выполнить.")
             }
         } else if (pendingReview) {
             val reviewError = scenePrefs.getString("last_viewport_review_error", null)
             if (reviewError != null) {
                 scenePrefs.edit().remove("pending_visual_review").remove("last_viewport_review_error")
-                    .remove("visual_review_reference").remove("visual_review_prompt").apply()
+                    .remove("visual_review_reference").remove("visual_review_prompt")
+                    .remove("pending_visual_review_notice_shown").apply()
                 addMessage("Ella", "Сборка применена, но визуальная проверка не выполнена: $reviewError")
             }
+        }
+    }
+
+    private fun runPendingVisualReview() {
+        val scenePrefs = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
+        if (!scenePrefs.getBoolean("pending_visual_review", false)) {
+            addMessage("Ella", "Для проверки пока нет сохранённого кадра сцены.")
+            return
+        }
+        if (requestInFlight.get() || !input.text.isNullOrBlank() || visualCapture != null) {
+            addMessage("Ella", "Сначала отправь или очисти текущий черновик и убери прикреплённое изображение. Проверка сцены не должна заменять твоё сообщение.")
+            return
+        }
+        try {
+            val viewportEncoded = scenePrefs.getString("last_viewport_review_image", null)
+                ?: throw IllegalStateException("Кадр viewport не сохранён")
+            val referenceEncoded = scenePrefs.getString("visual_review_reference", null)
+            val reviewDescription = scenePrefs.getString("scene_original_description", null)
+                ?.takeIf { it.isNotBlank() } ?: scenePrefs.getString("visual_review_prompt", "Созданная сцена")
+            val viewportBytes = Base64.decode(viewportEncoded, Base64.DEFAULT)
+            val viewport = BitmapFactory.decodeByteArray(viewportBytes, 0, viewportBytes.size)
+                ?: throw IllegalStateException("Не удалось прочитать кадр viewport")
+            val reference = referenceEncoded?.let { encoded ->
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+            val composite = buildVisualReviewImage(reference, viewport)
+            if (reference != null) reference.recycle()
+            if (composite !== viewport) viewport.recycle()
+            visualCapture = composite
+            val referenceNote = if (reference != null) {
+                "Фото-референс приложен слева, реальный кадр viewport — справа. Сравни их."
+            } else {
+                "Фото-референс получить не удалось. Оцени только кадр viewport относительно описания и явно укажи, что сравнение с фото не выполнялось."
+            }
+            input.setText(
+                "Проведи визуальную проверку сцены ELLA ENGINE по реальному кадру. $referenceNote " +
+                "Исходное описание: $reviewDescription. " +
+                "В отчёте перечисли, что совпадает, что не совпадает и что нельзя достоверно оценить. " +
+                "Не утверждай, что исправил сцену: предложи конкретную правку, если она нужна."
+            )
+            scenePrefs.edit()
+                .remove("pending_visual_review")
+                .remove("last_viewport_review_image")
+                .remove("visual_review_reference")
+                .remove("visual_review_prompt")
+                .remove("pending_visual_review_notice_shown")
+                .apply()
+            nextRequestIsVisualReview = true
+            sendRequest()
+        } catch (error: Throwable) {
+            addMessage("Ella", "Не удалось подготовить визуальную проверку: ${error.message ?: "ошибка чтения кадра"}.")
         }
     }
 
