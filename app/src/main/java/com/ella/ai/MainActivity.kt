@@ -2066,8 +2066,18 @@ class MainActivity : Activity() {
                         ?: throw Exception("Повторная генерация не вернула корректный JSON-план геометрии")
                     val repairedActions = repaired.optJSONArray("scene_actions") ?: JSONArray()
                     val repairedQuality = ScenePlanQualityGate.assess(repairedActions)
-                    if (!repairedQuality.accepted) {
-                        throw Exception("Не удалось получить пригодную геометрию после одного исправляющего прохода: " + repairedQuality.reason)
+                    val repairedMeshBuilds = (0 until repairedActions.length()).count { index ->
+                        val action = repairedActions.optJSONObject(index) ?: return@count false
+                        action.optString("type") == "procedural_mesh" &&
+                            runCatching { ProceduralMeshFactory.fromAction(action) }.isSuccess
+                    }
+                    if (!repairedQuality.accepted || repairedQuality.meshCount < 4 ||
+                        repairedMeshBuilds != repairedQuality.meshCount
+                    ) {
+                        throw Exception(
+                            "Не удалось получить пригодную геометрию после одного исправляющего проход: " +
+                                repairedQuality.reason + "; корректно построено мешей=$repairedMeshBuilds из ${repairedQuality.meshCount}"
+                        )
                     }
                     parsed = repaired
                     activeProvider = repairResult.third
