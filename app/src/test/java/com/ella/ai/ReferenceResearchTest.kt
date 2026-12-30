@@ -10,6 +10,7 @@ class ReferenceResearchTest {
         assertTrue(ReferenceResearch.shouldSearchForCreation("создай комнату с лампой и столом"))
         assertTrue(ReferenceResearch.shouldSearchForCreation("сделай зелёную настольную лампу"))
         assertTrue(ReferenceResearch.shouldSearchForCreation("Create a gaming chair"))
+        assertTrue(ReferenceResearch.shouldSearchForCreation("сделай 3D модель человеческого глаза"))
     }
 
     @Test fun unrelatedCreationRequestsDoNotTrigger3dReferences() {
@@ -26,6 +27,8 @@ class ReferenceResearchTest {
         assertTrue(query.contains("gaming chair"))
         assertTrue(query.contains("vintage typewriter"))
         assertTrue(query.contains("green desk lamp"))
+        val eyeQuery = ReferenceResearch.creationSearchQuery("сделай 3D модель человеческого глаза")
+        assertTrue(eyeQuery.contains("human eye anatomy"))
     }
 
     @Test fun queryRemainsBounded() {

@@ -13,6 +13,7 @@ object ReferenceAttachmentPolicy {
 
     fun shouldSearch(prompt: String, isViewportReview: Boolean, imageModelingRequest: Boolean): Boolean {
         if (isViewportReview || imageModelingRequest) return false
-        return explicitReferenceIntent.any { prompt.contains(it, ignoreCase = true) }
+        return explicitReferenceIntent.any { prompt.contains(it, ignoreCase = true) } ||
+            ReferenceResearch.shouldSearchForCreation(prompt)
     }
 }

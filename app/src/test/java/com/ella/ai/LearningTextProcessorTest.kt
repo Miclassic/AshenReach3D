@@ -16,5 +16,9 @@ class LearningTextProcessorTest {
     @Test fun tokenizationRemovesDuplicatesAndPunctuation() {
         assertEquals(listOf("mesh", "topology"), LearningTextProcessor.tokens("Mesh, topology! mesh"))
     }
+    @Test fun retrievalDropsGenericCreationWordsAndKeepsAnatomicalTerms() {
+        assertEquals(listOf("человеческого", "глаза"),
+            LearningTextProcessor.retrievalTokens("Элла, сделай мне 3D модель человеческого глаза"))
+    }
     @Test fun documentLimitIsExplicit() { assertEquals(2 * 1024 * 1024, LearningTextProcessor.MAX_DOCUMENT_CHARS) }
 }

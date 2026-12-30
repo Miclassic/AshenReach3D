@@ -1766,7 +1766,7 @@ class MainActivity : Activity() {
                     isViewportReview = isViewportReview,
                     imageModelingRequest = imageModelingRequest
                 )
-                val wantsWebResearch = !imageModelingRequest && (WebResearch.shouldResearch(prompt) || wantsReferences)
+                val wantsWebResearch = !imageModelingRequest && WebResearch.shouldResearch(prompt)
                 runOnUiThread {
                     updateLiveActivity("Элла собирает контекст", if (wantsWebResearch) "Ищу и проверяю доступные источники." else "Дополнительный поиск для этого запроса не требуется.")
                     appendLiveActivityLog("КОНТЕКСТ", if (wantsWebResearch) "Запущен сбор внешнего контекста." else "Использую сообщение и доступный контекст приложения.")
@@ -1778,7 +1778,8 @@ class MainActivity : Activity() {
                 val directImageUrls = if (imageForRequest == null) WebResearch.extractImageUrls(prompt) else emptyList()
                 val directImageBitmap = if (directImageUrls.isNotEmpty()) WebResearch.downloadImage(directImageUrls.first()) else null
                 val references = if (wantsReferences && imageForRequest == null && directImageBitmap == null) try {
-                    ReferenceResearch.search(prompt)
+                    if (ReferenceResearch.shouldSearchForCreation(prompt)) ReferenceResearch.searchForCreation(prompt)
+                    else ReferenceResearch.search(prompt)
                 } catch (_: Exception) { emptyList() } else emptyList()
                 val referenceContext = when {
                     directImageBitmap != null -> "ПОЛЬЗОВАТЕЛЬСКИЙ РЕФЕРЕНС: изображение успешно загружено по прямой HTTPS-ссылке ${directImageUrls.first()} и передано модели для визуального анализа."
@@ -1789,6 +1790,8 @@ class MainActivity : Activity() {
                 }
                 val referenceBitmap = if (imageForRequest == null && directImageBitmap == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnailSheet(references) else null
                 val imageForModel = imageForRequest ?: directImageBitmap ?: referenceBitmap
+                val referenceModelingRequest = !isViewportReview && imageForModel != null &&
+                    (imageModelingRequest || ReferenceResearch.shouldSearchForCreation(prompt))
                 var reviewImageBase64: String? = null
                 val userMessage = JSONObject().put("role", "user")
                 val agentMemory = AgentMemory(this@MainActivity)
@@ -1808,10 +1811,10 @@ class MainActivity : Activity() {
                         "файлов от пользователя=${if (imageForRequest != null) 1 else 0} · источник=${if (imageForRequest != null) "вложение чата" else if (directImageBitmap != null) "ссылка" else "найденный референс"} · исходный размер=${imageForModel.width}×${imageForModel.height} · автоматическое разбиение=${if (multiViewImageRequest) "$multiViewPanelCount панелей" else "нет"}"
                     )
                 }
-                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (imageForRequest != null && imageModelingRequest) "\n\nВНИМАНИЕ: требуется именно редактируемая 3D-геометрия по фото, а не визуальное описание. Построй одну сборку, сопоставив все видимые ракурсы. Сначала определи силуэт, пропорции, основные объёмы и конструктивные связи, затем создай геометрию. Запрещены кубические заглушки, коробчатые руки/ноги/корпус, плоские панели вместо объёмных деталей и разрозненные несвязанные части. Для органических и округлых форм используй ellipsoid, smooth_sweep, sweep или lathe; для сложных жёстких деталей — rounded_box/beveled_box с bevel и сегментами. Для ellipsoid и sweep используй segments не менее 24, rings не менее 16, curve_segments не менее 12; указывай реальные размеры и не оставляй стандартные координаты. Каждая крупная часть должна иметь гладкую непрерывную поверхность и достаточно полигонов для округлого силуэта; пересекай соседние объёмы на небольшую величину, достаточную для надёжного соединения и скрытия стыков; не допускай касания только по ребру или плоскости и не разрывай анатомию. У персонажа обязательны отдельные объёмные голова, шея, торс, плечи, верхние и нижние части рук, кисти, таз, бёдра, голени и обувь; у других объектов состав частей выбирай по референсу, не используй шаблон персонажа. Добавляй мелкие детали только после цельного силуэта. Все части одной модели имеют один assembly_id. Пропорции измеряй относительно общей высоты объекта, расположение ног/опоры согласуй с центром массы, проверь отсутствие крупных зазоров и случайных пересечений. Невидимые стороны и детали не выдумывай — используй нейтральные конструктивные допущения. Если не можешь создать детализированную геометрию, верни пустой scene_actions и честно укажи ограничение." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов нескольких предметов. Рассматривай каждую панель отдельно, указывай какие изображения относятся к каким предметам, не выдумывай невидимые стороны и не считай фото готовым чертежом." else ""
+                val visualInstruction = if (imageForRequest != null && prompt.contains("визуальную проверку сцены", ignoreCase = true) && prompt.contains("Фото-референс приложен слева", ignoreCase = true)) "\n\nВНИМАНИЕ: это составной кадр для проверки сцены: слева расположен фото-референс, справа — реальный кадр viewport ELLA ENGINE. Сравни узнаваемость объектов, компоновку, материалы и свет. Укажи отдельно совпадения, расхождения и то, что нельзя проверить по одному ракурсу. Не называй сцену похожей, если сходство не видно." else if (imageForRequest != null && prompt.contains("Фото-референс получить не удалось", ignoreCase = true)) "\n\nВНИМАНИЕ: приложен только реальный кадр viewport ELLA ENGINE; фото-референс отсутствует. Оценивай соответствие исходному описанию, но не заявляй о сравнении с фото." else if (referenceModelingRequest) "\n\nВНИМАНИЕ: требуется именно редактируемая 3D-геометрия по фото, а не визуальное описание. Построй одну сборку, сопоставив все видимые ракурсы. Сначала определи силуэт, пропорции, основные объёмы и конструктивные связи, затем создай геометрию. Запрещены кубические заглушки, коробчатые руки/ноги/корпус, плоские панели вместо объёмных деталей и разрозненные несвязанные части. Для органических и округлых форм используй ellipsoid, smooth_sweep, sweep или lathe; для сложных жёстких деталей — rounded_box/beveled_box с bevel и сегментами. Для ellipsoid и sweep используй segments не менее 24, rings не менее 16, curve_segments не менее 12; указывай реальные размеры и не оставляй стандартные координаты. Каждая крупная часть должна иметь гладкую непрерывную поверхность и достаточно полигонов для округлого силуэта; пересекай соседние объёмы на небольшую величину, достаточную для надёжного соединения и скрытия стыков; не допускай касания только по ребру или плоскости и не разрывай анатомию. У персонажа обязательны отдельные объёмные голова, шея, торс, плечи, верхние и нижние части рук, кисти, таз, бёдра, голени и обувь; у других объектов состав частей выбирай по референсу, не используй шаблон персонажа. Добавляй мелкие детали только после цельного силуэта. Все части одной модели имеют один assembly_id. Пропорции измеряй относительно общей высоты объекта, расположение ног/опоры согласуй с центром массы, проверь отсутствие крупных зазоров и случайных пересечений. Невидимые стороны и детали не выдумывай — используй нейтральные конструктивные допущения. Если не можешь создать детализированную геометрию, верни пустой scene_actions и честно укажи ограничение." else if (imageForRequest != null) "\n\nВНИМАНИЕ: анализируй только действительно видимое на изображении пользователя. Если деталь неразборчива, укажи это." else if (directImageBitmap != null) "\n\nВНИМАНИЕ: анализируй загруженный пользователем референс. Разделяй наблюдения и предположения; не придумывай невидимые стороны." else if (referenceBitmap != null) "\n\nВНИМАНИЕ: это контактный лист найденных фото-референсов запрошенного объекта. Сопоставь панели как визуальные источники одного типа объекта, отделяй видимые особенности от предположений, не выдумывай невидимые стороны." else ""
                 val userContent = when {
                     isViewportReview -> (prompt.take(1100) + visualInstruction).take(1500)
-                    imageModelingRequest -> prompt.take(700) + "\n\nПострой одну редактируемую сборку по всем приложенным видам одного объекта. Сопоставь ракурсы; не создавай отдельные копии."
+                    referenceModelingRequest -> (prompt.take(700) + "\n\nПострой одну редактируемую сборку по приложенному визуальному референсу. Используй его как визуальную цель; не создавай отдельные копии.\n" + referenceContext.take(1800)).take(2500)
                     else -> boundedUserContent(prompt, sceneContext, memoryContext, webContext, referenceContext, visualInstruction)
                 }
                 runOnUiThread {
@@ -1889,8 +1892,8 @@ class MainActivity : Activity() {
                 } else userMessage.put("content", userContent)
                 val requestSystemBase = if (isViewportReview) {
                     "Ты — визуальный контролёр ELLA ENGINE. Сравни приложенный реальный кадр с исходным описанием из сообщения пользователя. Отделяй видимые факты от предположений. Если фото-референс не приложен, прямо скажи, что сравнение с фото не выполнялось. Не утверждай, что исправил сцену. Верни JSON с reply, details, important, watch и пустыми actions/scene_actions."
-                } else if (imageModelingRequest) {
-                    """Ты — Ella, генератор редактируемой 3D-геометрии по прикреплённым изображениям одного предмета.
+                } else if (referenceModelingRequest) {
+                    """Ты — Ella, генератор редактируемой 3D-геометрии по визуальному референсу одного предмета.
 Верни ТОЛЬКО один JSON-объект: {"reply":"...","details":"...","important":"","watch":"","actions":[],"scene_actions":[...],"memory_candidates":[]}.
 Главная задача — создать применимую геометрию, а не описание фото. Если объект различим, верни 6–12 операций procedural_mesh: основные объёмы, конструктивные соединения и характерные детали. Все части одной модели получают одинаковый assembly_id.
 ПОЛИГОНАЛЬНОЕ МОДЕЛИРОВАНИЕ ПРЕЖДЕ ПРИМИТИВОВ: не строй составную модель набором rounded_box/beveled_box. Эти формы допустимы только для реальных плит и плоских деталей. Для продольных опор с переменным сечением используй lathe с профилем из 6–10 точек; для изогнутых деталей — smooth_sweep с плавной траекторией; для сложного плоского контура — extrude. Не используй коробки как замену профилированным, цилиндрическим или изогнутым деталям. Для органических поверхностей выбирай ellipsoid/smooth_sweep и несколько правильно пересекающихся объёмов. Если силуэт нельзя выразить доступными формами, не заявляй о полноценной модели и не подменяй её брусками.
@@ -1907,13 +1910,13 @@ class MainActivity : Activity() {
                     if (!isViewportReview && learningContext.isNotBlank()) append("\n\n").append(learningContext)
                 }
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
-                if (!isViewportReview && !imageModelingRequest) {
+                if (!isViewportReview && !imageModelingRequest && !referenceModelingRequest) {
                     val history = recentConversationMessages()
                     for (i in 0 until history.length()) messages.put(history.getJSONObject(i))
                 }
                 messages.put(userMessage)
                 // Keep completion budgets bounded for free OpenRouter routing.
-                val outputTokenBudget = if (imageModelingRequest) 4600 else 3600
+                val outputTokenBudget = if (referenceModelingRequest) 4600 else 3600
                 val body = JSONObject().put("model", model).put("messages", messages)
                     .put("temperature", 0.2).put("max_tokens", outputTokenBudget)
                 // Vision endpoints on free routing may reject constrained JSON mode.

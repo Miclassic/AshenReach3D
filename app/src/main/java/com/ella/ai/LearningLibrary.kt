@@ -40,14 +40,20 @@ class LearningLibrary(context: Context) : SQLiteOpenHelper(context.applicationCo
     }
 
     fun recall(query: String, limit: Int = 4): String {
-        val tokens = LearningTextProcessor.tokens(query)
+        val tokens = LearningTextProcessor.retrievalTokens(query)
         if (tokens.isEmpty()) return ""
         val scored = mutableListOf<Pair<Int, String>>()
         readableDatabase.rawQuery("SELECT m.title, c.content FROM chunks c JOIN materials m ON m.id=c.material_id", null).use { cursor ->
             while (cursor.moveToNext()) {
                 val title = cursor.getString(0); val chunk = cursor.getString(1)
-                val haystack = (title + " " + chunk).lowercase(Locale.ROOT)
-                val score = tokens.count { haystack.contains(it) }
+                val haystackTokens = LearningTextProcessor.allTokens(title + " " + chunk)
+                val score = tokens.count { queryToken ->
+                    haystackTokens.any { contentToken ->
+                        contentToken == queryToken ||
+                            (minOf(contentToken.length, queryToken.length) >= 4 &&
+                                (contentToken.startsWith(queryToken) || queryToken.startsWith(contentToken)))
+                    }
+                }
                 if (score > 0) scored.add(score to "Источник: $title\n$chunk")
             }
         }
@@ -96,6 +102,17 @@ object LearningTextProcessor {
         }
         return result
     }
+    private val retrievalStopWords = setOf(
+        "элла", "создай", "создать", "сделай", "сделать", "построй", "построить",
+        "смоделируй", "сгенерируй", "модель", "модели", "модельку", "объект",
+        "предмет", "мне", "для", "это", "этот", "эта", "этого", "этой",
+        "please", "create", "make", "build", "model", "object", "the", "with", "for"
+    )
     fun tokens(text: String): List<String> = text.lowercase(Locale.ROOT)
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").split(" ").filter { it.length >= 3 }.distinct().take(24)
+    fun retrievalTokens(text: String): List<String> = tokens(text)
+        .filterNot { it in retrievalStopWords || it == "3d" || it == "3д" }
+    fun allTokens(text: String): Set<String> = text.lowercase(Locale.ROOT)
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").split(" ")
+        .filter { it.length >= 3 }.toSet()
 }

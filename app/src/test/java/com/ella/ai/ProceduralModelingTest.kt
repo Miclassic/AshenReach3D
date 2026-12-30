@@ -19,6 +19,26 @@ class ProceduralModelingTest {
         assertEquals(2 * 24 * 6, mesh.indices.size)
     }
 
+    @Test fun latheCanBeAlignedToFrontFacingZAxis() {
+        val action = org.json.JSONObject()
+            .put("type", "procedural_mesh").put("shape", "lathe").put("axis", "z")
+            .put("profile", org.json.JSONArray()
+                .put(org.json.JSONArray(listOf(0.0, -0.08)))
+                .put(org.json.JSONArray(listOf(0.12, -0.04)))
+                .put(org.json.JSONArray(listOf(0.16, 0.0)))
+                .put(org.json.JSONArray(listOf(0.12, 0.04)))
+                .put(org.json.JSONArray(listOf(0.0, 0.08))))
+            .put("segments", 32)
+        val mesh = ProceduralMeshFactory.fromAction(action)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(-0.08f, report.boundsMin[2], 1e-4f)
+        assertEquals(0.08f, report.boundsMax[2], 1e-4f)
+        assertTrue("front-facing lathe must be thin along Y", report.boundsMax[1] - report.boundsMin[1] < 0.002f)
+        assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.nonManifoldEdges)
+    }
+
     @Test fun sweepBuildsCurvedSupport() {
         val path = listOf(
             ProceduralMeshFactory.Vec3(0f, 0f, 0f),

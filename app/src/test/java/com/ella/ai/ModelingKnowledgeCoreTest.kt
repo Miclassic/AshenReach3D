@@ -19,7 +19,7 @@ class ModelingKnowledgeCoreTest {
     }
 
     @Test fun offlineKnowledgeCoreHasBroadDomainCoverage() {
-        assertTrue(ModelingKnowledgeCore.ruleCount() >= 20)
+        assertTrue(ModelingKnowledgeCore.ruleCount() >= 21)
         val ids = ModelingKnowledgeCore.factIdsForTests("построй геометрию стула с деревянными деталями и фасками")
         assertTrue(ids.contains("geometry-degenerate"))
         assertTrue(ids.contains("composition-parts"))
@@ -32,6 +32,8 @@ class ModelingKnowledgeCoreTest {
         val context = ModelingKnowledgeCore.contextFor("модель анатомии лица и глаза")
         assertTrue(context.contains("Органические и анатомические формы"))
         assertTrue(context.contains("редактируемой"))
+        assertTrue(context.contains("верхнее и нижнее веки"))
+        assertTrue(ModelingKnowledgeCore.factIdsForTests("фронтальная радужка глаза").contains("lathe-axis"))
     }
 
     @Test fun unrelatedChatDoesNotReceiveModelingContext() {

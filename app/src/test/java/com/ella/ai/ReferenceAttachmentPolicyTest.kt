@@ -5,11 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReferenceAttachmentPolicyTest {
-    @Test fun ordinaryObjectCreationDoesNotAttachUnrequestedWebImages() {
-        assertFalse(ReferenceAttachmentPolicy.shouldSearch("создай комнату с лампой и столом", false, false))
-        assertFalse(ReferenceAttachmentPolicy.shouldSearch("сделай зелёную настольную лампу", false, false))
-        assertFalse(ReferenceAttachmentPolicy.shouldSearch("Create a gaming chair", false, false))
-        assertFalse(ReferenceAttachmentPolicy.shouldSearch("создай 3d модель стула", false, false))
+    @Test fun ordinary3dCreationAutomaticallyGetsVisualReferenceSearch() {
+        assertTrue(ReferenceAttachmentPolicy.shouldSearch("создай комнату с лампой и столом", false, false))
+        assertTrue(ReferenceAttachmentPolicy.shouldSearch("сделай зелёную настольную лампу", false, false))
+        assertTrue(ReferenceAttachmentPolicy.shouldSearch("Create a gaming chair", false, false))
+        assertTrue(ReferenceAttachmentPolicy.shouldSearch("создай 3d модель стула", false, false))
+        assertTrue(ReferenceAttachmentPolicy.shouldSearch("сделай 3D модель человеческого глаза", false, false))
     }
 
     @Test fun explicitReferenceSearchStillWorksForTextRequests() {

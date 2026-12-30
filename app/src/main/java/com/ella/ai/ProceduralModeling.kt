@@ -79,7 +79,8 @@ object ProceduralMeshFactory {
             else -> error("Unsupported procedural shape: $type")
         }
         val modified = MeshModifierStack.apply(mesh, action.optJSONArray("modifiers"))
-        val refined = if (action.optBoolean("subdivide", false)) subdivide(modified) else modified
+        val axisAligned = if (type == "lathe") orientLatheAxis(modified, action.optString("axis", "y")) else modified
+        val refined = if (action.optBoolean("subdivide", false)) subdivide(axisAligned) else axisAligned
         val uvMesh = if (refined.uvs.isEmpty()) withCylindricalUv(refined) else refined
         val errors = uvMesh.validate()
         require(errors.isEmpty()) { errors.joinToString("; ") }
@@ -90,6 +91,22 @@ object ProceduralMeshFactory {
             "Mesh exceeds editor limits (65,536 vertices / 32,768 indices)"
         }
         return uvMesh
+    }
+
+    /** Reorients the lathe's local +Y revolution axis without changing its topology or UVs. */
+    private fun orientLatheAxis(mesh: MeshData, axisValue: String): MeshData {
+        return when (axisValue.lowercase()) {
+            "y", "" -> mesh
+            "z" -> mesh.copy(
+                positions = mesh.positions.chunked(3).flatMap { listOf(it[0], -it[2], it[1]) },
+                normals = mesh.normals.chunked(3).flatMap { listOf(it[0], -it[2], it[1]) }
+            )
+            "x" -> mesh.copy(
+                positions = mesh.positions.chunked(3).flatMap { listOf(it[1], -it[0], it[2]) },
+                normals = mesh.normals.chunked(3).flatMap { listOf(it[1], -it[0], it[2]) }
+            )
+            else -> error("Unsupported lathe axis: $axisValue (use x, y or z)")
+        }
     }
 
     data class Vec3(val x: Float, val y: Float, val z: Float) {
