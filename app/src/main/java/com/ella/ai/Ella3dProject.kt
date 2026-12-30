@@ -47,7 +47,13 @@ object Ella3dProject {
                 entryCount++
                 require(entryCount <= MAX_ENTRIES) { "В архиве слишком много файлов" }
                 val path = entry.name
-                require(!entry.isDirectory && isSafePath(path)) { "Недопустимый путь в .ella3d: $path" }
+                val normalizedPath = if (entry.isDirectory) path.trimEnd('/') else path
+                require(isSafePath(normalizedPath)) { "Недопустимый путь в .ella3d: $path" }
+                if (entry.isDirectory) {
+                    require(normalizedPath == "references") { "Неизвестная папка проекта: $path" }
+                    zip.closeEntry()
+                    continue
+                }
                 require(path in setOf("scene.glb", "manifest.json", "parameters.json") ||
                     path.startsWith("references/")) { "Неизвестный файл проекта: $path" }
                 require(!entries.containsKey(path)) { "Повторяющийся файл в архиве: $path" }
