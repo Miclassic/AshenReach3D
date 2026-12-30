@@ -104,6 +104,31 @@ class ProceduralModelingTest {
         assertTrue(report.surfaceArea > 0f)
     }
 
+    @Test fun genericModifierStackDeformsDifferentMeshesAndKeepsTopology() {
+        val source = ProceduralMeshFactory.roundedBox("generic part", 1f, 2f, 1f, 0.05f, 3)
+        val modified = MeshModifierStack.apply(source, org.json.JSONArray()
+            .put(org.json.JSONObject().put("type", "taper").put("amount", 0.6).put("axis", "y"))
+            .put(org.json.JSONObject().put("type", "twist").put("degrees", 35).put("axis", "y")))
+        assertEquals(source.indices, modified.indices)
+        assertEquals(source.uvs, modified.uvs)
+        assertEquals(source.positions.size, modified.positions.size)
+        assertTrue(modified.positions.all { it.isFinite() })
+        assertTrue(modified.validate().isEmpty())
+        assertEquals(0, MeshQualityAnalyzer.inspect(modified).degenerateTriangles)
+    }
+
+    @Test fun modifierRejectsInvalidAxisAndNonFiniteParameters() {
+        val source = ProceduralMeshFactory.ellipsoid("test", 0.5f, 1f, 0.5f, 16, 8)
+        try {
+            MeshModifierStack.taper(source, Float.NaN, "y")
+            fail("NaN taper must be rejected")
+        } catch (_: IllegalArgumentException) { }
+        try {
+            MeshModifierStack.twist(source, 20f, "q")
+            fail("Unknown axis must be rejected")
+        } catch (_: IllegalStateException) { }
+    }
+
     @Test fun meshValidationRejectsZeroAreaTriangles() {
         val mesh = MeshData(
             name = "invalid",
