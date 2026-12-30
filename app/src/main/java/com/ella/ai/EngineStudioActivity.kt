@@ -58,14 +58,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var materialName: String = "default",
         var assemblyId: String? = null
     )
-    private val sceneObjects = mutableListOf(
-        StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
-        StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
-        StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
-        StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
-        StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
-    )
-    private var nextObjectId = 104
+    // Start with an intentionally empty viewport. No platform, sun or demo cubes.
+    private val sceneObjects = mutableListOf<StudioObject>()
+    private var nextObjectId = 1
     private var objectPicker: LinearLayout? = null
     private var hierarchyCount: TextView? = null
     private var toolsDrawer: android.widget.ScrollView? = null
@@ -792,7 +787,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             gravity = Gravity.CENTER
             background = rounded(0xff55402f.toInt(), 10)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            contentDescription = "Вернуть стартовую сцену и положение камеры"
+            contentDescription = "Очистить сцену и сбросить положение камеры"
             setOnClickListener { confirmResetEverything() }
         }
         toolsPanel.addView(resetAllButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(8) })
@@ -2116,16 +2111,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun resetEverything() {
         beginEdit()
+        // Reset means a genuinely empty scene, not the old demo layout.
         sceneObjects.clear()
-        sceneObjects.addAll(listOf(
-            StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
-            StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
-            StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
-            StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
-            StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
-        ))
-        nextObjectId = 104
-        activeObjectId = 102
+        nextObjectId = 1
+        activeObjectId = null
         cameraYaw = 0.55f
         cameraPitch = 0.35f
         cameraZoom = 1.0f
@@ -2140,13 +2129,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         endEdit()
         updateHistoryControls()
         saveScene()
-        android.widget.Toast.makeText(this, "Сцена и камера сброшены", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "Сцена очищена", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun confirmResetEverything() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Сбросить всё?")
-            .setMessage("Текущие объекты, их положение и настройки камеры будут заменены стартовой сценой. Это действие можно отменить кнопкой «Отменить».")
+            .setMessage("Все объекты будут удалены. После сброса останется пустой чёрный экран. Это действие можно отменить кнопкой «Отменить».")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Сбросить") { _, _ -> resetEverything() }
             .show()
