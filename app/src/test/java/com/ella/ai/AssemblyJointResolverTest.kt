@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.abs
 
 class AssemblyJointResolverTest {
     private fun box(name: String, assembly: String, x: Double, y: Double, z: Double,
