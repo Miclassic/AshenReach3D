@@ -1352,13 +1352,27 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
                 }
             }
-            if (meshQaEntries.isNotEmpty()) {
-                StudioDiagnostics.record(this, "MESH QA", meshQaEntries.joinToString("\n").take(6000))
-            }
             val characterProportions = CharacterProportionResolver.resolve(actions, preparedMeshes)
             if (characterProportions.messages.isNotEmpty()) {
                 StudioDiagnostics.record(this, "ART DIRECTION · CHARACTER",
                     characterProportions.messages.joinToString("\n").take(3000))
+            }
+            // Recompute QA after art-direction deformation so the report describes uploaded geometry.
+            meshQaEntries.clear()
+            for ((index, builtMesh) in preparedMeshes.toSortedMap()) {
+                val item = actions.optJSONObject(index) ?: continue
+                val quality = MeshQualityAnalyzer.inspect(builtMesh)
+                val dimensions = (0..2).map { axis -> quality.boundsMax[axis] - quality.boundsMin[axis] }
+                meshQaEntries += String.format(
+                    java.util.Locale.US,
+                    "%s: role=%s local_size=%.5f×%.5f×%.5f bounds=%s..%s triangles=%d inward_normals=%d boundary_edges=%d nonmanifold=%d",
+                    item.optString("name", builtMesh.name), item.optString("semantic_role", "part"),
+                    dimensions[0], dimensions[1], dimensions[2], quality.boundsMin, quality.boundsMax,
+                    quality.triangleCount, quality.normalOrientationErrors, quality.boundaryEdges, quality.nonManifoldEdges
+                )
+            }
+            if (meshQaEntries.isNotEmpty()) {
+                StudioDiagnostics.record(this, "MESH QA", meshQaEntries.joinToString("\n").take(6000))
             }
             // Resolve tiny assembly gaps from actual generated mesh bounds before native upload.
             // This is shape-agnostic and only adjusts near-touching parts inside one assembly.
