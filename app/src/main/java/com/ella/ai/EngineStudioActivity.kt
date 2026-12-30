@@ -1013,7 +1013,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val project = if (isElla3d) Ella3dProject.read(bytes) else null
             val glbBytes = project?.sceneGlb ?: bytes
             val parts = GlbImporter.read(glbBytes)
-            val rigDataJson = GlbRigImporter.read(glbBytes).toJsonString()
+            val importedRig = GlbRigImporter.read(glbBytes)
+            val rigDataJson = GlbRigImporter.toJsonString(importedRig)
             require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
             if (project != null) {
                 val importedNodeNames = parts.map { it.mesh.name }
@@ -1077,10 +1078,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 selectSceneObject(created.first().id, detail = true)
                 focusCameraOnCreatedObjects(created)
                 endEdit()
-                val importedRig = JSONObject(rigDataJson)
-                val rigNodeCount = importedRig.optJSONArray("nodes")?.length() ?: 0
-                val rigSkinCount = importedRig.optJSONArray("skins")?.length() ?: 0
-                val rigClipCount = importedRig.optJSONArray("animations")?.length() ?: 0
+                val rigNodeCount = importedRig.nodes.size
+                val rigSkinCount = importedRig.skins.size
+                val rigClipCount = importedRig.animations.size
                 StudioDiagnostics.record(this, "GLB IMPORT", "Импортировано деталей: ${created.size}; вершин: ${created.sumOf { it.meshData?.vertexCount ?: 0 }}; треугольников: ${created.sumOf { it.meshData?.triangleCount ?: 0 }}; rig_nodes=$rigNodeCount; skins=$rigSkinCount; clips=$rigClipCount", commit = true)
                 android.widget.Toast.makeText(this, "GLB импортирован: ${created.size} деталей; костей/узлов: $rigNodeCount; скелетов: $rigSkinCount; анимаций: $rigClipCount", android.widget.Toast.LENGTH_LONG).show()
             } catch (error: Throwable) {
