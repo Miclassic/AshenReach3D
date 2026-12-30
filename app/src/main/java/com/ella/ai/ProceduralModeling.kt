@@ -87,6 +87,9 @@ object ProceduralMeshFactory {
         val quality = MeshQualityAnalyzer.inspect(uvMesh)
         require(quality.degenerateTriangles == 0) { "Generated mesh contains ${quality.degenerateTriangles} degenerate triangles" }
         require(quality.nonManifoldEdges == 0) { "Generated mesh contains non-manifold edges" }
+        require(quality.normalOrientationErrors == 0) {
+            "Generated mesh has ${quality.normalOrientationErrors} triangles with normals facing inward"
+        }
         require(uvMesh.vertexCount <= MAX_VERTICES && uvMesh.indices.size <= MAX_INDICES) {
             "Mesh exceeds editor limits (65,536 vertices / 32,768 indices)"
         }
@@ -398,12 +401,14 @@ object ProceduralMeshFactory {
 data class MeshQualityReport(
     val vertexCount:Int,val triangleCount:Int,val degenerateTriangles:Int,
     val boundaryEdges:Int,val nonManifoldEdges:Int,val surfaceArea:Float,
-    val boundsMin:List<Float>,val boundsMax:List<Float>
+    val boundsMin:List<Float>,val boundsMax:List<Float>,
+    val normalOrientationErrors:Int = 0
 ) {
-    val isUsable:Boolean get()=triangleCount>0 && degenerateTriangles==0 && nonManifoldEdges==0
+    val isUsable:Boolean get()=triangleCount>0 && degenerateTriangles==0 && nonManifoldEdges==0 && normalOrientationErrors==0
     fun toJson()=JSONObject().put("vertices",vertexCount).put("triangles",triangleCount)
         .put("degenerateTriangles",degenerateTriangles).put("boundaryEdges",boundaryEdges)
-        .put("nonManifoldEdges",nonManifoldEdges).put("surfaceArea",surfaceArea)
+        .put("nonManifoldEdges",nonManifoldEdges).put("normalOrientationErrors",normalOrientationErrors)
+        .put("surfaceArea",surfaceArea)
         .put("boundsMin",JSONArray(boundsMin)).put("boundsMax",JSONArray(boundsMax)).put("usable",isUsable)
 }
 
@@ -413,7 +418,7 @@ object MeshQualityAnalyzer {
         val p=mesh.positions.chunked(3)
         val min=listOf(0,1,2).map{axis->p.minOf{it[axis]}}
         val max=listOf(0,1,2).map{axis->p.maxOf{it[axis]}}
-        val edges=HashMap<Long,Int>();var degenerate=0;var area=0f
+        val edges=HashMap<Long,Int>();var degenerate=0;var area=0f;var normalOrientationErrors=0
         // UV seams and hard-normal boundaries intentionally duplicate vertices at the
         // same position. Topological edge counting must weld those positions virtually,
         // without changing the render mesh or its UV/normal splits.
@@ -445,14 +450,24 @@ object MeshQualityAnalyzer {
             val a=mesh.indices[i];val b=mesh.indices[i+1];val c=mesh.indices[i+2]
             val ab=Vec(p[b])-Vec(p[a]);val ac=Vec(p[c])-Vec(p[a])
             val cross=ab.cross(ac);val twice=cross.length()
-            if(twice<1e-8f)degenerate++ else area+=twice*0.5f
+            if(twice<1e-8f)degenerate++ else {
+                area+=twice*0.5f
+                if(mesh.normals.size==mesh.positions.size) {
+                    val averageNormal = Vec(mesh.normals[a*3],mesh.normals[a*3+1],mesh.normals[a*3+2]) +
+                        Vec(mesh.normals[b*3],mesh.normals[b*3+1],mesh.normals[b*3+2]) +
+                        Vec(mesh.normals[c*3],mesh.normals[c*3+1],mesh.normals[c*3+2])
+                    if(cross.dot(averageNormal)<-1e-8f) normalOrientationErrors++
+                }
+            }
             edge(a,b);edge(b,c);edge(c,a)
         }
-        return MeshQualityReport(p.size,mesh.triangleCount,degenerate,edges.values.count{it==1},edges.values.count{it>2},area,min,max)
+        return MeshQualityReport(p.size,mesh.triangleCount,degenerate,edges.values.count{it==1},edges.values.count{it>2},area,min,max,normalOrientationErrors)
     }
     private data class Vec(val x:Float,val y:Float,val z:Float){
         constructor(v:List<Float>):this(v[0],v[1],v[2])
         operator fun minus(b:Vec)=Vec(x-b.x,y-b.y,z-b.z)
+        operator fun plus(b:Vec)=Vec(x+b.x,y+b.y,z+b.z)
+        fun dot(b:Vec)=x*b.x+y*b.y+z*b.z
         fun cross(b:Vec)=Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x)
         fun length()=sqrt(x*x+y*y+z*z)
     }

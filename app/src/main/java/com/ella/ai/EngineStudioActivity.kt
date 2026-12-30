@@ -1283,6 +1283,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             val preparedMeshes = mutableMapOf<Int, MeshData>()
             val meshFailureReasons = mutableMapOf<Int, String>()
+            val meshQaEntries = mutableListOf<String>()
             val failedAssemblyIds = mutableSetOf<String>()
             val assemblyActionIndexes = mutableMapOf<String, MutableList<Int>>()
             val validMaterials = agentMaterialNames
@@ -1294,12 +1295,29 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val material = item.optString("material").trim().lowercase()
                 try {
                     require(material.isBlank() || material in validMaterials) { "Unsupported material: $material" }
-                    preparedMeshes[index] = ProceduralMeshFactory.fromAction(item)
+                    val builtMesh = ProceduralMeshFactory.fromAction(item)
+                    val quality = MeshQualityAnalyzer.inspect(builtMesh)
+                    val dimensions = (0..2).map { axis -> quality.boundsMax[axis] - quality.boundsMin[axis] }
+                    meshQaEntries += String.format(
+                        java.util.Locale.US,
+                        "%s: local_size=%.5f×%.5f×%.5f bounds=%s..%s position=(%.5f,%.5f,%.5f) rotation=(%.4f,%.4f,%.4f) scale=%.4f normals=%d triangles=%d inward_normals=%d boundary_edges=%d nonmanifold=%d material=%s",
+                        item.optString("name", builtMesh.name), dimensions[0], dimensions[1], dimensions[2],
+                        quality.boundsMin, quality.boundsMax,
+                        item.optDouble("x", 0.0), item.optDouble("y", 0.0), item.optDouble("z", 0.0),
+                        item.optDouble("rotation_x", 0.0), item.optDouble("rotation_y", 0.0), item.optDouble("rotation_z", 0.0),
+                        item.optDouble("scale", 1.0), builtMesh.normals.size / 3, quality.triangleCount,
+                        quality.normalOrientationErrors, quality.boundaryEdges, quality.nonManifoldEdges,
+                        material.ifBlank { "default" }
+                    )
+                    preparedMeshes[index] = builtMesh
                 } catch (error: Throwable) {
                     meshFailureReasons[index] = (error.message ?: error.javaClass.simpleName)
                         .replace(Regex("\\s+"), " ").take(180)
                     if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
                 }
+            }
+            if (meshQaEntries.isNotEmpty()) {
+                StudioDiagnostics.record(this, "MESH QA", meshQaEntries.joinToString("\n").take(6000))
             }
             // Resolve tiny assembly gaps from actual generated mesh bounds before native upload.
             // This is shape-agnostic and only adjusts near-touching parts inside one assembly.
@@ -1424,7 +1442,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         )
                         if (mesh.validate().isNotEmpty()) continue
                         val quality = try { MeshQualityAnalyzer.inspect(mesh) } catch (_: Throwable) { continue }
-                        if (quality.degenerateTriangles > 0 || quality.nonManifoldEdges > 0) continue
+                        if (quality.degenerateTriangles > 0 || quality.nonManifoldEdges > 0 || quality.normalOrientationErrors > 0) continue
                         val previous = target.meshData
                         target.meshData = mesh
                         if (uploadMesh(target)) { applied++; appliedActionIndexes.add(i) } else target.meshData = previous

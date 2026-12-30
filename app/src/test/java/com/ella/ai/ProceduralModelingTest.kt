@@ -169,6 +169,15 @@ class ProceduralModelingTest {
         }
     }
 
+    @Test fun qualityAnalyzerRejectsInwardVertexNormals() {
+        val outward = ProceduralMeshFactory.ellipsoid("normal test", 0.5f, 0.7f, 0.4f, 24, 16)
+        val inward = outward.copy(normals = outward.normals.map { -it })
+        val report = MeshQualityAnalyzer.inspect(inward)
+        assertTrue(report.normalOrientationErrors > 0)
+        assertFalse(report.isUsable)
+        assertTrue(MeshQualityAnalyzer.inspect(outward).isUsable)
+    }
+
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)
