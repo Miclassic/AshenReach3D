@@ -1102,6 +1102,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
+            // Complete a clearly identified four-legged chair frame before mesh preparation.
+            // Added rails are ordinary editable parts in the original assembly.
+            val chairCompletion = ChairAssemblyCompleter.complete(actions)
             // add_object has no agent-supplied transform and places primitives on a fixed editor grid.
             // Reject primitive spam atomically so a complex request cannot become scattered cubes.
             val primitiveAdds = (0 until actions.length()).count {
@@ -1356,7 +1359,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 "$type: $reason"
             }
             val resultMessage = if (applied == actions.length() && createdIds.isNotEmpty()) {
-                "Создание применено: ${createdIds.size} новых редактируемых деталей. Визуальная проверка выполняется отдельно."
+                "Создание применено: ${createdIds.size} новых редактируемых деталей." +
+                    (if (chairCompletion.addedParts > 0) " Проверка каркаса: автоматически добавлены ${chairCompletion.addedParts} боковые перекладины." else "") +
+                    " Визуальная проверка выполняется отдельно."
             } else if (applied == actions.length()) {
                 "Все операции применены: $applied"
             } else {
@@ -1416,7 +1421,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val palette = when (material) {
-            "wood" -> intArrayOf(0xff60442f.toInt(), 0xffa77a50.toInt(), 0xffc69a68.toInt())
+            "wood" -> intArrayOf(0xffa87950.toInt(), 0xffc69465.toInt(), 0xffdfbd8e.toInt())
             "wall" -> intArrayOf(0xff625c56.toInt(), 0xff82786e.toInt(), 0xffa19586.toInt())
             "fabric" -> intArrayOf(0xff172331.toInt(), 0xff26394b.toInt(), 0xff365064.toInt())
             "metal" -> intArrayOf(0xff343b42.toInt(), 0xff7c858b.toInt(), 0xffaeb5b8.toInt())
@@ -1446,22 +1451,21 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             "wood" -> {
                 // Longitudinal, gently irregular grain. Avoid cross-hatching: it reads as a
                 // checker/grid on the small UV islands used by box-shaped furniture parts.
-                for (band in 0..8) {
-                    val baseY = 3f + band * 7.0f
-                    paint.color = when (band % 4) {
-                        0 -> 0xffb8895d.toInt()
+                for (band in 0..5) {
+                    val baseY = 5f + band * 10.0f
+                    paint.color = when (band % 3) {
+                        0 -> 0xffb9875d.toInt()
                         1 -> palette[1]
-                        2 -> palette[2]
-                        else -> 0xff765538.toInt()
+                        else -> palette[2]
                     }
-                    paint.strokeWidth = if (band % 3 == 0) 1.15f else 0.65f
+                    paint.strokeWidth = if (band % 3 == 0) 0.8f else 0.45f
                     var previousX = 0f
                     var previousY = baseY
                     for (x in 2..64 step 2) {
                         val phase = band * 0.73f
                         val y = baseY +
-                            kotlin.math.sin((x * 0.105f) + phase) * 1.05f +
-                            kotlin.math.sin((x * 0.037f) + phase * 1.7f) * 0.65f
+                            kotlin.math.sin((x * 0.105f) + phase) * 0.55f +
+                            kotlin.math.sin((x * 0.037f) + phase * 1.7f) * 0.3f
                         canvas.drawLine(previousX, previousY, x.toFloat(), y, paint)
                         previousX = x.toFloat()
                         previousY = y
@@ -1472,10 +1476,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 for (k in 0..2) {
                     val x = 10f + k * 21f
                     val y = 10f + (k % 2) * 31f
-                    paint.color = 0xff6a4a31.toInt()
+                    paint.color = 0xff98704f.toInt()
                     paint.strokeWidth = 0.6f
                     canvas.drawOval(x, y, x + 7f, y + 2.8f, paint)
-                    paint.color = 0xffd0a477.toInt()
+                    paint.color = 0xffe6c99f.toInt()
                     paint.strokeWidth = 0.65f
                     canvas.drawOval(x + 1.2f, y + 0.65f, x + 5.8f, y + 2.15f, paint)
                 }
