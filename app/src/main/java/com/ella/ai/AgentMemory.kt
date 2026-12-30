@@ -120,7 +120,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
             return false
         }
         val normalized = normalizedContent.lowercase(Locale.ROOT)
-            .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ").trim()
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
         if (normalized.length < 8) return false
         val safeCategory = category.lowercase(Locale.ROOT)
             .filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(32).ifBlank { "user_preference" }
