@@ -1415,6 +1415,7 @@ class MainActivity : Activity() {
         val visualAnalysis = imageForRequest != null
         val imageModelingRequest = imageForRequest != null &&
             ImageSceneActionPolicy.isModelingRequest(prompt, isViewportReview)
+        var referenceModelingRequest = false
         appendLiveActivityLog(
             "РЕЖИМ ЗАПРОСА",
             when {
@@ -1633,7 +1634,7 @@ class MainActivity : Activity() {
                                 }
                                 val normalizedCompletion = SceneActionNormalizer.parseCompletion(
                                     contentText,
-                                    allowPartial = imageModelingRequest && finishReason == "length"
+                                    allowPartial = (imageModelingRequest || referenceModelingRequest) && finishReason == "length"
                                 )
                                 val normalizedSceneActions = normalizedCompletion?.optJSONArray("scene_actions")
                                 val meshActionCount = normalizedSceneActions?.let { actions ->
@@ -1648,11 +1649,11 @@ class MainActivity : Activity() {
                                         runCatching { ProceduralMeshFactory.fromAction(action) }.getOrNull()
                                     }
                                 } ?: emptyList()
-                                val geometryAssessment = if (imageModelingRequest)
+                                val geometryAssessment = if (imageModelingRequest || referenceModelingRequest)
                                     ImageModelGeometryGate.assess(meshBuilds) else null
                                 val allMeshActionsBuild = meshBuilds.size == meshActionCount &&
                                     (geometryAssessment?.accepted ?: true)
-                                val contentIsValidJson = if (imageModelingRequest) {
+                                val contentIsValidJson = if (imageModelingRequest || referenceModelingRequest) {
                                     meshActionCount >= 3 && allMeshActionsBuild
                                 } else normalizedCompletion != null
                                 val recoverableTruncation = SceneCompletionPolicy.canRecoverCompleteSceneActions(
@@ -1660,7 +1661,7 @@ class MainActivity : Activity() {
                                     hasValidJson = contentIsValidJson,
                                     meshActionCount = meshActionCount,
                                     allMeshActionsBuild = allMeshActionsBuild,
-                                    imageModelingRequest = imageModelingRequest
+                                    imageModelingRequest = imageModelingRequest || referenceModelingRequest
                                 )
                                 if (completion == null || choice == null || !contentIsPresent ||
                                     !contentIsValidJson || (finishReason == "length" && !recoverableTruncation)) {
@@ -1764,7 +1765,7 @@ class MainActivity : Activity() {
                 val wantsReferences = ReferenceAttachmentPolicy.shouldSearch(
                     prompt = prompt,
                     isViewportReview = isViewportReview,
-                    imageModelingRequest = imageModelingRequest
+                    imageModelingRequest = imageModelingRequest || referenceModelingRequest
                 )
                 val wantsWebResearch = !imageModelingRequest && WebResearch.shouldResearch(prompt)
                 runOnUiThread {
@@ -1790,7 +1791,7 @@ class MainActivity : Activity() {
                 }
                 val referenceBitmap = if (imageForRequest == null && directImageBitmap == null && references.isNotEmpty()) ReferenceResearch.downloadThumbnailSheet(references) else null
                 val imageForModel = imageForRequest ?: directImageBitmap ?: referenceBitmap
-                val referenceModelingRequest = !isViewportReview && imageForModel != null &&
+                referenceModelingRequest = !isViewportReview && imageForModel != null &&
                     (imageModelingRequest || ReferenceResearch.shouldSearchForCreation(prompt))
                 var reviewImageBase64: String? = null
                 val userMessage = JSONObject().put("role", "user")
@@ -2015,7 +2016,7 @@ class MainActivity : Activity() {
                 }
                 var parsed = SceneActionNormalizer.parseCompletion(
                     responseText,
-                    allowPartial = imageModelingRequest && firstChoice.optString("finish_reason") == "length"
+                    allowPartial = (imageModelingRequest || referenceModelingRequest) && firstChoice.optString("finish_reason") == "length"
                 ) ?: throw Exception("Модель вернула JSON без восстанавливаемых операций геометрии: " + responseText.take(300))
 
                 // Text-only scene plans receive one bounded geometry-repair pass before Studio.
@@ -2259,7 +2260,7 @@ class MainActivity : Activity() {
                 var reply = cleanAssistantField(parsed.optString("reply", "Готово.")).ifBlank { "Готово." }
                 // A provider's claim is not proof that Studio has applied geometry.
                 // Keep the user-facing wording truthful until the editor reports back.
-                if (imageModelingRequest) {
+                if (imageModelingRequest || referenceModelingRequest) {
                     reply = if ((parsed.optJSONArray("scene_actions")?.length() ?: 0) > 0) {
                         "План 3D-модели подготовлен и передан в Ella Studio. Фактическое создание будет подтверждено после применения геометрии."
                     } else {
@@ -2280,9 +2281,9 @@ class MainActivity : Activity() {
                     ProviderDiagnosticsFormatter.watch(providerAttempts)
                 } else cleanAssistantField(parsed.optString("watch", ""))
                 var historyReply = buildString { append(reply); if (details.isNotBlank()) append("\n").append(details) }
-                val actions = if (imageForRequest != null) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
+                val actions = if (imageForRequest != null || referenceModelingRequest) JSONArray() else (parsed.optJSONArray("actions") ?: JSONArray())
                 val normalizedSceneActionsForDispatch = SceneActionNormalizer.normalizeSceneActions(parsed.optJSONArray("scene_actions") ?: JSONArray())
-                var sceneActions = if (!ImageSceneActionPolicy.shouldApplySceneActions(imageForRequest != null, imageModelingRequest)) JSONArray() else if (imageModelingRequest) {
+                var sceneActions = if (!ImageSceneActionPolicy.shouldApplySceneActions(imageForRequest != null, imageModelingRequest || referenceModelingRequest)) JSONArray() else if (imageModelingRequest || referenceModelingRequest) {
                     JSONArray().apply { for (index in 0 until normalizedSceneActionsForDispatch.length()) {
                         val action = normalizedSceneActionsForDispatch.optJSONObject(index) ?: continue
                         if (action.optString("type") == "procedural_mesh") put(action)
@@ -2292,9 +2293,9 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     appendLiveActivityLog(
                         "РАЗБОР ОТВЕТА",
-                        "scene_actions=${sceneActions.length()} · типы операций=${if (actionTypes.isEmpty()) "нет" else actionTypes.groupingBy { it }.eachCount().entries.joinToString { "${it.key}: ${it.value}" }} · режим=${when { isViewportReview -> "visual_review · только чтение"; imageModelingRequest -> "image_to_3d"; imageForRequest != null -> "image_analysis"; else -> "text" }}"
+                        "scene_actions=${sceneActions.length()} · типы операций=${if (actionTypes.isEmpty()) "нет" else actionTypes.groupingBy { it }.eachCount().entries.joinToString { "${it.key}: ${it.value}" }} · режим=${when { isViewportReview -> "visual_review · только чтение"; imageModelingRequest || referenceModelingRequest -> "image_to_3d · визуальный референс"; imageForRequest != null -> "image_analysis"; else -> "text" }}"
                     )
-                    if (imageModelingRequest && sceneActions.length() == 0) {
+                    if ((imageModelingRequest || referenceModelingRequest) && sceneActions.length() == 0) {
                         appendLiveActivityLog("ГЕОМЕТРИЯ НЕ СОЗДАНА", "Модель не вернула ни одной операции сцены; анализ фото не будет выдан за создание 3D.", true)
                     }
                 }

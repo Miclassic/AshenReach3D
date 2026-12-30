@@ -573,6 +573,50 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         viewportFrame.addView(liftControls,FrameLayout.LayoutParams(dp(48),dp(100),Gravity.BOTTOM or Gravity.END).apply{
             marginEnd=dp(12);bottomMargin=dp(14)
         })
+        // Keep the exact visual target visible while the user inspects and edits the generated model.
+        val referenceEncoded = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
+            .getString("visual_review_reference", null)
+        val referenceBitmap = try {
+            referenceEncoded?.let { encoded ->
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                if (bytes.size in 1..(4 * 1024 * 1024)) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+            }
+        } catch (_: Throwable) { null }
+        if (referenceBitmap != null) {
+            val referencePanel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = rounded(0xee202630.toInt(), 12)
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+                elevation = dp(8).toFloat()
+                isClickable = true
+            }
+            val referenceCaption = label("РЕФЕРЕНС · УВЕЛИЧИТЬ", 9f, 0xffe6e6e6.toInt()).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(4))
+            }
+            val referenceImage = android.widget.ImageView(this).apply {
+                setImageBitmap(referenceBitmap)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Визуальный референс, по которому строится модель"
+                background = rounded(0xff11151c.toInt(), 8)
+            }
+            referencePanel.addView(referenceCaption, LinearLayout.LayoutParams(-1, dp(22)))
+            referencePanel.addView(referenceImage, LinearLayout.LayoutParams(-1, 0, 1f))
+            var expandedReference = false
+            referencePanel.setOnClickListener {
+                expandedReference = !expandedReference
+                referenceCaption.text = if (expandedReference) "РЕФЕРЕНС · УМЕНЬШИТЬ" else "РЕФЕРЕНС · УВЕЛИЧИТЬ"
+                referencePanel.layoutParams = (referencePanel.layoutParams as FrameLayout.LayoutParams).apply {
+                    width = dp(if (expandedReference) 260 else 140)
+                    height = dp(if (expandedReference) 286 else 170)
+                }
+            }
+            viewportFrame.addView(referencePanel, FrameLayout.LayoutParams(dp(140), dp(170), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(8); marginEnd = dp(8)
+            })
+            StudioDiagnostics.record(this, "REFERENCE", "Визуальный референс загружен и показан поверх viewport.")
+        }
         buildSelectionPanel(viewportFrame)
         cameraModeButton.setOnClickListener {
             cameraControlMode=!cameraControlMode
