@@ -1446,42 +1446,39 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             else -> intArrayOf(0xff343434.toInt(), 0xff777777.toInt(), 0xffaaaaaa.toInt())
         }
         paint.style = Paint.Style.FILL
-        canvas.drawColor(palette[0])
+        canvas.drawColor(if (material == "wood") palette[1] else palette[0])
         when (material) {
             "wood" -> {
-                // Longitudinal, gently irregular grain. Avoid cross-hatching: it reads as a
-                // checker/grid on the small UV islands used by box-shaped furniture parts.
-                for (band in 0..5) {
-                    val baseY = 5f + band * 10.0f
+                // Very low-contrast longitudinal grain. The material should read as wood,
+                // not as repeated dark stripes on the narrow UV islands of furniture parts.
+                for (band in 0..3) {
+                    val baseY = 8f + band * 16.0f
                     paint.color = when (band % 3) {
-                        0 -> 0xffb9875d.toInt()
+                        0 -> 0xffc18d63.toInt()
                         1 -> palette[1]
                         else -> palette[2]
                     }
-                    paint.strokeWidth = if (band % 3 == 0) 0.8f else 0.45f
+                    paint.strokeWidth = 0.3f
                     var previousX = 0f
                     var previousY = baseY
                     for (x in 2..64 step 2) {
                         val phase = band * 0.73f
                         val y = baseY +
-                            kotlin.math.sin((x * 0.105f) + phase) * 0.55f +
-                            kotlin.math.sin((x * 0.037f) + phase * 1.7f) * 0.3f
+                            kotlin.math.sin((x * 0.105f) + phase) * 0.24f +
+                            kotlin.math.sin((x * 0.037f) + phase * 1.7f) * 0.12f
                         canvas.drawLine(previousX, previousY, x.toFloat(), y, paint)
                         previousX = x.toFloat()
                         previousY = y
                     }
                 }
-                // A few subtle elongated knots, aligned with the grain.
+                // Keep knots small and close in value to the surrounding wood.
                 paint.style = Paint.Style.STROKE
                 for (k in 0..2) {
                     val x = 10f + k * 21f
                     val y = 10f + (k % 2) * 31f
-                    paint.color = 0xff98704f.toInt()
-                    paint.strokeWidth = 0.6f
-                    canvas.drawOval(x, y, x + 7f, y + 2.8f, paint)
-                    paint.color = 0xffe6c99f.toInt()
-                    paint.strokeWidth = 0.65f
-                    canvas.drawOval(x + 1.2f, y + 0.65f, x + 5.8f, y + 2.15f, paint)
+                    paint.color = 0xffb9875d.toInt()
+                    paint.strokeWidth = 0.35f
+                    canvas.drawOval(x, y, x + 6f, y + 2.2f, paint)
                 }
                 paint.style = Paint.Style.FILL
             }
