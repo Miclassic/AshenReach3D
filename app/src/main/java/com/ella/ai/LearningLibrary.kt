@@ -43,10 +43,10 @@ class LearningLibrary(context: Context) : SQLiteOpenHelper(context.applicationCo
         val tokens = LearningTextProcessor.retrievalTokens(query)
         if (tokens.isEmpty()) return ""
         val scored = mutableListOf<Pair<Int, String>>()
-        readableDatabase.rawQuery("SELECT m.title, c.content FROM chunks c JOIN materials m ON m.id=c.material_id", null).use { cursor ->
+        readableDatabase.rawQuery("SELECT m.title, m.source, c.content FROM chunks c JOIN materials m ON m.id=c.material_id", null).use { cursor ->
             while (cursor.moveToNext()) {
-                val title = cursor.getString(0); val chunk = cursor.getString(1)
-                val haystackTokens = LearningTextProcessor.allTokens(title + " " + chunk)
+                val title = cursor.getString(0); val source = cursor.getString(1); val chunk = cursor.getString(2)
+                val haystackTokens = LearningTextProcessor.allTokens(title + " " + source + " " + chunk)
                 val score = tokens.count { queryToken ->
                     haystackTokens.any { contentToken ->
                         contentToken == queryToken ||
@@ -54,7 +54,7 @@ class LearningLibrary(context: Context) : SQLiteOpenHelper(context.applicationCo
                                 (contentToken.startsWith(queryToken) || queryToken.startsWith(contentToken)))
                     }
                 }
-                if (score > 0) scored.add(score to "Источник: $title\n$chunk")
+                if (score > 0) scored.add(score to "Источник: $title\nURL: $source\n$chunk")
             }
         }
         val selected = scored.sortedByDescending { it.first }.take(limit.coerceIn(1, 6))
@@ -110,8 +110,19 @@ object LearningTextProcessor {
     )
     fun tokens(text: String): List<String> = text.lowercase(Locale.ROOT)
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").split(" ").filter { it.length >= 3 }.distinct().take(24)
+    private val retrievalSynonyms = mapOf(
+        "глаз" to listOf("eye", "eyes"), "глаза" to listOf("eye", "eyes"),
+        "человеческого" to listOf("human"), "роговица" to listOf("cornea"),
+        "радужка" to listOf("iris"), "зрачок" to listOf("pupil"),
+        "веки" to listOf("eyelids"), "веко" to listOf("eyelid"),
+        "склера" to listOf("sclera"), "анатомия" to listOf("anatomy"),
+        "топология" to listOf("topology"), "нормали" to listOf("normals"),
+        "геометрия" to listOf("geometry"), "сетка" to listOf("mesh")
+    )
     fun retrievalTokens(text: String): List<String> = tokens(text)
         .filterNot { it in retrievalStopWords || it == "3d" || it == "3д" }
+        .flatMap { token -> listOf(token) + retrievalSynonyms[token].orEmpty() }
+        .distinct()
     fun allTokens(text: String): Set<String> = text.lowercase(Locale.ROOT)
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").split(" ")
         .filter { it.length >= 3 }.toSet()

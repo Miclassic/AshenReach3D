@@ -1796,8 +1796,18 @@ class MainActivity : Activity() {
                 var reviewImageBase64: String? = null
                 val userMessage = JSONObject().put("role", "user")
                 val agentMemory = AgentMemory(this@MainActivity)
+                val learningLibrary = LearningLibrary(this@MainActivity)
+                val acquiredKnowledge = if (!isViewportReview && ImageSceneActionPolicy.isModelingPrompt(prompt)) {
+                    try { KnowledgeAcquisition.acquire(prompt, learningLibrary) } catch (_: Exception) { null }
+                } else null
+                if (acquiredKnowledge != null) runOnUiThread {
+                    appendLiveActivityLog(
+                        "АВТОМАТИЧЕСКОЕ ПОПОЛНЕНИЕ БАЗЫ ЗНАНИЙ",
+                        "поиск=${acquiredKnowledge.query} · найдено страниц=${acquiredKnowledge.fetched} · сохранено новых=${acquiredKnowledge.stored} · символов=${acquiredKnowledge.characters} · источники=${acquiredKnowledge.sources.joinToString(" | ").take(900)}"
+                    )
+                }
                 val memoryContext = if (isViewportReview || imageModelingRequest) "" else try { agentMemory.recall(prompt) } catch (_: Exception) { "" }
-                val learningContext = if (isViewportReview) "" else try { LearningLibrary(this@MainActivity).recall(prompt) } catch (_: Exception) { "" }
+                val learningContext = if (isViewportReview) "" else try { learningLibrary.recall(prompt) } catch (_: Exception) { "" }
                 val sceneContext = if (isViewportReview || imageModelingRequest) "" else currentSceneContext(prompt)
                 val multiViewPanelCount = if (imageForRequest != null && imageForModel != null) {
                     MultiViewSheetLayout.panelCount(prompt, imageForModel.width, imageForModel.height)

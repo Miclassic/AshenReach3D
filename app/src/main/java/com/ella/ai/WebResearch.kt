@@ -142,6 +142,8 @@ object WebResearch {
         }.take(12_000)
     }
 
+    internal fun fetchPageForLearning(address: String): String? = fetchPage(address)
+
     private fun fetchPage(address: String): String? {
         val url = try { URL(address) } catch (_: Exception) { return null }
         if (url.protocol != "https") return null
