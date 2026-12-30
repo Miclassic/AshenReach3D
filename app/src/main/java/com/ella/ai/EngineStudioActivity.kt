@@ -1152,6 +1152,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
                 }
             }
+            // Resolve tiny assembly gaps from actual generated mesh bounds before native upload.
+            // This is shape-agnostic and only adjusts near-touching parts inside one assembly.
+            val jointFixes = AssemblyJointResolver.resolve(actions, preparedMeshes)
+            if (jointFixes > 0) {
+                appendLiveActivityLog("СТЫКОВКА ДЕТАЛЕЙ", "Автоматически скорректировано соединений: $jointFixes")
+            }
             beginEdit()
             var applied = 0
             val appliedActionIndexes = mutableSetOf<Int>()
