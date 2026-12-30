@@ -43,7 +43,7 @@ class ImageSceneActionPolicyTest {
 
     @Test
     fun creationIntentWinsWhenPromptAlsoMentionsVisualReview() {
-        val mixedPrompt = "Создай полноценную 3D-модель персонажа по фото. Затем сравни референс и viewport."
+        val mixedPrompt = "Создай полноценную 3D-модель персонажа по фото. Проведи визуальную проверку сцены по реальному кадру viewport."
         assertFalse(ImageSceneActionPolicy.isVisualReviewRequest(mixedPrompt))
         assertTrue(ImageSceneActionPolicy.isModelingRequest(
             mixedPrompt,
