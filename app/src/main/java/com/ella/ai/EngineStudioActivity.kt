@@ -1060,7 +1060,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         editability = metadata?.editability ?: "mesh",
                         massKg = metadata?.massKg,
                         centerOfMass = metadata?.centerOfMass,
-                        rigDataJson = rigDataJson
+                        // The imported rig belongs to the whole assembly; store it once
+                        // instead of duplicating potentially large animation curves per mesh.
+                        rigDataJson = rigDataJson.takeIf { index == 0 }
                     )
                     val added = NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0)
                     require(added) { "Vulkan не смог создать деталь ${obj.name}" }
@@ -1075,8 +1077,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 selectSceneObject(created.first().id, detail = true)
                 focusCameraOnCreatedObjects(created)
                 endEdit()
-                StudioDiagnostics.record(this, "GLB IMPORT", "Импортировано деталей: ${created.size}; вершин: ${created.sumOf { it.meshData?.vertexCount ?: 0 }}; треугольников: ${created.sumOf { it.meshData?.triangleCount ?: 0 }}", commit = true)
-                android.widget.Toast.makeText(this, "GLB импортирован: ${created.size} отдельных деталей", android.widget.Toast.LENGTH_LONG).show()
+                val importedRig = JSONObject(rigDataJson)
+                val rigNodeCount = importedRig.optJSONArray("nodes")?.length() ?: 0
+                val rigSkinCount = importedRig.optJSONArray("skins")?.length() ?: 0
+                val rigClipCount = importedRig.optJSONArray("animations")?.length() ?: 0
+                StudioDiagnostics.record(this, "GLB IMPORT", "Импортировано деталей: ${created.size}; вершин: ${created.sumOf { it.meshData?.vertexCount ?: 0 }}; треугольников: ${created.sumOf { it.meshData?.triangleCount ?: 0 }}; rig_nodes=$rigNodeCount; skins=$rigSkinCount; clips=$rigClipCount", commit = true)
+                android.widget.Toast.makeText(this, "GLB импортирован: ${created.size} деталей; костей/узлов: $rigNodeCount; скелетов: $rigSkinCount; анимаций: $rigClipCount", android.widget.Toast.LENGTH_LONG).show()
             } catch (error: Throwable) {
                 created.forEach { NativeEngineBridge.nativeRemoveObject(it.id) }
                 sceneObjects.removeAll(created.toSet())
