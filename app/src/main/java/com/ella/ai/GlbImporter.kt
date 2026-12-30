@@ -214,8 +214,11 @@ object GlbImporter {
             }
             Triple(mesh.copy(name=(nodeName+" · "+mesh.name).take(80),positions=pos,normals=normals),primitive.materialIndex,mesh.name)
         }
-        val height=(maxY-minY).coerceAtLeast(1e-5f)
-        val scale=2.8f/height
+        val extentX = maxX - minX
+        val extentY = maxY - minY
+        val extentZ = maxZ - minZ
+        val largestExtent = maxOf(extentX, extentY, extentZ).coerceAtLeast(1e-5f)
+        val scale = 2.8f / largestExtent
         val centerX=(minX+maxX)*0.5f;val centerY=(minY+maxY)*0.5f;val centerZ=(minZ+maxZ)*0.5f
         return transformed.map { (mesh,materialIndex,_) ->
             val normalized=mesh.copy(positions=mesh.positions.chunked(3).flatMap { listOf((it[0]-centerX)*scale,(it[1]-minY)*scale,(it[2]-centerZ)*scale) })
