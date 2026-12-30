@@ -29,6 +29,24 @@ class AssemblyJointResolverTest {
         assertTrue(abs(actions.getJSONObject(1).getDouble("y") - before) <= 0.035)
     }
 
+    @Test fun closesTwoAxisEdgeJointForChairBackAndSeat() {
+        val actions = JSONArray()
+            .put(box("seat", "chair", 0.0, 0.475, 0.0, 0.5, 0.05, 0.5))
+            .put(box("back", "chair", 0.0, 0.8, 0.275, 0.5, 0.6, 0.05))
+        val meshes = mapOf(
+            0 to ProceduralMeshFactory.fromAction(actions.getJSONObject(0)),
+            1 to ProceduralMeshFactory.fromAction(actions.getJSONObject(1))
+        )
+        val beforeY = actions.getJSONObject(1).getDouble("y")
+        val beforeZ = actions.getJSONObject(1).getDouble("z")
+        val fixes = AssemblyJointResolver.resolve(actions, meshes)
+        assertTrue("expected a detected two-axis edge joint", fixes >= 2)
+        assertTrue("backrest should overlap the seat vertically", actions.getJSONObject(1).getDouble("y") < beforeY)
+        assertTrue("backrest should overlap the seat in depth", actions.getJSONObject(1).getDouble("z") < beforeZ)
+        assertTrue(abs(actions.getJSONObject(1).getDouble("y") - beforeY) <= 0.035)
+        assertTrue(abs(actions.getJSONObject(1).getDouble("z") - beforeZ) <= 0.035)
+    }
+
     @Test fun doesNotMovePartsFromDifferentAssemblies() {
         val actions = JSONArray()
             .put(box("part-a", "assembly-a", 0.0, 0.0, 0.0, 1.0, 0.1, 0.5))
