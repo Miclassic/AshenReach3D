@@ -111,6 +111,8 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var visualCapture: Bitmap? = null
+    /** One-shot internal routing override: the automatic viewport review is read-only. */
+    @Volatile private var nextRequestIsVisualReview = false
     private var imageAttachmentButton: TextView? = null
     private val imagePickerRequestCode = 9412
     private val progressHandler by lazy { android.os.Handler(mainLooper) }
@@ -562,6 +564,10 @@ class MainActivity : Activity() {
                     "В отчёте перечисли, что совпадает, что не совпадает и что нельзя достоверно оценить. " +
                     "Не утверждай, что исправил сцену: предложи конкретную правку, если она нужна."
                 )
+                // The review includes the original creation prompt and an image, but is
+                // strictly read-only. Do not let the creation-intent regex classify it
+                // as a new image-to-3D request.
+                nextRequestIsVisualReview = true
                 sendRequest()
             } catch (error: Throwable) {
                 addMessage("Ella", "Не удалось выполнить автоматическую визуальную проверку: ${error.message ?: "ошибка чтения кадра"}.")
@@ -1250,6 +1256,8 @@ class MainActivity : Activity() {
             return
         }
         val imageForRequest = visualCapture
+        val isInternalVisualReview = nextRequestIsVisualReview
+        nextRequestIsVisualReview = false
 
         // Route explicit engineering diagnostics locally; do not rely on free-form model actions.
         val shouldDispatchAutonomously = try {
@@ -1343,7 +1351,17 @@ class MainActivity : Activity() {
         )
         appendLiveActivityLog("СТАРТ", if (imageForRequest != null) "Получено изображение для анализа." else "Сообщение принято.")
         val visualAnalysis = imageForRequest != null
-        val imageModelingRequest = imageForRequest != null && ImageSceneActionPolicy.isModelingPrompt(prompt)
+        val imageModelingRequest = imageForRequest != null &&
+            ImageSceneActionPolicy.isModelingRequest(prompt, isInternalVisualReview)
+        appendLiveActivityLog(
+            "РЕЖИМ ЗАПРОСА",
+            when {
+                isInternalVisualReview -> "visual_review · только чтение; генерация и применение scene_actions запрещены"
+                imageModelingRequest -> "image_to_3d · генерация геометрии разрешена"
+                visualAnalysis -> "image_analysis · анализ изображения без применения геометрии"
+                else -> "text · обычный запрос"
+            }
+        )
         status.text = if (visualAnalysis) "Изучаю изображение…" else "Анализирую запрос…"
         if (visualAnalysis) beginScan()
         worker.execute {
