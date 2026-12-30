@@ -141,9 +141,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
 
     /** Retrieves only multi-source verified facts and explicitly user-confirmed preferences. */
     fun recall(query: String, limit: Int = 8): String {
-        val tokens = query.lowercase(Locale.ROOT)
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-            .split(" ").filter { it.length >= 2 }.distinct().take(12)
+        val tokens = MemoryTextMatcher.tokens(query).take(12).toSet()
         if (tokens.isEmpty()) return ""
         val rows = readableDatabase.rawQuery(
             "SELECT id, category, content, sources, confidence FROM knowledge WHERE status='verified' ORDER BY confidence DESC, use_count DESC LIMIT 300",
@@ -153,8 +151,7 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context.applicationContex
         rows.use {
             while (it.moveToNext()) {
                 val entry = Entry(it.getLong(0), it.getString(1), it.getString(2), it.getString(3), it.getDouble(4), "verified")
-                val haystack = (entry.category + " " + entry.content).lowercase(Locale.ROOT)
-                val score = tokens.count { token -> haystack.contains(token) }
+                val score = MemoryTextMatcher.score(query, entry.category + " " + entry.content)
                 if (score > 0) ranked.add(score to entry)
             }
         }
