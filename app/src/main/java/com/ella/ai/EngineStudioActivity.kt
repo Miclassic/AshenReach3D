@@ -1346,11 +1346,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         quality.normalOrientationErrors, quality.boundaryEdges, quality.nonManifoldEdges,
                         material.ifBlank { "default" }
                     )
-                    if (physics.massKg != null || physics.centerOfMass != null) {
-                        meshQaEntries += "PHYSICS " + item.optString("name", builtMesh.name) +
-                            ": mass_kg=" + (physics.massKg?.toString() ?: "unknown") +
-                            " center_of_mass_local_m=" + (physics.centerOfMass?.toString() ?: "unknown")
-                    }
                     preparedMeshes[index] = builtMesh
                 } catch (error: Throwable) {
                     meshFailureReasons[index] = (error.message ?: error.javaClass.simpleName)
@@ -1387,6 +1382,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     dimensions[0], dimensions[1], dimensions[2], quality.boundsMin, quality.boundsMax,
                     quality.triangleCount, quality.normalOrientationErrors, quality.boundaryEdges, quality.nonManifoldEdges
                 )
+                val physics = PartPhysicsMetadata.fromAction(item)
+                if (physics.massKg != null || physics.centerOfMass != null) {
+                    meshQaEntries += "PHYSICS " + item.optString("name", builtMesh.name) +
+                        ": mass_kg=" + (physics.massKg?.toString() ?: "unknown") +
+                        " center_of_mass_local_m=" + (physics.centerOfMass?.toString() ?: "unknown")
+                }
             }
             if (meshQaEntries.isNotEmpty()) {
                 StudioDiagnostics.record(this, "MESH QA", meshQaEntries.joinToString("\n").take(6000))
