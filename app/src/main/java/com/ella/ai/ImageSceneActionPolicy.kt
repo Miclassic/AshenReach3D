@@ -11,6 +11,11 @@ object ImageSceneActionPolicy {
 
     fun isModelingPrompt(prompt: String): Boolean = modelingIntent.containsMatchIn(prompt)
 
+    /** Internal viewport reviews are always read-only, even when their quoted scene
+     * description contains creation words and the review image is attached. */
+    fun isModelingRequest(prompt: String, isVisualReview: Boolean = false): Boolean =
+        !isVisualReview && isModelingPrompt(prompt)
+
     fun shouldApplySceneActions(hasUserImage: Boolean, imageModelingRequest: Boolean): Boolean =
         !hasUserImage || imageModelingRequest
 }
