@@ -15,15 +15,24 @@ object ProceduralMeshFactory {
     fun fromAction(action: JSONObject): MeshData {
         val name = action.optString("name", "Procedural mesh").take(80)
         val type = action.optString("shape", "rounded_box").lowercase()
+        val artDirection = resolveActionArtDirection(action)
         val mesh = when (type) {
-            "box", "rounded_box", "beveled_box" -> roundedBox(
-                name,
-                action.optDouble("width", 1.0).toFloat(),
-                action.optDouble("height", 1.0).toFloat(),
-                action.optDouble("depth", 1.0).toFloat(),
-                action.optDouble("bevel", if (type == "box") 0.0 else 0.08).toFloat(),
-                action.optInt("segments", 3)
-            )
+            "box", "rounded_box", "beveled_box" -> {
+                val requestedBevel = action.optDouble("bevel", if (type == "box") 0.0 else 0.08).toFloat()
+                val bevel = when (artDirection?.string("edge_policy")) {
+                    "hard" -> 0f
+                    "chamfer_broad" -> requestedBevel * 1.5f
+                    else -> requestedBevel
+                }
+                roundedBox(
+                    name,
+                    action.optDouble("width", 1.0).toFloat(),
+                    action.optDouble("height", 1.0).toFloat(),
+                    action.optDouble("depth", 1.0).toFloat(),
+                    bevel,
+                    action.optInt("segments", 3)
+                )
+            }
             "ellipsoid" -> ellipsoid(
                 name,
                 action.optDouble("radius_x", action.optDouble("width", 1.0) / 2.0).toFloat(),
@@ -114,6 +123,26 @@ object ProceduralMeshFactory {
             "Mesh exceeds editor limits (65,536 vertices / 32,768 indices)"
         }
         return uvMesh
+    }
+
+    /**
+     * Optional action contract:
+     * "art_direction": {
+     *   "profile": { ... Ella Art Direction profile v0.2.0 ... },
+     *   "category": "prop|character|environment",
+     *   "overrides": { ... optional per-asset values ... }
+     * }
+     */
+    private fun resolveActionArtDirection(action: JSONObject): ArtDirectionProfile.Resolved? {
+        val config = action.optJSONObject("art_direction") ?: return null
+        val profile = config.optJSONObject("profile")
+            ?: error("art_direction.profile must contain an Ella Art Direction profile object")
+        val category = config.optString("category", "")
+        val overrides = config.optJSONObject("overrides") ?: JSONObject()
+        return ArtDirectionProfile.resolve(profile.toString(), category, overrides) { message ->
+            // The caller can retain this diagnostic in the action report without affecting geometry.
+            action.optJSONArray("diagnostics")?.put(message)
+        }
     }
 
     /** Reorients the lathe's local +Y revolution axis without changing its topology or UVs. */
