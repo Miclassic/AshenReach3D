@@ -61,4 +61,13 @@ class ArtDirectionProfileTest {
             // Expected missing/invalid required value.
         }
     }
+    @Test fun propCategoryCanOverrideSharedEdgePolicy() {
+        val value = profile()
+        value.getJSONObject("categories").put("prop",
+            JSONObject().put("edge_policy", "chamfer_broad").put("thickness_bias", 1.08))
+        val resolved = ArtDirectionProfile.resolve(value.toString(), "prop")
+        assertEquals("chamfer_broad", resolved.string("edge_policy"))
+        assertEquals(1.08f, resolved.number("thickness_bias"), 0.0001f)
+    }
+
 }
