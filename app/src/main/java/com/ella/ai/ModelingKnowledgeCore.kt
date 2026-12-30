@@ -21,7 +21,7 @@ object ModelingKnowledgeCore {
             "Осесимметричные детали строй вращением профиля (lathe), задавая радиус по высоте; профиль должен описывать сужение, расширение и переходы."),
         Rule("extrusion-profile", "geometry", setOf("extrude", "экструз", "контур", "пластина", "панель", "силуэт", "profile"), 7,
             "Деталь с характерным плоским контуром создавай экструзией корректного непересекающегося профиля; проверяй выпуклость там, где алгоритм её требует."),
-        Rule("bevel-hard-surface", "geometry", setOf("bevel", "фаска", "hard", "surface", "край", "кромка", "металл", "дерево"), 8,
+        Rule("bevel-hard-surface", "geometry", setOf("bevel", "фаска", "фасками", "hard", "surface", "край", "кромка", "металл", "дерево"), 8,
             "Фаска должна соответствовать масштабу детали и иметь достаточно сегментов для силуэта. Не используй фаску как замену конструктивным деталям и правильным пропорциям."),
         Rule("composition-parts", "assembly", setOf("part", "деталь", "сборка", "assembly", "объект", "object", "редактируем", "иерархия", "component"), 10,
             "Составную модель разделяй на именованные детали со стабильными идентификаторами, локальными трансформациями и родительской сборкой; не объединяй независимо редактируемые части."),
@@ -57,7 +57,7 @@ object ModelingKnowledgeCore {
 
     private fun tokens(value: String): Set<String> = value.lowercase(Locale.ROOT)
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-        .split(" ").filter { it.length >= 3 && it !in stopWords }.toSet()
+        .split(" ").filter { it.length >= 2 && it !in stopWords }.toSet()
 
     /** Returns relevant bounded facts without network access or a model call. */
     fun contextFor(query: String, limit: Int = 8): String {
