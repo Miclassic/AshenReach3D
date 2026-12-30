@@ -239,6 +239,38 @@ class ProceduralModelingTest {
         assertEquals(-0.5f, report.boundsMin[0], 1e-4f)
         assertEquals(0.5f, report.boundsMax[2], 1e-4f)
     }
+    @Test fun rejectsMalformedArtDirectionActionInsteadOfSilentlyIgnoringIt() {
+        val base = org.json.JSONObject().put("shape", "rounded_box")
+            .put("width", 1.0).put("height", 1.0).put("depth", 1.0)
+
+        val scalarConfig = org.json.JSONObject(base.toString()).put("art_direction", "ella.painterly")
+        assertActionRejected(scalarConfig)
+
+        val unknownField = org.json.JSONObject(base.toString()).put("art_direction",
+            org.json.JSONObject().put("profile", validArtDirectionProfile())
+                .put("category", "prop").put("debug", true))
+        assertActionRejected(unknownField)
+
+        val scalarOverrides = org.json.JSONObject(base.toString()).put("art_direction",
+            org.json.JSONObject().put("profile", validArtDirectionProfile())
+                .put("category", "prop").put("overrides", "hard"))
+        assertActionRejected(scalarOverrides)
+    }
+
+    private fun validArtDirectionProfile() = org.json.JSONObject()
+        .put("profile_id", "ella.painterly").put("version", "0.2.0")
+        .put("units", org.json.JSONObject().put("length", "m").put("up", "+Y").put("color_space", "linear_srgb"))
+        .put("core", org.json.JSONObject()).put("categories", org.json.JSONObject()).put("seed", 730142)
+
+    private fun assertActionRejected(action: org.json.JSONObject) {
+        try {
+            ProceduralMeshFactory.fromAction(action)
+            fail("Malformed art_direction must be rejected")
+        } catch (_: IllegalArgumentException) {
+        } catch (_: IllegalStateException) {
+        }
+    }
+
     @Test fun artDirectionHardEdgePolicyDisablesRequestedBevel() {
         val profile = org.json.JSONObject()
             .put("profile_id", "ella.painterly").put("version", "0.2.0")
