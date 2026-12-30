@@ -50,11 +50,11 @@ object GlbImporter {
         }
         fun componentSize(type: Int) = when(type) { 5120,5121 -> 1; 5122,5123 -> 2; 5125,5126 -> 4; else -> error("Unsupported accessor componentType $type") }
         fun componentValue(at: Int, type: Int, normalized: Boolean): Float {
-            val v = when(type) {
-                5120 -> bin[at].toInt()
-                5121 -> bin[at].toInt() and 255
-                5122 -> bin.let { ByteBuffer.wrap(it,at,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() }
-                5123 -> bin.let { ByteBuffer.wrap(it,at,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 65535 }
+            val v: Float = when(type) {
+                5120 -> bin[at].toInt().toFloat()
+                5121 -> (bin[at].toInt() and 255).toFloat()
+                5122 -> bin.let { ByteBuffer.wrap(it,at,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt().toFloat() }
+                5123 -> bin.let { (ByteBuffer.wrap(it,at,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 65535).toFloat() }
                 5125 -> bin.let { ByteBuffer.wrap(it,at,4).order(ByteOrder.LITTLE_ENDIAN).int.toLong().and(0xffffffffL).toFloat() }
                 5126 -> bin.let { ByteBuffer.wrap(it,at,4).order(ByteOrder.LITTLE_ENDIAN).float }
                 else -> error("Unsupported component type")
