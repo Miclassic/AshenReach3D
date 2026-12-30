@@ -41,4 +41,31 @@ class ImageSceneActionPolicyTest {
         assertTrue(ImageSceneActionPolicy.isModelingRequest("Создай 3D модель из фото"))
     }
 
+    @Test
+    fun creationIntentWinsWhenPromptAlsoMentionsVisualReview() {
+        val mixedPrompt = "Создай полноценную 3D-модель персонажа по фото. Затем сравни референс и viewport."
+        assertFalse(ImageSceneActionPolicy.isVisualReviewRequest(mixedPrompt))
+        assertTrue(ImageSceneActionPolicy.isModelingRequest(
+            mixedPrompt,
+            ImageSceneActionPolicy.isVisualReviewRequest(mixedPrompt)
+        ))
+    }
+
+    @Test
+    fun explicitReviewWithoutCreationIntentIsReadOnly() {
+        val reviewPrompt = "Проведи визуальную проверку сцены по реальному кадру viewport."
+        assertTrue(ImageSceneActionPolicy.isVisualReviewRequest(reviewPrompt))
+        assertFalse(ImageSceneActionPolicy.isModelingRequest(
+            reviewPrompt,
+            ImageSceneActionPolicy.isVisualReviewRequest(reviewPrompt)
+        ))
+    }
+
+    @Test
+    fun internalReviewOverridesQuotedCreationDescription() {
+        val reviewPrompt = "Проведи визуальную проверку сцены. Исходное описание: Создай полноценную 3D-модель персонажа."
+        assertTrue(ImageSceneActionPolicy.isVisualReviewRequest(reviewPrompt, true))
+        assertFalse(ImageSceneActionPolicy.isModelingRequest(reviewPrompt, true))
+    }
+
 }

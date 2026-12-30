@@ -11,8 +11,15 @@ object ImageSceneActionPolicy {
 
     fun isModelingPrompt(prompt: String): Boolean = modelingIntent.containsMatchIn(prompt)
 
-    /** Internal viewport reviews are always read-only, even when their quoted scene
-     * description contains creation words and the review image is attached. */
+    private val visualReviewIntent = Regex(
+        "(?iu)(визуальн[а-яё]*\\s+провер[а-яё]*\\s+сцен|проверь[а-яё]*\\s+сцен[а-яё]*.*(?:кадр|viewport|изображен)|visual\\s+review|review\\s+(?:the\\s+)?scene)"
+    )
+
+    /** Internal reviews are authoritative. For user requests, an explicit creation
+     * intent wins over review wording that may appear in the same prompt. */
+    fun isVisualReviewRequest(prompt: String, isInternalVisualReview: Boolean = false): Boolean =
+        isInternalVisualReview || (!isModelingPrompt(prompt) && visualReviewIntent.containsMatchIn(prompt))
+
     fun isModelingRequest(prompt: String, isVisualReview: Boolean = false): Boolean =
         !isVisualReview && isModelingPrompt(prompt)
 
