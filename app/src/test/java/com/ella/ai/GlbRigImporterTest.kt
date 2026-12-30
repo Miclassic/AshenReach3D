@@ -67,6 +67,45 @@ class GlbRigImporterTest {
         assertEquals(0, clip.channels.single().targetNode)
     }
 
+    private fun skinnedMeshGlb(jointIndex: Int = 1): ByteArray {
+        val binary = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
+            .put(jointIndex.toByte()).put(0).put(0).put(0)
+            .putFloat(0.25f).putFloat(0.75f).putFloat(0f).putFloat(0f).array()
+        val json = JSONObject()
+            .put("asset", JSONObject().put("version", "2.0"))
+            .put("buffers", JSONArray().put(JSONObject().put("byteLength", binary.size)))
+            .put("bufferViews", JSONArray()
+                .put(JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 4))
+                .put(JSONObject().put("buffer", 0).put("byteOffset", 4).put("byteLength", 16)))
+            .put("accessors", JSONArray()
+                .put(JSONObject().put("bufferView", 0).put("componentType", 5121).put("count", 1).put("type", "VEC4"))
+                .put(JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", 1).put("type", "VEC4")))
+            .put("nodes", JSONArray()
+                .put(JSONObject().put("name", "Root").put("children", JSONArray().put(1)))
+                .put(JSONObject().put("name", "SkinnedBody").put("mesh", 0).put("skin", 0)))
+            .put("skins", JSONArray().put(JSONObject().put("name", "Body").put("skeleton", 0)
+                .put("joints", JSONArray().put(0).put(1))))
+            .put("meshes", JSONArray().put(JSONObject().put("name", "BodyMesh").put("primitives", JSONArray()
+                .put(JSONObject().put("attributes", JSONObject().put("JOINTS_0", 0).put("WEIGHTS_0", 1))))))
+        return glb(json, binary)
+    }
+
+    @Test fun importsFourJointIndicesAndNormalizesVertexWeights() {
+        val binding = GlbRigImporter.read(skinnedMeshGlb()).meshSkinBindings.single()
+        assertEquals(1, binding.nodeIndex)
+        assertEquals(0, binding.meshIndex)
+        assertEquals(0, binding.skinIndex)
+        assertEquals(0, binding.primitiveIndex)
+        assertEquals(listOf(1, 0, 0, 0), binding.influences.single().joints)
+        assertEquals(1f, binding.influences.single().weights.sum(), 0.0001f)
+        assertEquals(0.25f, binding.influences.single().weights[0], 0.0001f)
+        assertEquals(0.75f, binding.influences.single().weights[1], 0.0001f)
+    }
+
+    @Test fun rejectsSkinVertexReferencingMissingJoint() {
+        assertRejected(skinnedMeshGlb(jointIndex = 2))
+    }
+
     @Test fun rejectsDuplicateJointAndInvalidHierarchy() {
         val duplicate = rigJson()
         duplicate.getJSONArray("skins").getJSONObject(0).put("joints", JSONArray().put(0).put(0))
