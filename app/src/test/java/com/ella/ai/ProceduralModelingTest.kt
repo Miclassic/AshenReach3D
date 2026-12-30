@@ -203,6 +203,23 @@ class ProceduralModelingTest {
         assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
     }
 
+    @Test fun loftNormalizesClockwiseProfilesAndAppliesSectionOffsets() {
+        val clockwise = listOf(
+            0.5f to 0.5f, 0.5f to -0.5f, -0.5f to -0.5f, -0.5f to 0.5f
+        )
+        val mesh = ProceduralMeshFactory.loft("offset loft", clockwise, listOf(
+            listOf(-1f, 1f, 1f, 0f, 0f),
+            listOf(1f, 0.5f, 0.75f, 0.2f, -0.1f)
+        ))
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.normalOrientationErrors)
+        assertEquals(-1f, report.boundsMin[2], 1e-5f)
+        assertEquals(1f, report.boundsMax[2], 1e-5f)
+        assertEquals(0.7f, report.boundsMax[0], 1e-5f)
+    }
+
     @Test fun loftRejectsCrossingOrUnorderedSections() {
         val profile = listOf(-0.5f to -0.5f, 0.5f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f)
         try {
