@@ -2842,12 +2842,14 @@ class MainActivity : Activity() {
         val library = LearningLibrary(this)
         val titles = library.titles()
         val message = buildString {
+            appendLine("Встроенные инженерные правила: ${ModelingKnowledgeCore.ruleCount()}")
             appendLine("Материалы: ${library.materialCount()}")
             appendLine("Фрагменты для поиска: ${library.chunkCount()}")
             appendLine("Объём текста: ${library.totalCharacters()} символов")
             appendLine()
             appendLine("Материалы хранятся локально на телефоне. Элла подбирает подходящие фрагменты к запросам и использует их как справочный контекст.")
             appendLine("Это локальная база знаний, а не обучение весов нейросети. Исходные документы не отправляются автоматически в облако.")
+            appendLine("Встроенные правила доступны без сети; автономная генерация произвольных моделей без внешнего планировщика пока не реализована.")
             if (titles.isNotEmpty()) { appendLine(); appendLine("Последние материалы:"); titles.take(12).forEach { appendLine("• $it") } }
         }
         android.app.AlertDialog.Builder(this).setTitle("Обучение Ella AI").setMessage(message)
