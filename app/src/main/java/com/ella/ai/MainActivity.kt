@@ -1900,7 +1900,12 @@ class MainActivity : Activity() {
 Поддерживаемые shape: rounded_box, beveled_box, box (width,height,depth,bevel,segments); ellipsoid (radius_x,radius_y,radius_z,segments,rings); torus (major_radius,minor_radius,segments,tube_segments); lathe (profile=[[radius,y],...],segments); sweep/smooth_sweep (path=[[x,y,z],...],radius,segments); extrude (profile=[[x,y],...],depth). Материалы: wood, wall, fabric, metal, brass, ivory, green, red, blue, white, black, yellow, purple, orange, pink, brown, gray, silver, gold, teal, cream, glow.
 Сопоставь ракурсы одного объекта и создай одну сборку, не отдельную модель для каждого вида. Не создавай плоскую картинку, случайные кубы или заглушку. Держи JSON компактным: не добавляй normals, UV и вершины — их генерирует движок. Невидимые детали можно восстановить как допущения. Пустой scene_actions допустим только если объект нельзя определить или представить доступными формами. Не заявляй о создании, если массив пустой."""
                 } else system
-                val requestSystem = if (!isViewportReview && learningContext.isNotBlank()) requestSystemBase + "\n\n" + learningContext else requestSystemBase
+                val modelingCoreContext = if (isViewportReview) "" else ModelingKnowledgeCore.contextFor(prompt)
+                val requestSystem = buildString {
+                    append(requestSystemBase)
+                    if (modelingCoreContext.isNotBlank()) append("\n\n").append(modelingCoreContext)
+                    if (!isViewportReview && learningContext.isNotBlank()) append("\n\n").append(learningContext)
+                }
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", requestSystem))
                 if (!isViewportReview && !imageModelingRequest) {
                     val history = recentConversationMessages()
