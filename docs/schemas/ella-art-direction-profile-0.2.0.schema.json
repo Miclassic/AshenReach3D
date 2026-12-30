@@ -50,24 +50,28 @@
             "hard",
             "chamfer_soft",
             "chamfer_broad"
-          ]
+          ],
+          "default": "chamfer_soft"
         },
         "thickness_bias": {
           "type": "number",
           "minimum": 0.5,
-          "maximum": 2
+          "maximum": 2,
+          "default": 1
         },
         "palette": {
           "enum": [
             "muted_warm_cold",
             "earth_muted",
             "custom"
-          ]
+          ],
+          "default": "muted_warm_cold"
         },
         "wear_intensity": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1,
+          "default": 0.35
         }
       }
     },
@@ -82,22 +86,26 @@
             "head_to_body": {
               "type": "number",
               "minimum": 4,
-              "maximum": 10
+              "maximum": 10,
+              "default": 6.7
             },
             "hand_scale": {
               "type": "number",
               "minimum": 0.75,
-              "maximum": 1.5
+              "maximum": 1.5,
+              "default": 1
             },
             "face_planes": {
               "enum": [
                 "planar_sculpt",
                 "soft_planes",
                 "graphic_planes"
-              ]
+              ],
+              "default": "planar_sculpt"
             },
             "silhouette_first": {
-              "type": "boolean"
+              "type": "boolean",
+              "default": true
             }
           }
         },
@@ -108,7 +116,8 @@
             "weathering": {
               "type": "number",
               "minimum": 0,
-              "maximum": 1
+              "maximum": 1,
+              "default": 0.5
             }
           }
         },
@@ -119,14 +128,16 @@
             "thickness_bias": {
               "type": "number",
               "minimum": 0.5,
-              "maximum": 2
+              "maximum": 2,
+              "default": 1
             },
             "edge_policy": {
               "enum": [
                 "hard",
                 "chamfer_soft",
                 "chamfer_broad"
-              ]
+              ],
+              "default": "chamfer_soft"
             }
           }
         }
