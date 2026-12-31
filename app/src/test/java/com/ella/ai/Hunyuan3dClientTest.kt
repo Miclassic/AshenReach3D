@@ -9,11 +9,19 @@ class Hunyuan3dClientTest {
     @Test fun payloadMatchesTencentShapeGenerationSignature() {
         val payload = Hunyuan3dClient.buildPayload(JSONObject().put("path", "tmp/input.png"))
         val data = payload.getJSONArray("data")
-        assertEquals(13, data.length())
+        assertEquals(7, data.length())
+        assertEquals(JSONObject.NULL, data.get(0))
         assertEquals("tmp/input.png", data.getJSONObject(1).getString("path"))
-        assertEquals(30, data.getInt(6))
-        assertEquals(256, data.getInt(9))
-        assertEquals(true, data.getBoolean(10))
+        assertEquals(50, data.getInt(2))
+        assertEquals(5.5, data.getDouble(3), 0.0)
+        assertEquals(1234, data.getInt(4))
+        assertEquals(256, data.getInt(5))
+        assertEquals(true, data.getBoolean(6))
+    }
+
+    @Test fun usesGradioFourRoutesFromTencentSpaceRuntime() {
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/upload", Hunyuan3dClient.uploadEndpoint())
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/run/shape_generation", Hunyuan3dClient.predictEndpoint())
     }
 
     @Test fun validatesGlbHeaderAndDeclaredLength() {
