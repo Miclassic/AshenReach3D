@@ -33,7 +33,7 @@ class GlbSkinningSourceDataTest {
             MeshData(positions=listOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f), indices=listOf(0,1,2)),
             identity(), identity()
         ).toJsonString()
-        val malformed = source.replace("\"nodeWorldMatrix\":[1.0,0.0,0.0,0.0,1.0", "\"nodeWorldMatrix\":[1.0")
+        val malformed = JSONObject(source).put("nodeWorldMatrix", JSONArray().put(1)).toString()
         try {
             GlbSkinningSourceData.fromJsonString(malformed)
             throw AssertionError("Expected malformed matrix to be rejected")
@@ -41,7 +41,7 @@ class GlbSkinningSourceDataTest {
         } catch (_: org.json.JSONException) {
         }
         try {
-            GlbSkinningSourceData.fromJsonString(source.replace("\"version\":1", "\"version\":9"))
+            GlbSkinningSourceData.fromJsonString(JSONObject(source).put("version", 9).toString())
             throw AssertionError("Expected unsupported version to be rejected")
         } catch (_: IllegalArgumentException) {
         }
