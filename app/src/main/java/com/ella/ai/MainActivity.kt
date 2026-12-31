@@ -3041,12 +3041,14 @@ class MainActivity : Activity() {
             .setPositiveButton("Сохранить") { _, _ ->
                 val groqValue = groqKey.text.toString().trim()
                 val openRouterValue = openRouterKey.text.toString().trim()
-                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putString("huggingface_token", huggingFaceToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
+                val huggingFaceValue = huggingFaceToken.text.toString().trim()
+                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putString("huggingface_token", huggingFaceValue).putBoolean("event_sounds", eventSounds.isChecked).apply()
                 status.text = when {
                     groqValue.isNotBlank() && openRouterValue.isNotBlank() -> "Groq + OpenRouter сохранены · резервирование включено"
                     groqValue.isNotBlank() -> "Ключ Groq сохранён на устройстве"
                     openRouterValue.isNotBlank() -> "Ключ OpenRouter сохранён на устройстве"
-                    else -> "Добавь ключ Groq или OpenRouter для подключения ИИ"
+                    huggingFaceValue.isNotBlank() -> "Hugging Face token сохранён · генерация 3D по изображению доступна"
+                    else -> "Добавь ключ Groq/OpenRouter или Hugging Face для нужных функций"
                 }
             }.setNegativeButton("Отмена", null).show()
     }
