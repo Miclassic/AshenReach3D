@@ -172,6 +172,7 @@ std::vector<SceneObject> g_sceneObjects = {
 };
 int g_selectedObjectId = 102;
 std::vector<int> g_selectedObjectIds = {102};
+int g_lastPickedTriangleIndex = -1;
 int g_contactObjectId = -1;
 // One local lamp light for the room demo. Access is protected by g_sceneMutex.
 bool g_pointLightEnabled = false;
@@ -1111,7 +1112,7 @@ Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat nd
         for(int type=0;type<4;++type) meshes[static_cast<size_t>(type)]=buildPrimitiveMesh(type);
         return meshes;
     }();
-    float closest=1.0e30f; int pickedId=-1;
+    float closest=1.0e30f; int pickedId=-1; int pickedTriangleIndex=-1;
     for(const auto& object:objects) {
         const auto& t=object.transform;
         const float cx=std::cos(t.rotationX),sx=std::sin(t.rotationX);
@@ -1130,7 +1131,8 @@ Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat nd
         const auto& mesh=object.customMesh.empty()
             ? primitiveMeshes[static_cast<size_t>(std::clamp(object.meshType,0,3))]
             : object.customMesh;
-        for(const auto& triangle:mesh) {
+        for(size_t triangleIndex=0;triangleIndex<mesh.size();++triangleIndex) {
+            const auto& triangle=mesh[triangleIndex];
             const auto& a=triangle[0].position;
             const auto& b=triangle[1].position;
             const auto& c=triangle[2].position;
@@ -1149,11 +1151,17 @@ Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat nd
             const float v=(ld[0]*qx+ld[1]*qy+ld[2]*qz)*invDet;
             if(v<0.0f||u+v>1.0f) continue;
             const float distance=(e2x*qx+e2y*qy+e2z*qz)*invDet;
-            if(distance>1.0e-5f&&distance<closest) { closest=distance; pickedId=object.id; }
+            if(distance>1.0e-5f&&distance<closest) { closest=distance; pickedId=object.id; pickedTriangleIndex=static_cast<int>(triangleIndex); }
         }
     }
-    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; g_selectedObjectIds={pickedId}; ++g_sceneRevision; }
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); g_lastPickedTriangleIndex=pickedTriangleIndex; if(pickedId>=0) { g_selectedObjectId=pickedId; g_selectedObjectIds={pickedId}; ++g_sceneRevision; } }
     return pickedId;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_ella_ai_NativeEngineBridge_nativeGetPickedTriangleIndex(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    return g_lastPickedTriangleIndex;
 }
 
 extern "C" JNIEXPORT void JNICALL
