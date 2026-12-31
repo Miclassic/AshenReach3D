@@ -1002,7 +1002,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val raw = item.optJSONObject("meshData") ?: return null
         val positionsJson = raw.optJSONArray("positions") ?: return null
         val indicesJson = raw.optJSONArray("indices") ?: return null
-        if (positionsJson.length() > 65536 * 3 || indicesJson.length() > 32768) return null
+        if (positionsJson.length() > 65536 * 3 || indicesJson.length() > 1_000_000) return null
         val positions = (0 until positionsJson.length()).map { positionsJson.optDouble(it, Double.NaN).toFloat() }
         val indices = (0 until indicesJson.length()).map { indicesJson.optInt(it, -1) }
         val normalsJson = raw.optJSONArray("normals")
@@ -1701,7 +1701,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         val target = findAgentTarget(action.optString("target")) ?: continue
                         val positionsJson = action.optJSONArray("positions") ?: continue
                         val indicesJson = action.optJSONArray("indices") ?: continue
-                        if (positionsJson.length() > 65536 * 3 || indicesJson.length() > 32768) continue
+                        if (positionsJson.length() > 65536 * 3 || indicesJson.length() > 1_000_000) continue
                         val mesh = MeshData(
                             name = action.optString("name", "Custom mesh").take(80),
                             positions = (0 until positionsJson.length()).map { positionsJson.optDouble(it, Double.NaN).toFloat() },
