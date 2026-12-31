@@ -64,7 +64,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var massKg: Float? = null,
         var centerOfMass: List<Float>? = null,
         var rigDataJson: String? = null,
-        var rigBindingIndex: Int? = null
+        var rigBindingIndex: Int? = null,
+        var skinningSourceJson: String? = null
     )
     // Start with an intentionally empty viewport. No platform, sun or demo cubes.
     private val sceneObjects = mutableListOf<StudioObject>()
@@ -1068,7 +1069,17 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         rigBindingIndex = importedRig.meshSkinBindings.indexOfFirst { binding ->
                             binding.nodeIndex == part.nodeIndex && binding.meshIndex == part.meshIndex &&
                                 binding.primitiveIndex == part.primitiveIndex
-                        }.takeIf { it >= 0 }
+                        }.takeIf { it >= 0 },
+                        skinningSourceJson = importedRig.meshSkinBindings.firstOrNull { binding ->
+                            binding.nodeIndex == part.nodeIndex && binding.meshIndex == part.meshIndex &&
+                                binding.primitiveIndex == part.primitiveIndex
+                        }?.let { binding ->
+                            require(binding.influences.size == part.sourceMesh.vertexCount) {
+                                "Количество skin-влияний не совпадает с вершинами детали ${part.mesh.name}"
+                            }
+                            GlbSkinningSourceData(part.sourceMesh, part.sourceNodeWorldMatrix,
+                                part.modelNormalizationMatrix).toJsonString()
+                        }
                     )
                     val added = NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0)
                     require(added) { "Vulkan не смог создать деталь ${obj.name}" }
@@ -2158,7 +2169,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                  .takeIf { coordinates -> coordinates.all { it.isFinite() && it in -1000f..1000f } }
                          },
                          rigDataJson = item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" },
-                         rigBindingIndex = item.optInt("rigBindingIndex", -1).takeIf { it >= 0 }
+                         rigBindingIndex = item.optInt("rigBindingIndex", -1).takeIf { it >= 0 },
+                      item.optString("skinningSourceJson", "").takeIf { it.isNotBlank() && it != "null" }
+                          ?.also { GlbSkinningSourceData.fromJsonString(it) },
+                          skinningSourceJson = item.optString("skinningSourceJson", "").takeIf { it.isNotBlank() && it != "null" }
+                              ?.also { GlbSkinningSourceData.fromJsonString(it) }
                     ))
                 }
             }
@@ -2217,6 +2232,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     } ?: JSONObject.NULL)
                     .put("rigDataJson", obj.rigDataJson ?: JSONObject.NULL)
                     .put("rigBindingIndex", obj.rigBindingIndex ?: JSONObject.NULL)
+                    .put("skinningSourceJson", obj.skinningSourceJson ?: JSONObject.NULL)
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2301,6 +2317,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     } ?: JSONObject.NULL)
                 .put("rigDataJson", obj.rigDataJson ?: JSONObject.NULL)
                 .put("rigBindingIndex", obj.rigBindingIndex ?: JSONObject.NULL)
+                    .put("skinningSourceJson", obj.skinningSourceJson ?: JSONObject.NULL)
                 .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
