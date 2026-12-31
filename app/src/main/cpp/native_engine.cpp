@@ -406,7 +406,7 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
 }
 bool createTriangleResources(Renderer& r) {
     const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; }
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; ++g_cameraRevision; }
     const auto vertices = cubeVertices(viewportAspect);
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bufferInfo.size = sizeof(Vertex) * (256u * 2048u);
@@ -973,7 +973,8 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     uint64_t cameraRevision = 0, sceneRevision = 0;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); cameraRevision = g_cameraRevision; }
     { std::lock_guard<std::mutex> lock(g_sceneMutex); sceneRevision = g_sceneRevision; }
-    if (cachedCameraRevision != cameraRevision || cachedSceneRevision != sceneRevision) {
+    const bool geometryChanged = cachedCameraRevision != cameraRevision || cachedSceneRevision != sceneRevision;
+    if (geometryChanged) {
         cachedDrawBatches.clear();
         cachedVertices = cubeVertices(viewportAspect, &cachedDrawBatches);
         cachedCameraRevision = cameraRevision;
@@ -985,14 +986,16 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
         setStatus("ОШИБКА кадра: превышена ёмкость vertex buffer до acquire");
         return JNI_FALSE;
     }
-    void* mappedVertices = nullptr;
-    if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0,
-                        sizeof(Vertex) * updatedVertices.size(), 0, &mappedVertices))) {
-        setStatus("ОШИБКА кадра: vkMapMemory vertex buffer");
-        return JNI_FALSE;
+    if (geometryChanged) {
+        void* mappedVertices = nullptr;
+        if (!ok(vkMapMemory(renderer.device, renderer.vertexMemory, 0,
+                            sizeof(Vertex) * updatedVertices.size(), 0, &mappedVertices))) {
+            setStatus("ОШИБКА кадра: vkMapMemory vertex buffer");
+            return JNI_FALSE;
+        }
+        std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
+        vkUnmapMemory(renderer.device, renderer.vertexMemory);
     }
-    std::copy(updatedVertices.begin(), updatedVertices.end(), static_cast<Vertex*>(mappedVertices));
-    vkUnmapMemory(renderer.device, renderer.vertexMemory);
     if (!syncGpuTextures(renderer)) {
         setStatus("ОШИБКА: не удалось синхронизировать GPU-текстуры");
         return JNI_FALSE;
@@ -1055,19 +1058,26 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_ella_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat yaw, jfloat pitch, jfloat zoom) {
     std::lock_guard<std::mutex> lock(g_cameraMutex);
-    g_yaw = yaw;
-    g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
-    g_zoom = std::clamp(static_cast<float>(zoom), 0.15f, 8.0f);
-    ++g_cameraRevision;
+    const float nextPitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
+    const float nextZoom = std::clamp(static_cast<float>(zoom), 0.15f, 8.0f);
+    if (g_yaw != yaw || g_pitch != nextPitch || g_zoom != nextZoom) {
+        g_yaw = yaw;
+        g_pitch = nextPitch;
+        g_zoom = nextZoom;
+        ++g_cameraRevision;
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ella_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, jfloat x, jfloat y, jfloat z) {
     std::lock_guard<std::mutex> lock(g_cameraMutex);
-    g_cameraX=std::clamp(static_cast<float>(x),-100.0f,100.0f);
-    g_cameraY=std::clamp(static_cast<float>(y),-100.0f,100.0f);
-    g_cameraZ=std::clamp(static_cast<float>(z),-100.0f,100.0f);
-    ++g_cameraRevision;
+    const float nextX=std::clamp(static_cast<float>(x),-100.0f,100.0f);
+    const float nextY=std::clamp(static_cast<float>(y),-100.0f,100.0f);
+    const float nextZ=std::clamp(static_cast<float>(z),-100.0f,100.0f);
+    if (g_cameraX != nextX || g_cameraY != nextY || g_cameraZ != nextZ) {
+        g_cameraX=nextX; g_cameraY=nextY; g_cameraZ=nextZ;
+        ++g_cameraRevision;
+    }
 }
 
 
