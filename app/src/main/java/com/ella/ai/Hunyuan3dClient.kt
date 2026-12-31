@@ -357,7 +357,8 @@ internal object Hunyuan3dClient {
         } catch (error: IOException) {
             if (URL(url).path == "/upload") {
                 throw IOException(
-                    "Этап $requestStage; передано $bytesWritten из ${body?.size ?: 0} байт.",
+                    "Этап $requestStage; передано $bytesWritten из ${body?.size ?: 0} байт; " +
+                        "${error.javaClass.simpleName}: ${error.message ?: "соединение закрыто"}.",
                     error
                 )
             }
