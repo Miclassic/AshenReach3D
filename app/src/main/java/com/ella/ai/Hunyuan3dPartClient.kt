@@ -35,10 +35,12 @@ internal object Hunyuan3dPartClient {
             ?: throw IllegalStateException("P3-SAM не вернул face_id.npy во втором выходном параметре.")
         onProgress(Hunyuan3dClient.Progress("P3SAM_DOWNLOAD", "Получаю массив меток сегментов face_id.npy."))
         val ids = parseNpyFaceIds(download(faceFile, token))
-        val count = ids.count { it >= 0 }
-        require(count > 0) { "P3-SAM не выделил ни одного треугольника." }
-        onProgress(Hunyuan3dClient.Progress("P3SAM_READY", "P3-SAM разметил " + count + " треугольников; меток частей: " + ids.filter { it >= 0 }.toSet().size + "."))
-        return Result(ids, count)
+        val labeledCount = ids.count { it >= 0 }
+        require(labeledCount > 0) { "P3-SAM не выделил ни одного треугольника." }
+        onProgress(Hunyuan3dClient.Progress("P3SAM_READY", "P3-SAM разметил " + labeledCount + " из " + ids.size +
+            " треугольников; меток частей: " + ids.filter { it >= 0 }.toSet().size +
+            ". Неразмеченные грани будут присоединены к ближайшей части по геометрии."))
+        return Result(ids, ids.size)
     }
 
     internal fun parseNpyFaceIds(bytes: ByteArray): IntArray {
