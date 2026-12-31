@@ -129,6 +129,146 @@ object GlbRigImporter {
             }).toString()
     }
 
+    /**
+     * Restores the validated, self-contained rig snapshot stored in an Ella scene.
+     * This makes imported animation data usable after the original GLB file is gone.
+     */
+    fun fromJsonString(json: String): Rig {
+        require(json.length in 2..(32 * 1024 * 1024)) { "Rig payload exceeds size limit" }
+        val root = JSONObject(json)
+        require(root.optInt("schemaVersion", -1) == 1) { "Unsupported rig payload version" }
+
+        fun floats(array: JSONArray, expected: Int? = null, max: Int = 1_048_576): List<Float> {
+            require(array.length() <= max && (expected == null || array.length() == expected)) {
+                "Rig float array has an invalid length"
+            }
+            return (0 until array.length()).map { index ->
+                array.getDouble(index).toFloat().also { require(it.isFinite()) { "Rig contains a non-finite float" } }
+            }
+        }
+        fun intArray(array: JSONArray, max: Int): List<Int> {
+            require(array.length() <= max) { "Rig integer array exceeds limit" }
+            return (0 until array.length()).map { index ->
+                array.getLong(index).also { require(it in 0..Int.MAX_VALUE.toLong()) }.toInt()
+            }
+        }
+
+        val nodesJson = root.optJSONArray("nodes") ?: JSONArray()
+        require(nodesJson.length() in 1..4096) { "Rig must contain 1–4096 nodes" }
+        val nodes = (0 until nodesJson.length()).map { index ->
+            val item = nodesJson.getJSONObject(index)
+            require(item.optInt("index", -1) == index) { "Rig node indices must be sequential" }
+            val parent = if (item.isNull("parentIndex")) null else item.getInt("parentIndex")
+            require(parent == null || parent in nodesJson.indices && parent != index) { "Rig node parent is invalid" }
+            val translation = floats(item.getJSONArray("translation"), 3)
+            val rotation = floats(item.getJSONArray("rotation"), 4)
+            val scale = floats(item.getJSONArray("scale"), 3)
+            val qLength = kotlin.math.sqrt(rotation.sumOf { (it * it).toDouble() }).toFloat()
+            require(qLength > 1e-6f) { "Rig node has a zero quaternion" }
+            Node(index, item.optString("name", "Node ${index + 1}").take(80), parent,
+                translation, rotation, scale)
+        }
+        nodes.indices.forEach { start ->
+            val visited = mutableSetOf<Int>()
+            var current: Int? = start
+            while (current != null) {
+                require(visited.add(current)) { "Cycle in restored rig hierarchy" }
+                current = nodes[current].parentIndex
+            }
+        }
+
+        val skinsJson = root.optJSONArray("skins") ?: JSONArray()
+        require(skinsJson.length() <= 64) { "Rig has too many skins" }
+        val skins = (0 until skinsJson.length()).map { index ->
+            val item = skinsJson.getJSONObject(index)
+            val joints = intArray(item.getJSONArray("joints"), 256)
+            require(joints.isNotEmpty() && joints.all { it in nodes.indices } && joints.toSet().size == joints.size) {
+                "Rig skin contains invalid joints"
+            }
+            val skeleton = if (item.isNull("skeletonRoot")) null else item.getInt("skeletonRoot")
+            require(skeleton == null || skeleton in nodes.indices) { "Rig skin skeleton root is invalid" }
+            val matricesJson = item.getJSONArray("inverseBindMatrices")
+            require(matricesJson.length() == joints.size) { "Inverse-bind matrix count mismatch" }
+            val matrices = (0 until matricesJson.length()).map { floats(matricesJson.getJSONArray(it), 16) }
+            Skin(item.optString("name", "Skin ${index + 1}").take(80), skeleton, joints, matrices)
+        }
+
+        val animationsJson = root.optJSONArray("animations") ?: JSONArray()
+        require(animationsJson.length() <= 128) { "Rig has too many animations" }
+        val animations = (0 until animationsJson.length()).map { animationIndex ->
+            val item = animationsJson.getJSONObject(animationIndex)
+            val samplersJson = item.optJSONArray("samplers") ?: JSONArray()
+            val channelsJson = item.optJSONArray("channels") ?: JSONArray()
+            require(samplersJson.length() in 1..512 && channelsJson.length() in 1..2048) {
+                "Restored animation exceeds sampler/channel limits"
+            }
+            val samplers = (0 until samplersJson.length()).map { samplerIndex ->
+                val sampler = samplersJson.getJSONObject(samplerIndex)
+                val times = floats(sampler.getJSONArray("inputTimes"), max = 262144)
+                val interpolation = sampler.optString("interpolation", "LINEAR")
+                val components = sampler.optInt("componentCount", -1)
+                val output = floats(sampler.getJSONArray("outputValues"), max = 1_048_576)
+                require(times.isNotEmpty() && times.all { it >= 0f } &&
+                    times.zipWithNext().all { it.first < it.second }) { "Restored animation times are invalid" }
+                require(interpolation in setOf("LINEAR", "STEP", "CUBICSPLINE") && components in 3..4) {
+                    "Restored animation sampler metadata is invalid"
+                }
+                val multiplier = if (interpolation == "CUBICSPLINE") 3 else 1
+                require(output.size == times.size * components * multiplier) {
+                    "Restored animation sampler output count mismatch"
+                }
+                AnimationSampler(times, output, interpolation, components)
+            }
+            val channels = (0 until channelsJson.length()).map { channelIndex ->
+                val channel = channelsJson.getJSONObject(channelIndex)
+                val samplerIndex = channel.optInt("samplerIndex", -1)
+                val targetNode = channel.optInt("targetNode", -1)
+                val path = channel.optString("path")
+                require(samplerIndex in samplers.indices && targetNode in nodes.indices &&
+                    path in setOf("translation", "rotation", "scale")) { "Restored animation channel is invalid" }
+                require(samplers[samplerIndex].componentCount == if (path == "rotation") 4 else 3) {
+                    "Restored animation channel dimension mismatch"
+                }
+                AnimationChannel(samplerIndex, targetNode, path)
+            }
+            val duration = samplers.maxOf { it.inputTimes.last() }
+            val storedDuration = item.optDouble("durationSeconds", Double.NaN).toFloat()
+            require(storedDuration.isFinite() && kotlin.math.abs(storedDuration - duration) <= 1e-4f) {
+                "Restored animation duration does not match its samplers"
+            }
+            Animation(item.optString("name", "Animation ${animationIndex + 1}").take(80),
+                samplers, channels, duration)
+        }
+
+        val bindingsJson = root.optJSONArray("meshSkinBindings") ?: JSONArray()
+        require(bindingsJson.length() <= 256) { "Rig has too many mesh skin bindings" }
+        val bindings = (0 until bindingsJson.length()).map { bindingIndex ->
+            val item = bindingsJson.getJSONObject(bindingIndex)
+            val nodeIndex = item.optInt("nodeIndex", -1)
+            val meshIndex = item.optInt("meshIndex", -1)
+            val skinIndex = item.optInt("skinIndex", -1)
+            val primitiveIndex = item.optInt("primitiveIndex", -1)
+            require(nodeIndex in nodes.indices && meshIndex >= 0 && skinIndex in skins.indices && primitiveIndex >= 0) {
+                "Restored mesh skin binding identity is invalid"
+            }
+            val influencesJson = item.optJSONArray("influences") ?: error("Skin binding has no influences")
+            require(influencesJson.length() in 1..262144) { "Skin binding vertex count exceeds limit" }
+            val influences = (0 until influencesJson.length()).map { vertex ->
+                val influence = influencesJson.getJSONObject(vertex)
+                val joints = intArray(influence.getJSONArray("joints"), 4)
+                val weights = floats(influence.getJSONArray("weights"), 4)
+                require(joints.size == 4 && joints.all { it in skins[skinIndex].joints.indices } &&
+                    weights.all { it >= 0f } && weights.sum().isFinite() && weights.sum() > 1e-8f) {
+                    "Restored vertex skin influence is invalid"
+                }
+                val total = weights.sum()
+                VertexInfluence(joints, weights.map { it / total })
+            }
+            MeshSkinBinding(nodeIndex, meshIndex, skinIndex, primitiveIndex, influences)
+        }
+        return Rig(nodes, skins, animations, bindings)
+    }
+
     fun read(bytes: ByteArray): Rig {
         require(bytes.size in 20..(64 * 1024 * 1024)) { "GLB size must be between 20 bytes and 64 MB" }
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
