@@ -292,12 +292,21 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
     const int selectedId = g_selectedObjectId;
     const std::vector<int> selectedIds = g_selectedObjectIds;
     const int contactId = g_contactObjectId;
-    std::vector<Vertex> out;out.reserve(objects.size()*144);
+    std::vector<Vertex> out;
     static const std::array<std::vector<MeshTriangle>,4> primitiveMeshes = [] {
         std::array<std::vector<MeshTriangle>,4> meshes;
         for (int type=0; type<4; ++type) meshes[static_cast<size_t>(type)] = buildPrimitiveMesh(type);
         return meshes;
     }();
+    // Reserve from actual source triangle counts. The former objects*144 estimate
+    // caused repeated reallocations for imported sculpts with tens of thousands of faces.
+    size_t sourceTriangleCount = 0;
+    for (const auto& object : objects) {
+        sourceTriangleCount += object.customMesh.empty()
+            ? primitiveMeshes[static_cast<size_t>(std::clamp(object.meshType, 0, 3))].size()
+            : object.customMesh.size();
+    }
+    out.reserve(sourceTriangleCount * 3u);
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     constexpr float nearPlane=0.12f,farPlane=500.0f;
     // A clipped triangle can have at most five vertices. Keep clipping on the stack:
