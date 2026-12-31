@@ -417,6 +417,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
                 surfaceSelectionMode=!surfaceSelectionMode
                 if (!surfaceSelectionMode) {
+                    surfaceSelectionObjectId?.let { id ->
+                        try { NativeEngineBridge.nativeSetSelectedTriangles(id,intArrayOf()) } catch (_:Throwable) {}
+                    }
                     selectedSurfaceFaces.clear()
                     surfaceSelectionObjectId=null
                 }
@@ -568,6 +571,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             }
                         }
                         try { NativeEngineBridge.nativeSetContactObject(-1) } catch (_: Throwable) {}
+                        if (surfaceSelectionMode) syncSurfaceSelectionHighlight()
                         endEdit()
                         activePointerId=MotionEvent.INVALID_POINTER_ID;lastPinchDistance=0f;touchDragged=false;multiTouchGesture=false;touchStartedOnObject=false;true
                     }
@@ -2185,6 +2189,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun syncSurfaceSelectionHighlight() {
+        val id=surfaceSelectionObjectId ?: return
+        try { NativeEngineBridge.nativeSetSelectedTriangles(id,selectedSurfaceFaces.toIntArray()) }
+        catch (_:Throwable) {}
+    }
+
     private fun pickSurfaceFaceAt(x:Float,y:Float) {
         if (!surfaceSelectionMode || cameraControlMode) return
         val nx=x/surfaceView.width.coerceAtLeast(1)*2f-1f
@@ -3180,6 +3190,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private fun selectSceneObject(objectId: Int, detail: Boolean = false) {
         val target = sceneObjects.firstOrNull { it.id == objectId } ?: return
         if (activeObjectId != objectId) {
+            surfaceSelectionObjectId?.let { previous ->
+                try { NativeEngineBridge.nativeSetSelectedTriangles(previous,intArrayOf()) } catch (_:Throwable) {}
+            }
             selectedSurfaceFaces.clear()
             surfaceSelectionObjectId = null
             refreshSeparateSurfaceButton()
