@@ -41,6 +41,13 @@ class Hunyuan3dClientTest {
 
     @Test fun usesCurrentGradioApiRoutes() {
         assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/upload", Hunyuan3dClient.uploadEndpoint())
+        assertEquals(
+            listOf(
+                "https://tencent-hunyuan3d-2.hf.space/gradio_api/upload",
+                "https://tencent-hunyuan3d-2.hf.space/upload"
+            ),
+            Hunyuan3dClient.uploadEndpoints()
+        )
         assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/info", Hunyuan3dClient.apiInfoEndpoint())
         assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/call/shape_generation",
             Hunyuan3dClient.callEndpoint("shape_generation"))
