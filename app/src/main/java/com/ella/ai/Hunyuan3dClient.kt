@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -19,6 +20,7 @@ internal object Hunyuan3dClient {
     private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
     private const val MAX_GLB_BYTES = 64 * 1024 * 1024
     internal const val UPLOAD_READ_TIMEOUT_MS = 180_000
+    internal const val HF_AUTH_HEADER = "X-HF-Authorization"
 
     data class Progress(val stage: String, val detail: String)
 
@@ -132,6 +134,13 @@ internal object Hunyuan3dClient {
             } catch (error: HttpStatusException) {
                 if (error.statusCode != 404) throw error
                 lastNotFound = error
+            } catch (error: IOException) {
+                throw IllegalStateException(
+                    "Сетевой обрыв при загрузке PNG через ${URL(endpoint).path}: " +
+                        "${error.javaClass.simpleName}: ${error.message ?: "соединение закрыто сервером"}. " +
+                        "Запрос не повторялся автоматически.",
+                    error
+                )
             }
         }
         throw IllegalStateException(
@@ -182,8 +191,7 @@ internal object Hunyuan3dClient {
             requestMethod = "GET"
             connectTimeout = 30_000
             readTimeout = 900_000
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("X-HF-Authorization", "Bearer $token")
+            setRequestProperty(HF_AUTH_HEADER, "Bearer $token")
             setRequestProperty("Accept", "text/event-stream")
             setRequestProperty("Cache-Control", "no-cache")
         }
@@ -300,8 +308,7 @@ internal object Hunyuan3dClient {
             connection.requestMethod = method
             connection.connectTimeout = 30_000
             connection.readTimeout = timeout
-            connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.setRequestProperty("X-HF-Authorization", "Bearer $token")
+            connection.setRequestProperty(HF_AUTH_HEADER, "Bearer $token")
             connection.setRequestProperty("Accept", "*/*")
             if (contentType != null) connection.setRequestProperty("Content-Type", contentType)
             if (body != null) {
