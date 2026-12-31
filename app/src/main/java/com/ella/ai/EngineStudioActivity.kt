@@ -84,6 +84,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var lastUpdateNanos: Long = 0L
     )
     @Volatile private var animationPlayback: AnimationPlayback? = null
+    private val animationPlaybackLock = Any()
     private var animationButton: TextView? = null
     // Start with an intentionally empty viewport. No platform, sun or demo cubes.
     private val sceneObjects = mutableListOf<StudioObject>()
@@ -1313,7 +1314,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val playback = AnimationPlayback(
                 assemblyId, rig, animationIndex, System.nanoTime(), clipStart, clipDuration, parts
             )
-            animationPlayback = playback
+            synchronized(animationPlaybackLock) { animationPlayback = playback }
             animationButton?.text = "Ⅱ Остановить анимацию"
             StudioDiagnostics.record(
                 this, "ANIMATION",
@@ -1330,58 +1331,62 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun stopAnimationPlayback() {
-        val playback = animationPlayback ?: return
-        animationPlayback = null
-        playback.parts.forEach { part -> uploadMeshData(part.objectId, part.originalMesh) }
-        animationButton?.text = "▶ Воспроизвести анимацию"
-        StudioDiagnostics.record(this, "ANIMATION", "Остановлено · восстановлена исходная геометрия · сборка=${playback.assemblyId}")
+        synchronized(animationPlaybackLock) {
+            val playback = animationPlayback ?: return
+            animationPlayback = null
+            playback.parts.forEach { part -> uploadMeshData(part.objectId, part.originalMesh) }
+            animationButton?.text = "▶ Воспроизвести анимацию"
+            StudioDiagnostics.record(this, "ANIMATION", "Остановлено · восстановлена исходная геометрия · сборка=${playback.assemblyId}")
+        }
     }
 
     /** Called on the render thread; CPU skinning updates the native viewport mesh at 30 Hz. */
     private fun updateAnimationPlayback(nowNanos: Long) {
-        val playback = animationPlayback ?: return
-        if (nowNanos - playback.lastUpdateNanos < 33_333_333L) return
-        playback.lastUpdateNanos = nowNanos
-        try {
-            val elapsedSeconds = ((nowNanos - playback.startedAtNanos).coerceAtLeast(0L)) / 1_000_000_000f
-            val clipTime = playback.clipStartSeconds + (elapsedSeconds % playback.clipDurationSeconds)
-            val worldMatrices = SkeletalAnimationRuntime.evaluate(
-                playback.rig, playback.animationIndex, clipTime
-            )
-            playback.parts.forEach { part ->
-                val deformed = GlbSkinningEvaluator.evaluate(
-                    playback.rig, part.source, part.bindingIndex, worldMatrices
+        synchronized(animationPlaybackLock) {
+            val playback = animationPlayback ?: return
+            if (nowNanos - playback.lastUpdateNanos < 33_333_333L) return
+            playback.lastUpdateNanos = nowNanos
+            try {
+                val elapsedSeconds = ((nowNanos - playback.startedAtNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                val clipTime = playback.clipStartSeconds + (elapsedSeconds % playback.clipDurationSeconds)
+                val worldMatrices = SkeletalAnimationRuntime.evaluate(
+                    playback.rig, playback.animationIndex, clipTime
                 )
-                val sourceMesh = part.source.mesh
-                val frameMesh = MeshData(
-                    id = sourceMesh.id,
-                    name = sourceMesh.name,
-                    positions = deformed.positions,
-                    indices = sourceMesh.indices,
-                    normals = deformed.normals,
-                    uvs = sourceMesh.uvs
+                playback.parts.forEach { part ->
+                    val deformed = GlbSkinningEvaluator.evaluate(
+                        playback.rig, part.source, part.bindingIndex, worldMatrices
+                    )
+                    val sourceMesh = part.source.mesh
+                    val frameMesh = MeshData(
+                        id = sourceMesh.id,
+                        name = sourceMesh.name,
+                        positions = deformed.positions,
+                        indices = sourceMesh.indices,
+                        normals = deformed.normals,
+                        uvs = sourceMesh.uvs
+                    )
+                    require(frameMesh.validate().isEmpty()) {
+                        "Анимация создала некорректную геометрию детали ${sourceMesh.name}"
+                    }
+                    check(uploadMeshData(part.objectId, frameMesh)) {
+                        "Vulkan не принял деформированную геометрию детали ${sourceMesh.name}"
+                    }
+                }
+            } catch (error: Throwable) {
+                animationPlayback = null
+                playback.parts.forEach { part -> uploadMeshData(part.objectId, part.originalMesh) }
+                StudioDiagnostics.record(
+                    applicationContext, "ANIMATION ERROR",
+                    "Воспроизведение остановлено, исходная геометрия восстановлена: " +
+                        (error.message ?: error.javaClass.simpleName), commit = true
                 )
-                require(frameMesh.validate().isEmpty()) {
-                    "Анимация создала некорректную геометрию детали ${sourceMesh.name}"
+                runOnUiThread {
+                    animationButton?.text = "▶ Воспроизвести анимацию"
+                    android.widget.Toast.makeText(
+                        this, "Анимация остановлена: ${error.message ?: "ошибка деформации"}",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
                 }
-                check(uploadMeshData(part.objectId, frameMesh)) {
-                    "Vulkan не принял деформированную геометрию детали ${sourceMesh.name}"
-                }
-            }
-        } catch (error: Throwable) {
-            animationPlayback = null
-            playback.parts.forEach { part -> uploadMeshData(part.objectId, part.originalMesh) }
-            StudioDiagnostics.record(
-                applicationContext, "ANIMATION ERROR",
-                "Воспроизведение остановлено, исходная геометрия восстановлена: " +
-                    (error.message ?: error.javaClass.simpleName), commit = true
-            )
-            runOnUiThread {
-                animationButton?.text = "▶ Воспроизвести анимацию"
-                android.widget.Toast.makeText(
-                    this, "Анимация остановлена: ${error.message ?: "ошибка деформации"}",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
             }
         }
     }
