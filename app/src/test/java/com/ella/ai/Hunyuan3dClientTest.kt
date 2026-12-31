@@ -25,35 +25,27 @@ class Hunyuan3dClientTest {
         assertEquals(true, data.getBoolean(12))
     }
 
-    @Test fun discoversShapeGenerationQueueIndexFromGradioConfig() {
-        val config = JSONObject().put("dependencies", org.json.JSONArray()
-            .put(JSONObject().put("id", 2).put("api_name", "other"))
-            .put(JSONObject().put("id", 7).put("api_name", "shape_generation")))
-        assertEquals(7, Hunyuan3dClient.findShapeGenerationFnIndex(config))
+    @Test fun discoversShapeGenerationApiFromGradioInfo() {
+        val info = JSONObject().put("named_endpoints", JSONObject()
+            .put("/other", JSONObject())
+            .put("/shape_generation", JSONObject()))
+        assertEquals("shape_generation", Hunyuan3dClient.findShapeGenerationApi(info))
     }
 
-    @Test fun rejectsConfigWithoutShapeGenerationEndpoint() {
-        val config = JSONObject().put("dependencies", org.json.JSONArray()
-            .put(JSONObject().put("id", 2).put("api_name", "other")))
+    @Test fun rejectsGradioInfoWithoutShapeGenerationEndpoint() {
+        val info = JSONObject().put("named_endpoints", JSONObject().put("/other", JSONObject()))
         assertThrows(IllegalStateException::class.java) {
-            Hunyuan3dClient.findShapeGenerationFnIndex(config)
+            Hunyuan3dClient.findShapeGenerationApi(info)
         }
     }
 
-    @Test fun buildsGradioQueueJoinPayloadWithDiscoveredFunctionIndex() {
-        val input = Hunyuan3dClient.buildPayload(JSONObject().put("path", "tmp/input.png"))
-        val queue = Hunyuan3dClient.buildQueuePayload(input, 7, "session-123")
-        assertEquals(7, queue.getInt("fn_index"))
-        assertEquals("session-123", queue.getString("session_hash"))
-        assertEquals(13, queue.getJSONArray("data").length())
-    }
-
-    @Test fun usesGradioFourQueueRoutes() {
+    @Test fun usesCurrentGradioApiRoutes() {
         assertEquals("https://tencent-hunyuan3d-2.hf.space/upload", Hunyuan3dClient.uploadEndpoint())
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/config", Hunyuan3dClient.configEndpoint())
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/queue/join", Hunyuan3dClient.queueJoinEndpoint())
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/queue/data?session_hash=session-123",
-            Hunyuan3dClient.queueDataEndpoint("session-123"))
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/info", Hunyuan3dClient.apiInfoEndpoint())
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/call/shape_generation",
+            Hunyuan3dClient.callEndpoint("shape_generation"))
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/call/shape_generation/event-123",
+            Hunyuan3dClient.callResultEndpoint("shape_generation", "event-123"))
     }
 
     @Test fun validatesGlbHeaderAndDeclaredLength() {
