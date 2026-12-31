@@ -300,7 +300,7 @@ object GlbImporter {
                 } else mesh.normals
             )
             val withNormals = if (normalized.normals.isEmpty())
-                ProceduralMeshFactory.withComputedNormals(normalized, smooth = true)
+                ProceduralMeshFactory.withWeldedSmoothNormals(normalized)
             else normalized
             val withUvs = if (withNormals.uvs.isEmpty())
                 ProceduralMeshFactory.withCylindricalUv(withNormals)
