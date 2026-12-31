@@ -40,6 +40,37 @@ class GlbImporterTest {
         assertEquals(2.8f, parts[0].mesh.positions.maxOrNull()!!, 0.001f)
     }
 
+    @Test fun preservesSourceMeshAndNormalizationForFutureSkinning() {
+        val part = GlbImporter.read(fixture()).single()
+        assertEquals(3, part.sourceMesh.vertexCount)
+        assertEquals(16, part.sourceNodeWorldMatrix.size)
+        assertEquals(16, part.modelNormalizationMatrix.size)
+        assertEquals(0f, part.sourceMesh.positions[0], 0.0001f)
+        assertEquals(-1.4f, part.modelNormalizationMatrix[12], 0.0001f)
+        assertEquals(2.8f, part.modelNormalizationMatrix[0], 0.0001f)
+        val source = part.sourceMesh.positions
+        val matrix = part.sourceNodeWorldMatrix
+        val normalize = part.modelNormalizationMatrix
+        for (vertex in 0 until part.sourceMesh.vertexCount) {
+            val p = FloatArray(4) { axis ->
+                if (axis == 3) 1f else source[vertex * 3 + axis]
+            }
+            val world = FloatArray(4) { row ->
+                (0..3).sumOf { column ->
+                    (matrix[column * 4 + row] * p[column]).toDouble()
+                }.toFloat()
+            }
+            val expected = FloatArray(3) { row ->
+                (0..3).sumOf { column ->
+                    (normalize[column * 4 + row] * world[column]).toDouble()
+                }.toFloat()
+            }
+            for (axis in 0..2) {
+                assertEquals(part.mesh.positions[vertex * 3 + axis], expected[axis], 0.0001f)
+            }
+        }
+    }
+
     @Test fun rotatesZUpModelsIntoEllaYUpCoordinates() {
         val parts = GlbImporter.read(fixture(zUp = true))
         val maxY = parts.single().mesh.positions.chunked(3).maxOf { it[1] }
