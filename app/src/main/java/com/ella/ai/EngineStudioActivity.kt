@@ -839,7 +839,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(importModelButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
 
-        animationButton = label("▶ Воспроизвести анимацию", 12f, 0xffeeeeee.toInt()).apply {
+        val animationControl = label("▶ Воспроизвести анимацию", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff356b70.toInt(), 10)
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -849,7 +849,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 else showAnimationClipPicker()
             }
         }
-        toolsPanel.addView(animationButton, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(5) })
+        animationButton = animationControl
+        toolsPanel.addView(animationControl, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(5) })
 
         val textureButton = label("▧ Назначить изображение-текстуру", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
@@ -1252,7 +1253,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun showAnimationClipPicker() {
         val selected = sceneObjects.firstOrNull { it.id == activeObjectId }
-        val assemblyId = selected?.assemblyId
+        if (selected == null) {
+            android.widget.Toast.makeText(this, "Сначала выбери импортированную GLB-модель", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val assemblyId = selected.assemblyId
         if (assemblyId.isNullOrBlank()) {
             android.widget.Toast.makeText(this, "Выбери импортированную GLB-модель со скелетом", android.widget.Toast.LENGTH_LONG).show()
             return
