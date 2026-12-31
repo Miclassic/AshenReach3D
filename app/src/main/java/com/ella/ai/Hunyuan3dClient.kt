@@ -47,9 +47,9 @@ internal object Hunyuan3dClient {
             .put("mime_type", "image/png")
             .put("meta", JSONObject().put("_type", "gradio.FileData"))
 
-        // Tencent's deployed hg_app.py pins Gradio 4.44.1 and exposes a 7-input
-        // shape_generation endpoint. Gradio 4 uses /upload and /run/{api_name};
-        // /gradio_api/upload and /gradio_api/call are Gradio 5 routes and return 404 here.
+        // The Space metadata selects gradio_app.py (Gradio 4.44.0). Its
+        // shape_generation endpoint has 13 inputs. Gradio 4 uses /upload,
+        // /run/{api_name}, and /file=...; the /gradio_api routes are not present.
         val payload = buildPayload(fileData)
         onProgress(Progress("QUEUE", "Отправляю изображение в официальный Tencent Hunyuan3D-2 Space."))
         val result = submit(payload, token, onProgress)
@@ -62,7 +62,10 @@ internal object Hunyuan3dClient {
     }
 
     internal fun buildPayload(fileData: JSONObject): JSONObject = JSONObject().put("data", JSONArray()
-        .put(JSONObject.NULL).put(fileData).put(50).put(5.5).put(1234).put(256).put(true))
+        .put(JSONObject.NULL)
+        .put(fileData)
+        .put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL)
+        .put(30).put(5.0).put(1234).put(256).put(true).put(8000).put(true))
 
     internal fun uploadEndpoint(): String = "$BASE_URL/upload"
     internal fun predictEndpoint(): String = "$BASE_URL/run/shape_generation"
