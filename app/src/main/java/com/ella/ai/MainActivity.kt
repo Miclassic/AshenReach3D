@@ -111,6 +111,7 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var visualCapture: Bitmap? = null
+    @Volatile private var imageDecodeInProgress = false
     /** One-shot internal routing override: the automatic viewport review is read-only. */
     @Volatile private var nextRequestIsVisualReview = false
     private var imageAttachmentButton: TextView? = null
@@ -1394,6 +1395,7 @@ class MainActivity : Activity() {
             } catch (_: IllegalArgumentException) {
             }
         }
+        imageDecodeInProgress = true
         worker.execute {
             var decoded: Bitmap? = null
             try {
@@ -1431,6 +1433,7 @@ class MainActivity : Activity() {
                 }
             } finally {
                 decoded?.takeIf { !it.isRecycled }?.recycle()
+                runOnUiThread { imageDecodeInProgress = false }
             }
         }
     }
@@ -1444,7 +1447,19 @@ class MainActivity : Activity() {
             appendLiveActivityLog("СИСТЕМА", "Предыдущий запрос ещё выполняется. Дождись его завершения.")
             return
         }
+        if (imageDecodeInProgress) {
+            appendLiveActivityLog("ВЛОЖЕНИЕ", "Изображение ещё загружается и декодируется. Запрос не отправлен.")
+            Toast.makeText(this, "Подожди завершения загрузки изображения", Toast.LENGTH_SHORT).show()
+            return
+        }
         val imageForRequest = visualCapture
+        if (imageForRequest == null && ImageSceneActionPolicy.requiresAttachedImage(prompt)) {
+            val message = "Я не получила изображение вместе с сообщением. Прикрепи его кнопкой изображения и дождись отметки ✓, затем отправь запрос ещё раз. Пока изображение не прикреплено, я не буду отправлять текстовый запрос или делать вид, что вижу референс."
+            appendLiveActivityLog("ОШИБКА ВЛОЖЕНИЯ", "Запрос требует изображение, но visualCapture пуст. Вызов моделей и генерация сцены отменены.", true)
+            addMessage("Ella", message)
+            status.text = "Ожидается изображение"
+            return
+        }
         val isInternalVisualReview = nextRequestIsVisualReview
         nextRequestIsVisualReview = false
         // Keep one authoritative mode for prompt construction, provider instructions,
