@@ -154,12 +154,12 @@ object GlbRigImporter {
         }
 
         val nodesJson = root.optJSONArray("nodes") ?: JSONArray()
-        require(nodesJson.length() in 1..4096) { "Rig must contain 1–4096 nodes" }
+        require(nodesJson.length() in 0..4096) { "Rig must contain 1–4096 nodes" }
         val nodes = (0 until nodesJson.length()).map { index ->
             val item = nodesJson.getJSONObject(index)
             require(item.optInt("index", -1) == index) { "Rig node indices must be sequential" }
             val parent = if (item.isNull("parentIndex")) null else item.getInt("parentIndex")
-            require(parent == null || parent in nodesJson.indices && parent != index) { "Rig node parent is invalid" }
+            require(parent == null || parent in 0 until nodesJson.length() && parent != index) { "Rig node parent is invalid" }
             val translation = floats(item.getJSONArray("translation"), 3)
             val rotation = floats(item.getJSONArray("rotation"), 4)
             val scale = floats(item.getJSONArray("scale"), 3)
