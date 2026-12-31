@@ -37,7 +37,6 @@ class MeshComponentSplitterTest {
         assertEquals(1, parts.size)
         assertEquals(2, parts.single().triangleCount)
     }
-}
 
     @Test fun weldsDuplicatedVerticesAcrossGlbUvSeams() {
         val mesh = MeshData(
