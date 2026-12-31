@@ -135,6 +135,7 @@ internal object Hunyuan3dClient {
             connectTimeout = 30_000
             readTimeout = 240_000
             setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-HF-Authorization", "Bearer $token")
             setRequestProperty("Accept", "text/event-stream")
         }
         try {
@@ -219,6 +220,10 @@ internal object Hunyuan3dClient {
             }
             else -> throw IllegalStateException("Неизвестный адрес GLB")
         }
+        val parsedTarget = URL(target)
+        require(parsedTarget.protocol == "https" && parsedTarget.host == URL(BASE_URL).host) {
+            "Hugging Face вернул недоверенный адрес файла; загрузка остановлена"
+        }
         return requestBytes(target, token, MAX_GLB_BYTES)
     }
 
@@ -247,6 +252,7 @@ internal object Hunyuan3dClient {
             connection.connectTimeout = 30_000
             connection.readTimeout = timeout
             connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("X-HF-Authorization", "Bearer $token")
             connection.setRequestProperty("Accept", "*/*")
             if (contentType != null) connection.setRequestProperty("Content-Type", contentType)
             if (body != null) {
