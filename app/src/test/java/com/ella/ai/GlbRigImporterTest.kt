@@ -147,7 +147,7 @@ class GlbRigImporterTest {
 
     @Test fun rejectsCorruptSerializedRigSnapshot() {
         val serialized = GlbRigImporter.toJsonString(GlbRigImporter.read(skinnedMeshGlb()))
-        val corrupt = serialized.replace("\\"schemaVersion\\":1", "\\"schemaVersion\\":99")
+        val corrupt = serialized.replace("\"schemaVersion\":1", "\"schemaVersion\":99")
         assertRejectedJson(corrupt)
     }
 
