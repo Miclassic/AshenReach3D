@@ -83,8 +83,9 @@ class GlbImporterTest {
         val indicesBytes = indexCount * 4
         val binary = ByteBuffer.allocate(positionsBytes + indicesBytes).order(ByteOrder.LITTLE_ENDIAN).apply {
             repeat(vertexCount) { vertex ->
-                putFloat(vertex.toFloat() / vertexCount)
-                putFloat((vertex % 97).toFloat() / 97f)
+                // Keep the referenced 0/1/2 triangle non-degenerate.
+                putFloat(if (vertex == 1) 1f else 0f)
+                putFloat(if (vertex == 2) 1f else 0f)
                 putFloat((vertex % 53).toFloat() / 53f)
             }
             repeat(indexCount) { index -> putInt(index % 3) }
