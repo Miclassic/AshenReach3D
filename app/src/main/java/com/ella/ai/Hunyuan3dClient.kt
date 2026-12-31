@@ -70,10 +70,10 @@ internal object Hunyuan3dClient {
         .put(30).put(5.0).put(1234).put(256).put(true).put(8000).put(true))
 
     internal fun uploadEndpoint(): String = uploadEndpoints().first()
-    internal fun uploadEndpoints(): List<String> = listOf(
-        "$BASE_URL/gradio_api/upload",
-        "$BASE_URL/upload"
-    )
+    // The deployed Space README pins Gradio 4.44.0 and gradio_app.py.
+    // That version exposes /upload; /gradio_api/upload is a newer route and
+    // returns 404 here. Do not probe it before sending the real multipart body.
+    internal fun uploadEndpoints(): List<String> = listOf("$BASE_URL/upload")
     internal fun fileEndpoint(path: String): String = "$BASE_URL/gradio_api/file=" + path.split('/').joinToString("/") {
         URLEncoder.encode(it, "UTF-8").replace("+", "%20")
     }
@@ -114,7 +114,8 @@ internal object Hunyuan3dClient {
                 onProgress(Progress("UPLOAD", "Передаю PNG через ${URL(endpoint).path}; ожидаю ответ Space (лимит 180 секунд)."))
                 val response = request(
                     endpoint, "POST", token,
-                    "multipart/form-data; boundary=$boundary", body.toByteArray(), UPLOAD_READ_TIMEOUT_MS
+                    "multipart/form-data; boundary=$boundary", body.toByteArray(),
+                    UPLOAD_READ_TIMEOUT_MS, closeConnection = true
                 )
                 val json = JSONArray(response)
                 val first = json.opt(0)
@@ -290,9 +291,11 @@ internal object Hunyuan3dClient {
         token: String,
         contentType: String,
         body: ByteArray,
-        timeout: Int
-    ): String = requestBytes(url, token, 4 * 1024 * 1024, method, contentType, body, timeout)
-        .toString(Charsets.UTF_8)
+        timeout: Int,
+        closeConnection: Boolean = false
+    ): String = requestBytes(
+        url, token, 4 * 1024 * 1024, method, contentType, body, timeout, closeConnection
+    ).toString(Charsets.UTF_8)
 
     private fun requestBytes(
         url: String,
@@ -301,21 +304,36 @@ internal object Hunyuan3dClient {
         method: String = "GET",
         contentType: String? = null,
         body: ByteArray? = null,
-        timeout: Int = 90_000
+        timeout: Int = 90_000,
+        closeConnection: Boolean = false
     ): ByteArray {
         val connection = URL(url).openConnection() as HttpURLConnection
+        var requestStage = "CONNECT"
+        var bytesWritten = 0
         try {
             connection.requestMethod = method
             connection.connectTimeout = 30_000
             connection.readTimeout = timeout
             connection.setRequestProperty(HF_AUTH_HEADER, "Bearer $token")
             connection.setRequestProperty("Accept", "*/*")
+            if (closeConnection) connection.setRequestProperty("Connection", "close")
             if (contentType != null) connection.setRequestProperty("Content-Type", contentType)
             if (body != null) {
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(body.size)
-                connection.outputStream.use { it.write(body) }
+                requestStage = "WRITE_BODY"
+                connection.outputStream.use { output ->
+                    var offset = 0
+                    while (offset < body.size) {
+                        val count = minOf(64 * 1024, body.size - offset)
+                        output.write(body, offset, count)
+                        offset += count
+                        bytesWritten = offset
+                    }
+                    output.flush()
+                }
             }
+            requestStage = "READ_RESPONSE"
             val code = connection.responseCode
             if (code !in 200..299) {
                 val endpointPath = try { URL(url).path } catch (_: Exception) { "unknown endpoint" }
@@ -334,6 +352,16 @@ internal object Hunyuan3dClient {
                 }
             }
             return output.toByteArray()
+        } catch (error: java.net.SocketTimeoutException) {
+            throw error
+        } catch (error: IOException) {
+            if (URL(url).path == "/upload") {
+                throw IOException(
+                    "Этап $requestStage; передано $bytesWritten из ${body?.size ?: 0} байт.",
+                    error
+                )
+            }
+            throw error
         } finally {
             connection.disconnect()
         }
