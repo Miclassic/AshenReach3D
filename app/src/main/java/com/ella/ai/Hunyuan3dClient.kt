@@ -328,16 +328,20 @@ internal object Hunyuan3dClient {
         try { input?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(1200) }.orEmpty() }
         catch (_: Exception) { "" }
 
-    private fun httpError(code: Int, detail: String): IllegalStateException {
-        val message = when (code) {
+    internal fun formatHttpErrorMessage(code: Int, detail: String): String {
+        val diagnostic = detail.trim().replace(Regex("\\s+"), " ").take(500)
+        val suffix = if (diagnostic.isNotBlank()) " Подробности: $diagnostic" else ""
+        return when (code) {
             401, 403 -> "Hugging Face отклонил токен или не разрешил доступ к Space (HTTP $code). Проверь токен с ролью Read и доступ к модели."
             413 -> "Изображение слишком большое для Hugging Face (HTTP 413)."
             429 -> "Достигнут лимит или очередь Hunyuan3D заполнена (HTTP 429). Подожди сброса квоты и повтори позже."
-            in 500..599 -> "Сервер Hunyuan3D временно недоступен (HTTP $code)."
-            else -> "Ошибка Hugging Face HTTP $code" + if (detail.isNotBlank()) ": ${detail.take(300)}" else "."
+            in 500..599 -> "Сервер Hunyuan3D временно недоступен (HTTP $code). Неуспешный этап и ответ сервера:$suffix"
+            else -> "Ошибка Hugging Face HTTP $code$suffix"
         }
-        return HttpStatusException(code, message)
     }
+
+    private fun httpError(code: Int, detail: String): IllegalStateException =
+        HttpStatusException(code, formatHttpErrorMessage(code, detail))
 
     private class HttpStatusException(val statusCode: Int, message: String) : IllegalStateException(message)
 }
