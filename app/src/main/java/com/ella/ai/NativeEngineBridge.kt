@@ -18,6 +18,7 @@ object NativeEngineBridge {
     external fun nativeSetContactObject(objectId: Int)
     external fun nativePickObject(ndcX: Float, ndcY: Float): Int
     external fun nativeGetPickedTriangleIndex(): Int
+    external fun nativeSetSelectedTriangles(objectId: Int, triangleIndices: IntArray): Boolean
     external fun nativeSetObjectTransform(objectId: Int, x: Float, y: Float, z: Float, rotationX: Float, rotationY: Float, rotationZ: Float, scale: Float)
     external fun nativeClearScene()
     external fun nativeAddObject(objectId: Int, x: Float, y: Float, z: Float, scale: Float, meshType: Int): Boolean
