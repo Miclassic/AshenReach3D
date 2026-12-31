@@ -43,11 +43,22 @@ internal object HunyuanArtPreview {
             color = Color.rgb(37, 45, 56); style = Paint.Style.FILL
         }
         canvas.drawRoundRect(bounds, 14f, 14f, frame)
-        val all = segments.flatMap { it.mesh.positions.chunked(3) }
         val axisA = if (side) 2 else 0
         val axisB = 1
-        val minA = all.minOf { it[axisA] }; val maxA = all.maxOf { it[axisA] }
-        val minB = all.minOf { it[axisB] }; val maxB = all.maxOf { it[axisB] }
+        var minA = Float.POSITIVE_INFINITY
+        var maxA = Float.NEGATIVE_INFINITY
+        var minB = Float.POSITIVE_INFINITY
+        var maxB = Float.NEGATIVE_INFINITY
+        segments.forEach { segment ->
+            val positions = segment.mesh.positions
+            for (vertex in 0 until segment.mesh.vertexCount) {
+                val offset = vertex * 3
+                val a = positions[offset + axisA]
+                val b = positions[offset + axisB]
+                minA = min(minA, a); maxA = max(maxA, a)
+                minB = min(minB, b); maxB = max(maxB, b)
+            }
+        }
         val extentA = (maxA - minA).coerceAtLeast(0.001f)
         val extentB = (maxB - minB).coerceAtLeast(0.001f)
         val scale = min((bounds.width() - 70f) / extentA, (bounds.height() - 80f) / extentB)
@@ -55,9 +66,12 @@ internal object HunyuanArtPreview {
         val centerY = bounds.centerY() + 8f
         data class Face(val segmentId: Int, val depth: Float, val points: FloatArray)
         val faces = mutableListOf<Face>()
+        val totalFaces = segments.sumOf { it.triangleCount }.coerceAtLeast(1)
+        val faceBudgetPerSegment = (60000 / segments.size).coerceAtLeast(80)
         segments.forEach { segment ->
             val mesh = segment.mesh
-            for (triangle in 0 until mesh.triangleCount) {
+            val stride = ((mesh.triangleCount + faceBudgetPerSegment - 1) / faceBudgetPerSegment).coerceAtLeast(1)
+            for (triangle in 0 until mesh.triangleCount step stride) {
                 val ids = mesh.indices
                 val points = FloatArray(6)
                 var depth = 0f
