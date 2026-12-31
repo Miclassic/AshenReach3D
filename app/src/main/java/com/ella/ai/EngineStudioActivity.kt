@@ -2216,7 +2216,6 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         JSONArray().apply { values.forEach { put(it) } }
                     } ?: JSONObject.NULL)
                     .put("rigDataJson", obj.rigDataJson ?: JSONObject.NULL)
-                .put("rigBindingIndex", obj.rigBindingIndex ?: JSONObject.NULL)
                     .put("rigBindingIndex", obj.rigBindingIndex ?: JSONObject.NULL)
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
