@@ -1031,7 +1031,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun consumeHunyuanImport(sourceIntent: Intent?) {
         val path = sourceIntent?.getStringExtra("ella_import_glb_path") ?: return
+        val facePath = sourceIntent.getStringExtra("ella_import_face_ids_path")
+        val planRaw = sourceIntent.getStringExtra("ella_import_part_plan_json")
         sourceIntent.removeExtra("ella_import_glb_path")
+        sourceIntent.removeExtra("ella_import_face_ids_path")
+        sourceIntent.removeExtra("ella_import_part_plan_json")
         if (recoveryMode) {
             android.widget.Toast.makeText(this, "Автоимпорт отключён в безопасном режиме. GLB сохранён в кэше приложения.", android.widget.Toast.LENGTH_LONG).show()
             return
@@ -1043,17 +1047,42 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             android.widget.Toast.makeText(this, "Не удалось найти полученный GLB в кэше приложения.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
+        val faceFile = facePath?.let { runCatching { java.io.File(it).canonicalFile }.getOrNull() }
+        if (facePath != null && (faceFile == null || !faceFile.path.startsWith(cacheRoot) || !faceFile.isFile)) {
+            StudioDiagnostics.record(this, "P3-SAM IMPORT REJECTED", "Файл face labels отсутствует в приватном кэше.", commit = true)
+            android.widget.Toast.makeText(this, "Не удалось найти карту сегментов P3-SAM.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         window.decorView.post {
             try {
-                StudioDiagnostics.record(this, "GLB AUTO IMPORT", "Получен GLB от Hunyuan3D; начинаю импорт в существующую сцену.", commit = true)
-                importGlbModel(android.net.Uri.fromFile(file))
+                val faceIds = faceFile?.let { readHunyuanFaceIds(it) }
+                val artPlan = planRaw?.let { JSONObject(it) }
+                StudioDiagnostics.record(this, "GLB AUTO IMPORT", "Передаю геометрию, face labels P3-SAM и художественный план в существующую сцену.", commit = true)
+                importGlbModel(android.net.Uri.fromFile(file), faceIds, artPlan)
+            } catch (error: Throwable) {
+                StudioDiagnostics.record(this, "HUNYUAN IMPORT ERROR", error.javaClass.simpleName + ": " + (error.message ?: "ошибка"), commit = true)
+                android.widget.Toast.makeText(this, "Импорт Hunyuan3D не завершён: " + (error.message ?: error.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
             } finally {
                 file.delete()
+                faceFile?.delete()
             }
         }
     }
 
-    private fun importGlbModel(uri: android.net.Uri) {
+    private fun readHunyuanFaceIds(file: java.io.File): IntArray {
+        val bytes = file.readBytes()
+        require(bytes.isNotEmpty() && bytes.size <= 16 * 1024 * 1024 && bytes.size % 4 == 0) {
+            "Файл face labels имеет некорректный размер."
+        }
+        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        return IntArray(bytes.size / 4) { buffer.int }
+    }
+
+    private fun importGlbModel(
+        uri: android.net.Uri,
+        p3FaceIds: IntArray? = null,
+        artPlan: JSONObject? = null
+    ) {
         if (recoveryMode) return
         try {
             val bytes = contentResolver.openInputStream(uri)?.use { input ->
@@ -1072,12 +1101,32 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val isElla3d = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()
             val project = if (isElla3d) Ella3dProject.read(bytes) else null
             val glbBytes = project?.sceneGlb ?: bytes
-            val parts = GlbImporter.read(glbBytes)
-            val importedRig = GlbRigImporter.read(glbBytes)
+            val sourceParts = GlbImporter.read(glbBytes)
+            val semanticSegments = p3FaceIds?.let { MeshSemanticSegmenter.split(sourceParts, it) }
+            data class ImportablePart(val part: GlbImporter.Part, val semanticId: Int? = null)
+            val importParts = if (semanticSegments != null) {
+                require(artPlan != null) { "Для сегментированной модели отсутствует художественный план." }
+                val template = sourceParts.first()
+                semanticSegments.map { segment ->
+                    ImportablePart(template.copy(
+                        mesh = segment.mesh,
+                        material = template.material.copy(name = "P3-SAM " + segment.id),
+                        nodeIndex = -1, meshIndex = -1, primitiveIndex = -1,
+                        sourceMesh = segment.mesh
+                    ), segment.id)
+                }
+            } else sourceParts.map { ImportablePart(it, null) }
+            val importedRig = if (p3FaceIds == null) GlbRigImporter.read(glbBytes) else GlbRigImporter.RigData.empty()
             val rigDataJson = GlbRigImporter.toJsonString(importedRig)
-            require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
+            require(importParts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
+            val artStyles = artPlan?.optJSONArray("parts")
+            if (semanticSegments != null) {
+                require(artStyles != null && artStyles.length() == semanticSegments.size) {
+                    "Художественный план не описывает каждую P3-SAM деталь."
+                }
+            }
             if (project != null) {
-                val importedNodeNames = parts.map { it.mesh.name }
+                val importedNodeNames = importParts.map { it.part.mesh.name }
                 val matches = project.parts.map { metadata ->
                     importedNodeNames.count { it == metadata.glbNodeName || it.startsWith(metadata.glbNodeName + " ·") }
                 }
@@ -1089,11 +1138,16 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val created = mutableListOf<StudioObject>()
             beginEdit()
             try {
-                parts.forEachIndexed { index, part ->
+                importParts.forEachIndexed { index, imported ->
+                    val part = imported.part
                     val id = maxOf(nextObjectId, 100).also { nextObjectId = it + 1 }
                     val material = part.material
                     val metadata = project?.parts?.firstOrNull { item ->
                         part.mesh.name == item.glbNodeName || part.mesh.name.startsWith(item.glbNodeName + " ·")
+                    }
+                    val artStyle = imported.semanticId?.let { segmentId ->
+                        (0 until (artStyles?.length() ?: 0)).mapNotNull { artStyles?.optJSONObject(it) }
+                            .firstOrNull { it.optInt("segment_id", Int.MIN_VALUE) == segmentId }
                     }
                     val rgba = byteArrayOf(
                         (material.baseColorR * 255f).toInt().toByte(),
@@ -1104,7 +1158,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     val hasUvs = part.mesh.uvs.isNotEmpty()
                     val obj = StudioObject(
                         id = id,
-                        name = metadata?.name ?: part.mesh.name.ifBlank { "GLB · деталь ${index + 1}" }.take(80),
+                        name = artStyle?.optString("name")?.takeIf { it.isNotBlank() } ?: metadata?.name ?: part.mesh.name.ifBlank { "GLB · деталь ${index + 1}" }.take(80),
                         x = 0f, y = 0f, z = 0f,
                         rotationX = 0f, rotationY = 0f, rotationZ = 0f,
                         scale = 1f,
@@ -1113,10 +1167,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         textureWidth = if (hasUvs) 1 else 0,
                         textureHeight = if (hasUvs) 1 else 0,
                         textureRgba = if (hasUvs) rgba else ByteArray(0),
-                        materialName = material.name.take(32),
+                        materialName = artStyle?.optString("material")?.takeIf { it.isNotBlank() } ?: material.name.take(32),
                         assemblyId = assemblyId,
-                        semanticPartId = metadata?.id,
-                        semanticRole = metadata?.role ?: "part",
+                        semanticPartId = artStyle?.optInt("segment_id")?.toString() ?: metadata?.id,
+                        semanticRole = artStyle?.optString("role")?.takeIf { it.isNotBlank() } ?: metadata?.role ?: "part",
                         parentPartId = metadata?.parentId,
                         editability = metadata?.editability ?: "mesh",
                         massKg = metadata?.massKg,
@@ -1139,6 +1193,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 part.modelNormalizationMatrix).toJsonString()
                         }
                     )
+                    if (artStyle != null) {
+                        val selectedMaterial = artStyle.optString("material", "metal")
+                        require(selectedMaterial in agentMaterialNames) { "Неизвестный материал художественного плана: " + selectedMaterial }
+                        applyProceduralMaterial(obj, selectedMaterial)
+                        applyPainterlyTint(obj, artStyle.optString("color", "#777777"), artStyle.optDouble("wear", 0.35).toFloat())
+                    }
                     val added = NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0)
                     require(added) { "Vulkan не смог создать деталь ${obj.name}" }
                     sceneObjects.add(obj)
@@ -1998,6 +2058,29 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         obj.textureHeight = size
         obj.textureRgba = rgba
         obj.materialName = material
+    }
+
+    private fun applyPainterlyTint(obj: StudioObject, colorHex: String, wear: Float) {
+        if (obj.textureRgba.isEmpty() || !Regex("^#[0-9A-Fa-f]{6}$").matches(colorHex)) return
+        val targetR = colorHex.substring(1, 3).toInt(16) / 255f
+        val targetG = colorHex.substring(3, 5).toInt(16) / 255f
+        val targetB = colorHex.substring(5, 7).toInt(16) / 255f
+        val strength = wear.coerceIn(0f, 1f)
+        val pixels = obj.textureRgba
+        for (i in 0 until pixels.size / 4) {
+            val offset = i * 4
+            val oldR = (pixels[offset].toInt() and 255) / 255f
+            val oldG = (pixels[offset + 1].toInt() and 255) / 255f
+            val oldB = (pixels[offset + 2].toInt() and 255) / 255f
+            val luminance = (oldR * 0.24f + oldG * 0.66f + oldB * 0.10f).coerceIn(0.25f, 1f)
+            val grain = (((i * 1103515245L + obj.id * 12345L) ushr 24) and 255L).toFloat() / 255f
+            val worn = if (grain < strength * 0.075f) 0.22f else 0f
+            val shade = (0.62f + luminance * 0.38f + worn).coerceIn(0f, 1.15f)
+            pixels[offset] = (targetR * shade * 255f).toInt().coerceIn(0, 255).toByte()
+            pixels[offset + 1] = (targetG * shade * 255f).toInt().coerceIn(0, 255).toByte()
+            pixels[offset + 2] = (targetB * shade * 255f).toInt().coerceIn(0, 255).toByte()
+        }
+        obj.materialName = obj.materialName + " · hand-painted"
     }
 
     private fun applySelectedMaterial(material: String) = previewSelectedMaterial(material)
