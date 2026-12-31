@@ -1125,7 +1125,15 @@ Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat nd
             if(distance>1.0e-5f&&distance<closest) { closest=distance; pickedId=object.id; pickedTriangleIndex=static_cast<int>(triangleIndex); }
         }
     }
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); g_lastPickedTriangleIndex=pickedTriangleIndex; if(pickedId>=0) { g_selectedObjectId=pickedId; g_selectedObjectIds={pickedId}; ++g_sceneRevision; } }
+    {
+        std::lock_guard<std::mutex> lock(g_sceneMutex);
+        g_lastPickedTriangleIndex=pickedTriangleIndex;
+        if(pickedId>=0 && (g_selectedObjectId!=pickedId || g_selectedObjectIds.size()!=1 || g_selectedObjectIds.front()!=pickedId)) {
+            g_selectedObjectId=pickedId;
+            g_selectedObjectIds={pickedId};
+            ++g_sceneRevision;
+        }
+    }
     return pickedId;
 }
 
@@ -1148,8 +1156,12 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetSelectedTriangles(JNIEnv* env, jobj
         [objectId](const SceneObject& object) { return object.id == objectId; });
     if (found == g_sceneObjects.end() || found->customMesh.empty()) return JNI_FALSE;
     for (jint index : selected) if (index < 0 || static_cast<size_t>(index) >= found->customMesh.size()) return JNI_FALSE;
-    found->selectedTriangles.assign(selected.begin(), selected.end());
-    ++g_sceneRevision;
+    const bool unchanged = found->selectedTriangles.size() == selected.size() &&
+        std::equal(found->selectedTriangles.begin(), found->selectedTriangles.end(), selected.begin());
+    if (!unchanged) {
+        found->selectedTriangles.assign(selected.begin(), selected.end());
+        ++g_sceneRevision;
+    }
     return JNI_TRUE;
 }
 
