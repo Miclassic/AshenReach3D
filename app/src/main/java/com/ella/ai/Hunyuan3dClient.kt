@@ -47,11 +47,10 @@ internal object Hunyuan3dClient {
             .put("mime_type", "image/png")
             .put("meta", JSONObject().put("_type", "gradio.FileData"))
 
-        // The Space metadata selects gradio_app.py (Gradio 4.44.0). Its
-        // shape_generation endpoint has 13 inputs. Gradio 4 uses /upload,
-        // /run/{api_name}, and /file=...; the /gradio_api routes are not present.
+        // Tencent's Gradio 4.44 Space requires queue submission for GPU endpoints.
+        // Discover the actual fn_index from /config instead of hard-coding it.
         val payload = buildPayload(fileData)
-        onProgress(Progress("QUEUE", "Отправляю изображение в официальный Tencent Hunyuan3D-2 Space."))
+        onProgress(Progress("QUEUE", "Подключаюсь к очереди GPU Tencent Hunyuan3D-2."))
         val result = submit(payload, token, onProgress)
         val file = extractOutputFile(result)
         onProgress(Progress("DOWNLOAD", "Геометрия готова. Получаю GLB-файл."))
@@ -68,7 +67,10 @@ internal object Hunyuan3dClient {
         .put(30).put(5.0).put(1234).put(256).put(true).put(8000).put(true))
 
     internal fun uploadEndpoint(): String = "$BASE_URL/upload"
-    internal fun predictEndpoint(): String = "$BASE_URL/run/shape_generation"
+    internal fun configEndpoint(): String = "$BASE_URL/config"
+    internal fun queueJoinEndpoint(): String = "$BASE_URL/queue/join"
+    internal fun queueDataEndpoint(sessionHash: String): String =
+        "$BASE_URL/queue/data?session_hash=" + URLEncoder.encode(sessionHash, "UTF-8")
 
     internal fun validateGlb(bytes: ByteArray) {
         require(bytes.size in 20..MAX_GLB_BYTES) { "Размер GLB должен быть от 20 байт до 64 МБ" }
@@ -111,19 +113,122 @@ internal object Hunyuan3dClient {
         return path
     }
 
-    private fun submit(payload: JSONObject, token: String, onProgress: (Progress) -> Unit): JSONArray {
-        val response = request(
-            predictEndpoint(), "POST", token,
-            "application/json", payload.toString().toByteArray(Charsets.UTF_8), 240_000
-        )
-        val root = JSONObject(response)
-        if (root.has("error") && !root.isNull("error")) {
-            throw IllegalStateException("Hunyuan3D вернул ошибку: " + root.optString("error").take(500))
+    internal fun findShapeGenerationFnIndex(config: JSONObject): Int {
+        val dependencies = config.optJSONArray("dependencies")
+            ?: throw IllegalStateException("Hugging Face /config не содержит dependencies")
+        for (i in 0 until dependencies.length()) {
+            val dependency = dependencies.optJSONObject(i) ?: continue
+            val apiName = dependency.optString("api_name").removePrefix("/")
+            if (apiName == "shape_generation") {
+                val index = dependency.optInt("id", -1)
+                require(index >= 0) { "Gradio dependency shape_generation не содержит корректный id" }
+                return index
+            }
         }
-        val values = root.optJSONArray("data")
-            ?: throw IllegalStateException("Gradio 4 не вернул массив data для shape_generation")
-        onProgress(Progress("GENERATING", "Tencent Hunyuan3D завершил обработку и вернул результат."))
-        return values
+        throw IllegalStateException("В конфигурации Tencent Space не найден API shape_generation")
+    }
+
+    internal fun buildQueuePayload(payload: JSONObject, fnIndex: Int, sessionHash: String): JSONObject =
+        JSONObject()
+            .put("fn_index", fnIndex)
+            .put("data", payload.getJSONArray("data"))
+            .put("session_hash", sessionHash)
+
+    private fun submit(payload: JSONObject, token: String, onProgress: (Progress) -> Unit): JSONArray {
+        val config = JSONObject(request(
+            configEndpoint(), "GET", token,
+            "application/json", ByteArray(0), 30_000
+        ))
+        val fnIndex = findShapeGenerationFnIndex(config)
+        val sessionHash = UUID.randomUUID().toString().replace("-", "").take(20)
+        val queuePayload = buildQueuePayload(payload, fnIndex, sessionHash)
+
+        onProgress(Progress("QUEUE", "Ставлю генерацию в очередь GPU (fn_index=$fnIndex)."))
+        val joined = JSONObject(request(
+            queueJoinEndpoint(), "POST", token,
+            "application/json", queuePayload.toString().toByteArray(Charsets.UTF_8), 45_000
+        ))
+        val eventId = joined.optString("event_id")
+        require(eventId.isNotBlank()) { "Gradio не вернул event_id после постановки задачи в очередь" }
+        onProgress(Progress("GENERATING", "Задача принята очередью Tencent. Ожидаю GPU и экспорт GLB."))
+
+        return awaitQueueResult(sessionHash, eventId, token, onProgress)
+    }
+
+    private fun awaitQueueResult(
+        sessionHash: String,
+        eventId: String,
+        token: String,
+        onProgress: (Progress) -> Unit
+    ): JSONArray {
+        val endpoint = queueDataEndpoint(sessionHash)
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 30_000
+            readTimeout = 600_000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-HF-Authorization", "Bearer $token")
+            setRequestProperty("Accept", "text/event-stream")
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                throw httpError(code, URL(endpoint).path + ": " + readText(connection.errorStream))
+            }
+            var completed: JSONArray? = null
+            connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { line ->
+                    if (!line.startsWith("data:")) return@forEach
+                    val raw = line.substringAfter("data:").trim()
+                    if (raw.isBlank() || raw == "[DONE]") return@forEach
+                    val message = try { JSONObject(raw) } catch (_: Exception) { return@forEach }
+                    val messageEventId = message.optString("event_id")
+                    if (messageEventId.isNotBlank() && messageEventId != eventId) return@forEach
+                    when (message.optString("msg")) {
+                        "estimation" -> {
+                            val rank = message.optInt("rank", -1)
+                            val size = message.optInt("queue_size", -1)
+                            val detail = if (rank >= 0 && size >= 0)
+                                "Очередь GPU: позиция ${rank + 1} из ${size}."
+                            else "Ожидаю свободный GPU в очереди Tencent."
+                            onProgress(Progress("QUEUE", detail))
+                        }
+                        "process_starts" -> onProgress(
+                            Progress("GENERATING", "GPU начал генерацию 3D-геометрии.")
+                        )
+                        "process_generating" -> onProgress(
+                            Progress("GENERATING", "Tencent выполняет генерацию и экспорт модели.")
+                        )
+                        "process_completed" -> {
+                            if (!message.optBoolean("success", false)) {
+                                val output = message.optJSONObject("output")
+                                val error = output?.optString("error").orEmpty()
+                                throw IllegalStateException(
+                                    "Генерация Hunyuan3D завершилась ошибкой: " +
+                                        error.ifBlank { output?.toString() ?: "неизвестная ошибка" }.take(700)
+                                )
+                            }
+                            val output = message.optJSONObject("output")
+                                ?: throw IllegalStateException("Очередь завершилась без output")
+                            completed = output.optJSONArray("data")
+                                ?: throw IllegalStateException("Очередь завершилась без массива output.data")
+                            onProgress(Progress("GENERATING", "Tencent завершил генерацию и вернул результат."))
+                            return@forEach
+                        }
+                        "unexpected_error" -> throw IllegalStateException(
+                            "Ошибка очереди Tencent: ${message.optString("message", "неизвестная ошибка")}".take(700)
+                        )
+                        "heartbeat" -> Unit
+                    }
+                }
+            }
+            return completed ?: throw IllegalStateException(
+                "Поток очереди Hugging Face завершился до результата GLB"
+            )
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun extractOutputFile(result: JSONArray): JSONObject {
