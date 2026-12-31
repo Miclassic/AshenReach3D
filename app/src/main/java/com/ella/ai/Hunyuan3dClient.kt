@@ -145,8 +145,8 @@ internal object Hunyuan3dClient {
             }
         }
         throw IllegalStateException(
-            "Tencent Space не принимает загрузку ни по новому /gradio_api/upload, ни по старому /upload. " +
-                "Проверь фактическую версию Gradio в запущенном Space.",
+            "Tencent Space не принимает загрузку по /upload (HTTP 404). " +
+                "Проверь доступность Space и опубликованный маршрут Gradio.",
             lastNotFound
         )
     }
