@@ -3179,6 +3179,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun selectSceneObject(objectId: Int, detail: Boolean = false) {
         val target = sceneObjects.firstOrNull { it.id == objectId } ?: return
+        if (activeObjectId != objectId) {
+            selectedSurfaceFaces.clear()
+            surfaceSelectionObjectId = null
+            refreshSeparateSurfaceButton()
+        }
         if (activeObjectId != objectId || detailEditMode != (detail && target.assemblyId != null)) cancelMaterialPreview()
         activeObjectId = objectId
         activeAssemblyId = target.assemblyId
