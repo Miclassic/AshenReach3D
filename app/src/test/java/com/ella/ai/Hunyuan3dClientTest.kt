@@ -57,6 +57,21 @@ class Hunyuan3dClientTest {
             Hunyuan3dClient.fileEndpoint("/tmp/ella/output.glb"))
     }
 
+    @Test fun includesEndpointAndServerBodyForTransientServerErrors() {
+        val message = Hunyuan3dClient.formatHttpErrorMessage(
+            502, "/gradio_api/upload: upstream connect error or disconnect/reset before headers"
+        )
+        assertEquals(true, message.contains("HTTP 502"))
+        assertEquals(true, message.contains("/gradio_api/upload"))
+        assertEquals(true, message.contains("upstream connect error"))
+    }
+
+    @Test fun keepsGenericServerErrorReadableWhenBodyIsEmpty() {
+        val message = Hunyuan3dClient.formatHttpErrorMessage(503, "")
+        assertEquals(true, message.contains("HTTP 503"))
+        assertEquals(false, message.contains("Подробности:"))
+    }
+
     @Test fun validatesGlbHeaderAndDeclaredLength() {
         val bytes = ByteArray(20)
         bytes[0] = 0x67; bytes[1] = 0x6c; bytes[2] = 0x54; bytes[3] = 0x46
