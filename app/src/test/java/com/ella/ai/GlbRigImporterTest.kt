@@ -68,28 +68,38 @@ class GlbRigImporterTest {
     }
 
     private fun skinnedMeshGlb(jointIndex: Int = 1): ByteArray {
-        val binary = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
-            .put(jointIndex.toByte()).put(0).put(0).put(0)
-            .putFloat(0.25f).putFloat(0.75f).putFloat(0f).putFloat(0f).array()
+        val binary = ByteBuffer.allocate(102).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putFloat(0f); putFloat(0f); putFloat(0f)
+            putFloat(1f); putFloat(0f); putFloat(0f)
+            putFloat(0f); putFloat(1f); putFloat(0f)
+            repeat(3) { put(jointIndex.toByte()).put(0).put(0).put(0) }
+            repeat(3) { putFloat(0.25f).putFloat(0.75f).putFloat(0f).putFloat(0f) }
+            putShort(0); putShort(1); putShort(2)
+        }.array()
         val json = JSONObject()
             .put("asset", JSONObject().put("version", "2.0"))
             .put("buffers", JSONArray().put(JSONObject().put("byteLength", binary.size)))
             .put("bufferViews", JSONArray()
-                .put(JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 4))
-                .put(JSONObject().put("buffer", 0).put("byteOffset", 4).put("byteLength", 16)))
+                .put(JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+                .put(JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 12))
+                .put(JSONObject().put("buffer", 0).put("byteOffset", 48).put("byteLength", 48))
+                .put(JSONObject().put("buffer", 0).put("byteOffset", 96).put("byteLength", 6)))
             .put("accessors", JSONArray()
-                .put(JSONObject().put("bufferView", 0).put("componentType", 5121).put("count", 1).put("type", "VEC4"))
-                .put(JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", 1).put("type", "VEC4")))
+                .put(JSONObject().put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3"))
+                .put(JSONObject().put("bufferView", 1).put("componentType", 5121).put("count", 3).put("type", "VEC4"))
+                .put(JSONObject().put("bufferView", 2).put("componentType", 5126).put("count", 3).put("type", "VEC4"))
+                .put(JSONObject().put("bufferView", 3).put("componentType", 5123).put("count", 3).put("type", "SCALAR")))
             .put("nodes", JSONArray()
                 .put(JSONObject().put("name", "Root").put("children", JSONArray().put(1)))
                 .put(JSONObject().put("name", "SkinnedBody").put("mesh", 0).put("skin", 0)))
             .put("skins", JSONArray().put(JSONObject().put("name", "Body").put("skeleton", 0)
                 .put("joints", JSONArray().put(0).put(1))))
             .put("meshes", JSONArray().put(JSONObject().put("name", "BodyMesh").put("primitives", JSONArray()
-                .put(JSONObject().put("attributes", JSONObject().put("JOINTS_0", 0).put("WEIGHTS_0", 1))))))
+                .put(JSONObject().put("attributes", JSONObject()
+                    .put("POSITION", 0).put("JOINTS_0", 1).put("WEIGHTS_0", 2))
+                    .put("indices", 3)))))
         return glb(json, binary)
     }
-
     @Test fun importsFourJointIndicesAndNormalizesVertexWeights() {
         val binding = GlbRigImporter.read(skinnedMeshGlb()).meshSkinBindings.single()
         assertEquals(1, binding.nodeIndex)
