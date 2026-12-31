@@ -99,7 +99,7 @@ object GlbImporter {
             val size = componentSize(comp)
             val count = a.optInt("count", -1)
             val components = when(expected) { "SCALAR" -> 1; "VEC2" -> 2; "VEC3" -> 3; "VEC4" -> 4; else -> error("Unsupported accessor type") }
-            require(count in 1..65536) { "Accessor count exceeds import limits" }
+            require(count in 1..1_000_000) { "Accessor count exceeds import limits (1,000,000)" }
             val elementBytes = size * components
             val stride = view.optInt("byteStride", elementBytes)
             require(stride >= elementBytes && stride <= 252) { "Invalid accessor stride" }
@@ -161,7 +161,7 @@ object GlbImporter {
                 require(normals.isEmpty() || normals.size==positions.size) { "NORMAL count mismatch" }
                 require(uvs.isEmpty() || uvs.size==vertexCount*2) { "TEXCOORD_0 count mismatch" }
                 val indices = if(p.has("indices")) readIndices(p.getInt("indices"),vertexCount) else (0 until vertexCount).toList()
-                require(indices.isNotEmpty() && indices.size%3==0 && indices.size<=32768) { "Primitive exceeds triangle/index limits" }
+                require(indices.isNotEmpty() && indices.size%3==0 && indices.size<=1_000_000) { "Primitive exceeds triangle/index limits (1,000,000 indices)" }
                 val matIndex=p.optInt("material",0).coerceIn(0,materials.lastIndex)
                 val mesh=MeshData(name=(m.optString("name","Mesh ${mi+1}")+" · часть ${pi+1}").take(80),
                     positions=positions,indices=indices,normals=normals,uvs=uvs)
