@@ -199,7 +199,7 @@ internal object Hunyuan3dClient {
                         }
                         line.isBlank() -> {
                             consumeEvent()
-                            if (completed != null) break
+                            if (completed != null) return completed!!
                         }
                     }
                 }
