@@ -19,6 +19,15 @@ class ImageSceneActionPolicyTest {
     }
 
     @Test
+    fun imageModelingThatExplicitlyReferencesPhotoRequiresAnAttachment() {
+        assertTrue(ImageSceneActionPolicy.requiresAttachedImage("Создай редактируемую 3D-модель по этому изображению"))
+        assertTrue(ImageSceneActionPolicy.requiresAttachedImage("Сделай 3D-модель по фотографии"))
+        assertTrue(ImageSceneActionPolicy.requiresAttachedImage("Create a 3D model from this image"))
+        assertFalse(ImageSceneActionPolicy.requiresAttachedImage("Создай 3D-модель человеческого глаза"))
+        assertFalse(ImageSceneActionPolicy.requiresAttachedImage("Проанализируй это изображение"))
+    }
+
+    @Test
     fun ordinaryImageAnalysisDoesNotBecomeModeling() {
         assertFalse(ImageSceneActionPolicy.isModelingPrompt("Проанализируй изображение"))
         assertFalse(ImageSceneActionPolicy.isModelingPrompt("Опиши видимые детали и ракурсы"))
