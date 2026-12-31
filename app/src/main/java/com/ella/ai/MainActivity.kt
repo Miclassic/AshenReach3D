@@ -3108,7 +3108,7 @@ class MainActivity : Activity() {
                     groqValue.isNotBlank() && openRouterValue.isNotBlank() -> "Groq + OpenRouter сохранены · резервирование включено"
                     groqValue.isNotBlank() -> "Ключ Groq сохранён на устройстве"
                     openRouterValue.isNotBlank() -> "Ключ OpenRouter сохранён на устройстве"
-                    huggingFaceValue.isNotBlank() -> "Hugging Face token сохранён · генерация 3D по изображению доступна"
+                    huggingFaceValue.isNotBlank() -> "Hugging Face token сохранён · для распознавания деталей добавь Groq/OpenRouter"
                     else -> "Добавь ключ Groq/OpenRouter или Hugging Face для нужных функций"
                 }
             }.setNegativeButton("Отмена", null).show()
