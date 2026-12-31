@@ -125,6 +125,7 @@ class GlbRigImporterTest {
         assertEquals(0, binding.getInt("meshIndex"))
         assertEquals(0, binding.getInt("skinIndex"))
         assertEquals(0, binding.getInt("primitiveIndex"))
+        assertEquals(3, binding.getJSONArray("influences").length())
         val influence = binding.getJSONArray("influences").getJSONObject(0)
         assertEquals(1, influence.getJSONArray("joints").getInt(0))
         assertEquals(0.25, influence.getJSONArray("weights").getDouble(0), 0.0001)
