@@ -1214,6 +1214,7 @@ class MainActivity : Activity() {
         worker.execute {
             var preview: Bitmap? = null
             var faceFile: java.io.File? = null
+            var generatedGlbFile: java.io.File? = null
             try {
                 val png = ByteArrayOutputStream().use { output ->
                     require(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Не удалось подготовить PNG" }
@@ -1244,6 +1245,13 @@ class MainActivity : Activity() {
                 }
                 val glb = Hunyuan3dClient.generate(png, token, progress)
                 Hunyuan3dClient.validateGlb(glb)
+                val folder = java.io.File(cacheDir, "hunyuan3d").apply { if (!exists()) mkdirs() }
+                val target = java.io.File(folder, "generated_" + System.currentTimeMillis() + ".glb")
+                val temporary = java.io.File(folder, target.name + ".tmp")
+                temporary.writeBytes(glb)
+                require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище." }
+                generatedGlbFile = target
+                runOnUiThread { appendLiveActivityLog("РЕЗЕРВНАЯ КОПИЯ", "Исходный GLB сохранён локально: " + target.name + ". Он останется доступен, если сегментация или художественный анализ завершатся ошибкой.") }
                 val originalParts = GlbImporter.read(glb)
                 val originalTriangles = originalParts.sumOf { it.mesh.triangleCount }
                 runOnUiThread { appendLiveActivityLog("ГЕОМЕТРИЯ", "Исходный GLB: узлов/примитивов=" + originalParts.size + ", треугольников=" + originalTriangles + ".") }
@@ -1269,12 +1277,6 @@ class MainActivity : Activity() {
                 progress(Hunyuan3dClient.Progress("STYLE", "Получен план для " + plan.parts.size + " деталей от " + plan.provider +
                     "; применяю его к отдельным mesh-объектам Ella Studio."))
 
-                val folder = java.io.File(cacheDir, "hunyuan3d").apply { if (!exists()) mkdirs() }
-                val stamp = System.currentTimeMillis()
-                val target = java.io.File(folder, "generated_" + stamp + ".glb")
-                val temporary = java.io.File(folder, target.name + ".tmp")
-                temporary.writeBytes(glb)
-                require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище." }
                 faceFile = java.io.File(folder, target.name + ".faces")
                 val faceBytes = java.nio.ByteBuffer.allocate(segmentation.faceIds.size * 4)
                     .order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -1300,7 +1302,8 @@ class MainActivity : Activity() {
                     finishLiveActivity(false, "Полный конвейер не завершён: " + reason)
                     appendLiveActivityLog("ОШИБКА IMAGE-TO-3D", reason, true)
                     addMessage("Ella", "Не удалось завершить создание редактируемой модели: " + reason +
-                        ". Если GLB уже был создан, он сохранён в приватном кэше приложения; существующая сцена не изменялась.")
+                        (generatedGlbFile?.let { " Исходный GLB сохранён в приватном кэше: " + it.name + "." } ?: "") +
+                        " Существующая сцена не изменялась.")
                     status.text = "Ella · ошибка конвейера"
                 }
             } finally {
