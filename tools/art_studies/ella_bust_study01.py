@@ -389,10 +389,10 @@ with zipfile.ZipFile('ella_bust_study_01.ella3d') as archive:
         if magic != b'glTF' or version != 2 or declared != len(raw): raise ValueError('bad GLB header')
         json_len, json_kind=struct.unpack_from('<I4s',raw,12)
         if json_kind != b'JSON': raise ValueError('missing JSON chunk')
-        actual=json.loads(raw[20:20+json_len].decode('utf-8').rstrip(' \\x00'))
+        actual=json.loads(raw[20:20+json_len].decode('utf-8').rstrip(' \x00'))
         bin_offset=20+json_len
         bin_len, bin_kind=struct.unpack_from('<I4s',raw,bin_offset)
-        if bin_kind != b'BIN\\x00' or bin_offset+8+bin_len > len(raw): raise ValueError('bad BIN chunk')
+        if bin_kind != b'BIN\x00' or bin_offset+8+bin_len > len(raw): raise ValueError('bad BIN chunk')
         binary=raw[bin_offset+8:bin_offset+8+bin_len]
         actual_views=actual['bufferViews']; actual_accessors=actual['accessors']
         component_bytes={5121:1,5123:2,5125:4,5126:4}
