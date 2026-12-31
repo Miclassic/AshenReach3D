@@ -514,6 +514,42 @@ object ProceduralMeshFactory {
         return mesh.copy(normals=sums.map{it.normalized()}.flatMap{it.floats()})
     }
 
+    /**
+     * Generates area-weighted smooth normals and welds coincident positions for normal
+     * accumulation only. The render topology, UVs and vertex/index buffers stay unchanged.
+     * This is intended for imported sculpt meshes whose exporters omit NORMAL attributes
+     * or duplicate vertices along otherwise continuous surface seams.
+     */
+    fun withWeldedSmoothNormals(mesh: MeshData): MeshData {
+        require(mesh.validate().isEmpty()) { "Cannot generate normals for an invalid mesh" }
+        data class PositionKey(val x: Int, val y: Int, val z: Int)
+        fun key(v: Vec3) = PositionKey(
+            (if (v.x == 0f) 0f else v.x).toBits(),
+            (if (v.y == 0f) 0f else v.y).toBits(),
+            (if (v.z == 0f) 0f else v.z).toBits()
+        )
+        val points = mesh.positions.chunked(3).map { Vec3(it[0], it[1], it[2]) }
+        val weldedSums = HashMap<PositionKey, Vec3>()
+        val vertexSums = MutableList(points.size) { Vec3(0f, 0f, 0f) }
+        for (i in mesh.indices.indices step 3) {
+            val a = mesh.indices[i]
+            val b = mesh.indices[i + 1]
+            val c = mesh.indices[i + 2]
+            val face = (points[b] - points[a]).cross(points[c] - points[a])
+            for (vertex in intArrayOf(a, b, c)) {
+                vertexSums[vertex] = vertexSums[vertex] + face
+                val positionKey = key(points[vertex])
+                weldedSums[positionKey] = (weldedSums[positionKey] ?: Vec3(0f, 0f, 0f)) + face
+            }
+        }
+        val normals = points.mapIndexed { index, point ->
+            val welded = weldedSums[key(point)] ?: Vec3(0f, 0f, 0f)
+            val chosen = if (welded.lengthSquared() > 1e-16f) welded else vertexSums[index]
+            chosen.normalized()
+        }.flatMap { it.floats() }
+        return mesh.copy(normals = normals)
+    }
+
     private fun signedArea(p:List<Pair<Float,Float>>):Float {
         var a=0f;for(i in p.indices){val q=p[(i+1)%p.size];a+=p[i].first*q.second-q.first*p[i].second};return a*0.5f
     }
