@@ -67,6 +67,24 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var rigBindingIndex: Int? = null,
         var skinningSourceJson: String? = null
     )
+    private data class AnimatedPart(
+        val objectId: Int,
+        val source: GlbSkinningSourceData,
+        val bindingIndex: Int,
+        val originalMesh: MeshData
+    )
+    private data class AnimationPlayback(
+        val assemblyId: String,
+        val rig: GlbRigImporter.Rig,
+        val animationIndex: Int,
+        val startedAtNanos: Long,
+        val clipStartSeconds: Float,
+        val clipDurationSeconds: Float,
+        val parts: List<AnimatedPart>,
+        var lastUpdateNanos: Long = 0L
+    )
+    @Volatile private var animationPlayback: AnimationPlayback? = null
+    private var animationButton: TextView? = null
     // Start with an intentionally empty viewport. No platform, sun or demo cubes.
     private val sceneObjects = mutableListOf<StudioObject>()
     private var nextObjectId = 1
@@ -821,6 +839,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(importModelButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
 
+        animationButton = label("▶ Воспроизвести анимацию", 12f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff356b70.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            contentDescription = "Выбрать и воспроизвести скелетную анимацию выбранной модели"
+            setOnClickListener {
+                if (animationPlayback != null) stopAnimationPlayback()
+                else showAnimationClipPicker()
+            }
+        }
+        toolsPanel.addView(animationButton, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(5) })
+
         val textureButton = label("▧ Назначить изображение-текстуру", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff356b70.toInt(), 10)
@@ -1210,9 +1240,145 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun uploadMesh(obj: StudioObject): Boolean {
         val mesh = obj.meshData ?: return true
-        return try {
-            NativeEngineBridge.nativeSetObjectMesh(obj.id, mesh.positions.toFloatArray(), mesh.indices.toIntArray(), mesh.normals.toFloatArray(), mesh.uvs.toFloatArray())
-        } catch (_: Throwable) { false }
+        return uploadMeshData(obj.id, mesh)
+    }
+
+    private fun uploadMeshData(objectId: Int, mesh: MeshData): Boolean = try {
+        NativeEngineBridge.nativeSetObjectMesh(
+            objectId, mesh.positions.toFloatArray(), mesh.indices.toIntArray(),
+            mesh.normals.toFloatArray(), mesh.uvs.toFloatArray()
+        )
+    } catch (_: Throwable) { false }
+
+    private fun showAnimationClipPicker() {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId }
+        val assemblyId = selected?.assemblyId
+        if (assemblyId.isNullOrBlank()) {
+            android.widget.Toast.makeText(this, "Выбери импортированную GLB-модель со скелетом", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val assembly = sceneObjects.filter { it.assemblyId == assemblyId }
+            val rigJson = assembly.firstNotNullOfOrNull { it.rigDataJson?.takeIf(String::isNotBlank) }
+                ?: throw IllegalStateException("В сохранённой сборке отсутствуют данные скелета")
+            val rig = GlbRigImporter.fromJsonString(rigJson)
+            if (rig.animations.isEmpty()) {
+                throw IllegalStateException("В этой модели нет импортированных animation clips")
+            }
+            val labels = rig.animations.mapIndexed { index, clip ->
+                val duration = clip.durationSeconds.coerceAtLeast(0f)
+                "${index + 1}. ${clip.name} · %.2f с".format(java.util.Locale.US, duration)
+            }.toTypedArray()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Анимации · ${selected.name}")
+                .setItems(labels) { _, which -> startAnimationPlayback(assemblyId, rig, which) }
+                .setNegativeButton("Отмена", null)
+                .show()
+        } catch (error: Throwable) {
+            StudioDiagnostics.record(this, "ANIMATION ERROR", error.message ?: error.javaClass.simpleName)
+            android.widget.Toast.makeText(this, error.message ?: "Не удалось прочитать анимации", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun startAnimationPlayback(assemblyId: String, rig: GlbRigImporter.Rig, animationIndex: Int) {
+        try {
+            require(animationIndex in rig.animations.indices) { "Выбранный animation clip отсутствует" }
+            val clip = rig.animations[animationIndex]
+            val clipStart = clip.samplers.minOfOrNull { it.inputTimes.firstOrNull() ?: 0f } ?: 0f
+            val clipEnd = clip.durationSeconds
+            val clipDuration = clipEnd - clipStart
+            require(clipStart.isFinite() && clipEnd.isFinite() && clipDuration > 1e-6f) {
+                "У выбранной анимации нет временного диапазона для воспроизведения"
+            }
+            val parts = sceneObjects.filter { it.assemblyId == assemblyId }.mapNotNull { obj ->
+                val sourceJson = obj.skinningSourceJson ?: return@mapNotNull null
+                val bindingIndex = obj.rigBindingIndex
+                    ?: throw IllegalStateException("У детали ${obj.name} отсутствует индекс skin binding")
+                val source = GlbSkinningSourceData.fromJsonString(sourceJson)
+                val binding = rig.meshSkinBindings.getOrNull(bindingIndex)
+                    ?: throw IllegalStateException("У детали ${obj.name} повреждена привязка скелета")
+                require(binding.influences.size == source.mesh.vertexCount) {
+                    "Количество skin-влияний не совпадает с вершинами детали ${obj.name}"
+                }
+                val original = obj.meshData
+                    ?: throw IllegalStateException("У детали ${obj.name} отсутствует исходная геометрия viewport")
+                AnimatedPart(obj.id, source, bindingIndex, original)
+            }
+            require(parts.isNotEmpty()) { "В выбранной модели нет деталей с skin-влияниями" }
+            val playback = AnimationPlayback(
+                assemblyId, rig, animationIndex, System.nanoTime(), clipStart, clipDuration, parts
+            )
+            animationPlayback = playback
+            animationButton?.text = "Ⅱ Остановить анимацию"
+            StudioDiagnostics.record(
+                this, "ANIMATION",
+                "Запуск '${clip.name}' · сборка=$assemblyId · skinned_parts=${parts.size} · CPU preview 30 FPS",
+                commit = true
+            )
+            android.widget.Toast.makeText(this, "Анимация запущена: ${clip.name}", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (error: Throwable) {
+            animationPlayback = null
+            animationButton?.text = "▶ Воспроизвести анимацию"
+            StudioDiagnostics.record(this, "ANIMATION ERROR", error.message ?: error.javaClass.simpleName)
+            android.widget.Toast.makeText(this, error.message ?: "Не удалось запустить анимацию", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun stopAnimationPlayback() {
+        val playback = animationPlayback ?: return
+        animationPlayback = null
+        playback.parts.forEach { part -> uploadMeshData(part.objectId, part.originalMesh) }
+        animationButton?.text = "▶ Воспроизвести анимацию"
+        StudioDiagnostics.record(this, "ANIMATION", "Остановлено · восстановлена исходная геометрия · сборка=${playback.assemblyId}")
+    }
+
+    /** Called on the render thread; CPU skinning updates the native viewport mesh at 30 Hz. */
+    private fun updateAnimationPlayback(nowNanos: Long) {
+        val playback = animationPlayback ?: return
+        if (nowNanos - playback.lastUpdateNanos < 33_333_333L) return
+        playback.lastUpdateNanos = nowNanos
+        try {
+            val elapsedSeconds = ((nowNanos - playback.startedAtNanos).coerceAtLeast(0L)) / 1_000_000_000f
+            val clipTime = playback.clipStartSeconds + (elapsedSeconds % playback.clipDurationSeconds)
+            val worldMatrices = SkeletalAnimationRuntime.evaluate(
+                playback.rig, playback.animationIndex, clipTime
+            )
+            playback.parts.forEach { part ->
+                val deformed = GlbSkinningEvaluator.evaluate(
+                    playback.rig, part.source, part.bindingIndex, worldMatrices
+                )
+                val sourceMesh = part.source.mesh
+                val frameMesh = MeshData(
+                    id = sourceMesh.id,
+                    name = sourceMesh.name,
+                    positions = deformed.positions,
+                    indices = sourceMesh.indices,
+                    normals = deformed.normals,
+                    uvs = sourceMesh.uvs
+                )
+                require(frameMesh.validate().isEmpty()) {
+                    "Анимация создала некорректную геометрию детали ${sourceMesh.name}"
+                }
+                check(uploadMeshData(part.objectId, frameMesh)) {
+                    "Vulkan не принял деформированную геометрию детали ${sourceMesh.name}"
+                }
+            }
+        } catch (error: Throwable) {
+            animationPlayback = null
+            playback.parts.forEach { part -> uploadMeshData(part.objectId, part.originalMesh) }
+            StudioDiagnostics.record(
+                applicationContext, "ANIMATION ERROR",
+                "Воспроизведение остановлено, исходная геометрия восстановлена: " +
+                    (error.message ?: error.javaClass.simpleName), commit = true
+            )
+            runOnUiThread {
+                animationButton?.text = "▶ Воспроизвести анимацию"
+                android.widget.Toast.makeText(
+                    this, "Анимация остановлена: ${error.message ?: "ошибка деформации"}",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     /**
@@ -1896,6 +2062,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
                         } catch (_:Throwable) {}
                     }
+                    updateAnimationPlayback(frameStart)
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (error: Throwable) {
                         if (!frameFailureLogged) StudioDiagnostics.record(applicationContext, "VULKAN ERROR",
                             "nativeRenderFrame exception: " + error.javaClass.simpleName + ": " + (error.message ?: "без подробностей"))
