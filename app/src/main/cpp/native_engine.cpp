@@ -141,6 +141,7 @@ float g_yaw = 0.55f, g_pitch = -0.35f, g_zoom = 1.0f;
 float g_cameraX=0.0f,g_cameraY=0.0f,g_cameraZ=0.0f;
 std::mutex g_cameraMutex;
 float g_viewportAspect = 1.0f;
+uint64_t g_cameraRevision = 1;
 struct ObjectTransform {
     float x=0.0f,y=0.0f,z=0.0f;
     float rotationX=0.0f,rotationY=0.0f,rotationZ=0.0f;
@@ -161,6 +162,7 @@ struct SceneObject {
     float emissionStrength=0.0f;
 };
 std::mutex g_sceneMutex;
+uint64_t g_sceneRevision = 1;
 std::vector<SceneObject> g_sceneObjects = {
     {1, {0.0f,-0.58f,0.0f,0.0f,0.0f,0.0f,20.0f}, 3},
     {2, {3.2f,3.0f,-3.5f,0.0f,0.0f,0.0f,0.42f}, 1},
@@ -964,7 +966,21 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     float viewportAspect;
     { std::lock_guard<std::mutex> lock(g_cameraMutex); viewportAspect = g_viewportAspect; }
     std::vector<DrawBatch> drawBatches;
-    const auto updatedVertices = cubeVertices(viewportAspect, &drawBatches);
+    static std::vector<Vertex> cachedVertices;
+    static std::vector<DrawBatch> cachedDrawBatches;
+    static uint64_t cachedCameraRevision = 0;
+    static uint64_t cachedSceneRevision = 0;
+    uint64_t cameraRevision = 0, sceneRevision = 0;
+    { std::lock_guard<std::mutex> lock(g_cameraMutex); cameraRevision = g_cameraRevision; }
+    { std::lock_guard<std::mutex> lock(g_sceneMutex); sceneRevision = g_sceneRevision; }
+    if (cachedCameraRevision != cameraRevision || cachedSceneRevision != sceneRevision) {
+        cachedDrawBatches.clear();
+        cachedVertices = cubeVertices(viewportAspect, &cachedDrawBatches);
+        cachedCameraRevision = cameraRevision;
+        cachedSceneRevision = sceneRevision;
+    }
+    const auto& updatedVertices = cachedVertices;
+    drawBatches = cachedDrawBatches;
     if (updatedVertices.size() > 256u * 2048u) {
         setStatus("ОШИБКА кадра: превышена ёмкость vertex buffer до acquire");
         return JNI_FALSE;
@@ -1042,6 +1058,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetCamera(JNIEnv*, jobject, jfloat yaw
     g_yaw = yaw;
     g_pitch = std::clamp(static_cast<float>(pitch), -1.35f, 1.35f);
     g_zoom = std::clamp(static_cast<float>(zoom), 0.15f, 8.0f);
+    ++g_cameraRevision;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1050,6 +1067,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetCameraPosition(JNIEnv*, jobject, jf
     g_cameraX=std::clamp(static_cast<float>(x),-100.0f,100.0f);
     g_cameraY=std::clamp(static_cast<float>(y),-100.0f,100.0f);
     g_cameraZ=std::clamp(static_cast<float>(z),-100.0f,100.0f);
+    ++g_cameraRevision;
 }
 
 
@@ -1115,7 +1133,7 @@ Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat nd
             if(distance>1.0e-5f&&distance<closest) { closest=distance; pickedId=object.id; }
         }
     }
-    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; g_selectedObjectIds={pickedId}; }
+    if(pickedId>=0) { std::lock_guard<std::mutex> lock(g_sceneMutex); g_selectedObjectId=pickedId; g_selectedObjectIds={pickedId}; ++g_sceneRevision; }
     return pickedId;
 }
 
@@ -1128,6 +1146,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetActiveObject(JNIEnv*, jobject, jint
         g_selectedObjectId = objectId;
         g_selectedObjectIds.clear();
         if (objectId >= 0) g_selectedObjectIds.push_back(objectId);
+        ++g_sceneRevision;
     }
 }
 
@@ -1147,6 +1166,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetActiveObjects(JNIEnv* env, jobject,
             g_selectedObjectIds.push_back(id);
     }
     g_selectedObjectId = g_selectedObjectIds.empty() ? -1 : g_selectedObjectIds.front();
+    ++g_sceneRevision;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1154,6 +1174,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetContactObject(JNIEnv*, jobject, jin
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     const auto found=std::find_if(g_sceneObjects.begin(),g_sceneObjects.end(),[objectId](const SceneObject& object){return object.id==objectId;});
     g_contactObjectId=(found!=g_sceneObjects.end())?objectId:-1;
+    ++g_sceneRevision;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1163,6 +1184,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeClearScene(JNIEnv*, jobject) {
     g_selectedObjectId = -1;
     g_selectedObjectIds.clear();
     g_contactObjectId = -1;
+    ++g_sceneRevision;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -1181,6 +1203,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeAddObject(JNIEnv*, jobject, jint objec
     g_sceneObjects.push_back({objectId, transform, std::clamp(static_cast<int>(meshType), 0, 3)});
     g_selectedObjectId = objectId;
     g_selectedObjectIds = {objectId};
+    ++g_sceneRevision;
     return JNI_TRUE;
 }
 
@@ -1251,6 +1274,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, ji
     if (found == g_sceneObjects.end()) return JNI_FALSE;
     found->customMesh = std::move(triangles);
     found->customHasUvs = uvCount > 0;
+    ++g_sceneRevision;
     return JNI_TRUE;
 }
 
@@ -1269,6 +1293,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetObjectTexture(JNIEnv* env, jobject,
     const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(), [objectId](const SceneObject& object) { return object.id == objectId; });
     if (found == g_sceneObjects.end()) return JNI_FALSE;
     found->textureWidth = width; found->textureHeight = height; found->textureRgba = std::make_shared<const std::vector<uint8_t>>(std::move(pixels));
+    ++g_sceneRevision;
     return JNI_TRUE;
 }
 
@@ -1285,6 +1310,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetObjectEmission(JNIEnv*, jobject, ji
         std::clamp(static_cast<float>(blue), 0.0f, 1.0f)
     };
     found->emissionStrength = std::clamp(static_cast<float>(intensity), 0.0f, 4.0f);
+    ++g_sceneRevision;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1302,6 +1328,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetPointLight(JNIEnv*, jobject,
     };
     g_pointLightIntensity = std::clamp(static_cast<float>(intensity), 0.0f, 4.0f);
     g_pointLightEnabled = enabled == JNI_TRUE && g_pointLightIntensity > 0.0f;
+    ++g_sceneRevision;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1314,6 +1341,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRemoveObject(JNIEnv*, jobject, jint ob
     if (g_selectedObjectId == objectId) g_selectedObjectId = -1;
     g_selectedObjectIds.erase(std::remove(g_selectedObjectIds.begin(), g_selectedObjectIds.end(), objectId), g_selectedObjectIds.end());
     if (g_contactObjectId == objectId) g_contactObjectId = -1;
+    ++g_sceneRevision;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1327,6 +1355,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetObjectTransform(JNIEnv*,jobject,jin
     auto wrap=[](float a){constexpr float tau=6.28318530718f;a=std::fmod(a,tau);return a<0?a+tau:a;};
     found->transform.rotationX=wrap(rotationX);found->transform.rotationY=wrap(rotationY);found->transform.rotationZ=wrap(rotationZ);
     found->transform.scale=std::clamp(static_cast<float>(scale), 0.10f, 4.0f);
+    ++g_sceneRevision;
 }
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ella_ai_NativeEngineBridge_nativeGetStatus(JNIEnv* env, jobject) {
