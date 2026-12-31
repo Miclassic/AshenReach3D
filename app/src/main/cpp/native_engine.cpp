@@ -154,6 +154,7 @@ struct SceneObject {
     ObjectTransform transform;
     int meshType=0;
     std::vector<MeshTriangle> customMesh;
+    std::vector<int> selectedTriangles;
     bool customHasUvs=false;
     int textureWidth=0;
     int textureHeight=0;
@@ -345,10 +346,12 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                 const float diffuse=std::max(0.0f,nx*0.35f+ny*0.82f+nz*0.45f);
                 const float customLighting=0.60f+0.40f*diffuse;
                 for(int ch=0;ch<3;++ch){
-                    const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
+                    const bool faceSelected=std::find(object.selectedTriangles.begin(),object.selectedTriangles.end(),static_cast<int>(ti))!=object.selectedTriangles.end();
+                    const float selectedFaceColor[3]={0.12f,0.86f,0.92f};
+                    const float base=faceSelected?selectedFaceColor[ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch]))));
                     const float selectionBoost=contact?1.0f:boost;
                     const float diffuseWithLamp=customLighting+lampContribution*g_pointLightColor[static_cast<size_t>(ch)];
-                    v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:diffuseWithLamp)
+                    v.color[ch]=base*(faceSelected?1.0f:selectionBoost)*(object.customMesh.empty()?1.0f:diffuseWithLamp)
                         + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
                 }
                 out.push_back(v);
@@ -1130,6 +1133,24 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_ella_ai_NativeEngineBridge_nativeGetPickedTriangleIndex(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_sceneMutex);
     return g_lastPickedTriangleIndex;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ella_ai_NativeEngineBridge_nativeSetSelectedTriangles(JNIEnv* env, jobject, jint objectId, jintArray triangleArray) {
+    if (triangleArray == nullptr) return JNI_FALSE;
+    const jsize count = env->GetArrayLength(triangleArray);
+    if (count > 1000000) return JNI_FALSE;
+    std::vector<jint> selected(static_cast<size_t>(count));
+    if (count > 0) env->GetIntArrayRegion(triangleArray, 0, count, selected.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return JNI_FALSE; }
+    std::lock_guard<std::mutex> lock(g_sceneMutex);
+    const auto found = std::find_if(g_sceneObjects.begin(), g_sceneObjects.end(),
+        [objectId](const SceneObject& object) { return object.id == objectId; });
+    if (found == g_sceneObjects.end() || found->customMesh.empty()) return JNI_FALSE;
+    for (jint index : selected) if (index < 0 || static_cast<size_t>(index) >= found->customMesh.size()) return JNI_FALSE;
+    found->selectedTriangles.assign(selected.begin(), selected.end());
+    ++g_sceneRevision;
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
