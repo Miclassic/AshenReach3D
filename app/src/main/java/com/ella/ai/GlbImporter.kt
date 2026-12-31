@@ -13,7 +13,14 @@ import kotlin.math.sqrt
  * unsigned byte/short/int indices, node transforms and PBR baseColorFactor.
  */
 object GlbImporter {
-    data class Part(val mesh: MeshData, val material: PbrMaterial)
+    data class Part(
+        val mesh: MeshData,
+        val material: PbrMaterial,
+        /** Original glTF instance identity; -1 means the file had no node scene graph. */
+        val nodeIndex: Int = -1,
+        val meshIndex: Int = -1,
+        val primitiveIndex: Int = -1
+    )
 
     private data class PrimitiveData(val mesh: MeshData, val materialIndex: Int)
     private data class NodeData(val mesh: Int, val matrix: FloatArray, val children: List<Int>, val name: String)
@@ -179,13 +186,23 @@ object GlbImporter {
             return o
         }
         val identity=floatArrayOf(1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f)
-        val instances=mutableListOf<Triple<PrimitiveData,String,FloatArray>>()
+        data class Instance(
+            val primitive: PrimitiveData,
+            val nodeName: String,
+            val matrix: FloatArray,
+            val nodeIndex: Int,
+            val meshIndex: Int,
+            val primitiveIndex: Int
+        )
+        val instances=mutableListOf<Instance>()
         fun visit(nodeIndex:Int,parent:FloatArray,depth:Int) {
             require(depth<=64 && nodeIndex in nodes.indices) { "Invalid/cyclic node hierarchy" }
             val node=nodes[nodeIndex];val world=multiply(parent,node.matrix)
             if(node.mesh>=0) {
                 require(node.mesh in meshes.indices) { "Node references missing mesh" }
-                meshes[node.mesh].forEach { instances.add(Triple(it,node.name,world)) }
+                meshes[node.mesh].forEachIndexed { primitiveIndex, primitive ->
+                    instances.add(Instance(primitive,node.name,world,nodeIndex,node.mesh,primitiveIndex))
+                }
             }
             node.children.forEach { visit(it,world,depth+1) }
         }
@@ -199,11 +216,18 @@ object GlbImporter {
             } else nodes.indices.filter{it !in childSet}
             roots.forEach{visit(it,identity,0)}
         }
-        if(instances.isEmpty()) meshes.forEachIndexed { i, list -> list.forEach{instances.add(Triple(it,"Mesh ${i+1}",identity))} }
+        if(instances.isEmpty()) meshes.forEachIndexed { meshIndex, list ->
+            list.forEachIndexed { primitiveIndex, primitive ->
+                instances.add(Instance(primitive,"Mesh ${meshIndex+1}",identity,-1,meshIndex,primitiveIndex))
+            }
+        }
         require(instances.size in 1..256) { "GLB must contain 1–256 renderable parts" }
         var minX=Float.POSITIVE_INFINITY;var minY=minX;var minZ=minX
         var maxX=Float.NEGATIVE_INFINITY;var maxY=maxX;var maxZ=maxX
-        val transformed=instances.map { (primitive,nodeName,matrix) ->
+        val transformed=instances.map { instance ->
+            val primitive = instance.primitive
+            val nodeName = instance.nodeName
+            val matrix = instance.matrix
             val mesh=primitive.mesh
             val pos=mesh.positions.chunked(3).flatMap { v ->
                 val x=v[0];val y=v[1];val z=v[2]
@@ -221,7 +245,7 @@ object GlbImporter {
                 val z=matrix[2]*n[0]+matrix[6]*n[1]+matrix[10]*n[2]
                 val len=sqrt(x*x+y*y+z*z).coerceAtLeast(1e-8f);listOf(x/len,y/len,z/len)
             }
-            Triple(mesh.copy(name=(nodeName+" · "+mesh.name).take(80),positions=pos,normals=normals),primitive.materialIndex,mesh.name)
+            Triple(mesh.copy(name=(nodeName+" · "+mesh.name).take(80),positions=pos,normals=normals),primitive.materialIndex,instance)
         }
         val extentX = maxX - minX
         val extentY = maxY - minY
@@ -233,7 +257,7 @@ object GlbImporter {
         // Rotate only when Z is clearly the dominant vertical axis.
         val zUp = extentZ > extentY * 1.25f && extentZ >= extentX
         val centerX=(minX+maxX)*0.5f;val centerY=(minY+maxY)*0.5f;val centerZ=(minZ+maxZ)*0.5f
-        return transformed.map { (mesh,materialIndex,_) ->
+        return transformed.map { (mesh,materialIndex,instance) ->
             val normalized = mesh.copy(
                 positions = mesh.positions.chunked(3).flatMap { v ->
                     if (zUp) listOf(
@@ -257,7 +281,7 @@ object GlbImporter {
                 ProceduralMeshFactory.withCylindricalUv(withNormals)
             else withNormals
             require(withUvs.validate().isEmpty()) { withUvs.validate().joinToString("; ") }
-            Part(withUvs, materials[materialIndex])
+            Part(withUvs, materials[materialIndex], instance.nodeIndex, instance.meshIndex, instance.primitiveIndex)
         }
     }
 }
