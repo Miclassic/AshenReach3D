@@ -25,9 +25,35 @@ class Hunyuan3dClientTest {
         assertEquals(true, data.getBoolean(12))
     }
 
-    @Test fun usesGradioFourRoutesFromTencentSpaceRuntime() {
+    @Test fun discoversShapeGenerationQueueIndexFromGradioConfig() {
+        val config = JSONObject().put("dependencies", org.json.JSONArray()
+            .put(JSONObject().put("id", 2).put("api_name", "other"))
+            .put(JSONObject().put("id", 7).put("api_name", "shape_generation")))
+        assertEquals(7, Hunyuan3dClient.findShapeGenerationFnIndex(config))
+    }
+
+    @Test fun rejectsConfigWithoutShapeGenerationEndpoint() {
+        val config = JSONObject().put("dependencies", org.json.JSONArray()
+            .put(JSONObject().put("id", 2).put("api_name", "other")))
+        assertThrows(IllegalStateException::class.java) {
+            Hunyuan3dClient.findShapeGenerationFnIndex(config)
+        }
+    }
+
+    @Test fun buildsGradioQueueJoinPayloadWithDiscoveredFunctionIndex() {
+        val input = Hunyuan3dClient.buildPayload(JSONObject().put("path", "tmp/input.png"))
+        val queue = Hunyuan3dClient.buildQueuePayload(input, 7, "session-123")
+        assertEquals(7, queue.getInt("fn_index"))
+        assertEquals("session-123", queue.getString("session_hash"))
+        assertEquals(13, queue.getJSONArray("data").length())
+    }
+
+    @Test fun usesGradioFourQueueRoutes() {
         assertEquals("https://tencent-hunyuan3d-2.hf.space/upload", Hunyuan3dClient.uploadEndpoint())
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/run/shape_generation", Hunyuan3dClient.predictEndpoint())
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/config", Hunyuan3dClient.configEndpoint())
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/queue/join", Hunyuan3dClient.queueJoinEndpoint())
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/queue/data?session_hash=session-123",
+            Hunyuan3dClient.queueDataEndpoint("session-123"))
     }
 
     @Test fun validatesGlbHeaderAndDeclaredLength() {
