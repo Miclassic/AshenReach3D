@@ -102,6 +102,20 @@ class GlbRigImporterTest {
         assertEquals(0.75f, binding.influences.single().weights[1], 0.0001f)
     }
 
+    @Test fun serializesPerPrimitiveSkinBindingsAndVertexInfluences() {
+        val rig = GlbRigImporter.read(skinnedMeshGlb())
+        val serialized = JSONObject(GlbRigImporter.toJsonString(rig))
+        val binding = serialized.getJSONArray("meshSkinBindings").getJSONObject(0)
+        assertEquals(1, binding.getInt("nodeIndex"))
+        assertEquals(0, binding.getInt("meshIndex"))
+        assertEquals(0, binding.getInt("skinIndex"))
+        assertEquals(0, binding.getInt("primitiveIndex"))
+        val influence = binding.getJSONArray("influences").getJSONObject(0)
+        assertEquals(1, influence.getJSONArray("joints").getInt(0))
+        assertEquals(0.25, influence.getJSONArray("weights").getDouble(0), 0.0001)
+        assertEquals(0.75, influence.getJSONArray("weights").getDouble(1), 0.0001)
+    }
+
     @Test fun rejectsSkinVertexReferencingMissingJoint() {
         assertRejected(skinnedMeshGlb(jointIndex = 2))
     }
