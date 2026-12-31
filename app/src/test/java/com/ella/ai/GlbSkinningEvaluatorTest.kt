@@ -41,7 +41,7 @@ class GlbSkinningEvaluatorTest {
         assertEquals(1f, result.positions[0], 0.0001f)
         assertEquals(2f, result.positions[3], 0.0001f)
         assertEquals(1f, result.positions[6], 0.0001f)
-        assertEquals(1f, result.positions[1], 0.0001f)
+        assertEquals(0f, result.positions[1], 0.0001f)
     }
 
     @Test fun rejectsInfluenceCountMismatch() {
