@@ -36,7 +36,7 @@ object GlbImporter {
     private data class PrimitiveData(val mesh: MeshData, val materialIndex: Int)
     private data class NodeData(val mesh: Int, val matrix: FloatArray, val children: List<Int>, val name: String)
 
-    fun read(bytes: ByteArray): List<Part> {
+    fun read(bytes: ByteArray, splitDisconnectedComponents: Boolean = true): List<Part> {
         require(bytes.size in 20..(64 * 1024 * 1024)) { "GLB size must be between 20 bytes and 64 MB" }
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         require(buffer.int == 0x46546C67) { "Файл не является GLB (glTF 2.0)" }
@@ -282,7 +282,7 @@ object GlbImporter {
             0f,0f,scale,0f,
             -centerX*scale,-minY*scale,-centerZ*scale,1f
         )
-        return transformed.map { (mesh,materialIndex,instance) ->
+        return transformed.flatMap { (mesh,materialIndex,instance) ->
             val normalized = mesh.copy(
                 positions = mesh.positions.chunked(3).flatMap { v ->
                     if (zUp) listOf(
@@ -306,16 +306,19 @@ object GlbImporter {
                 ProceduralMeshFactory.withCylindricalUv(withNormals)
             else withNormals
             require(withUvs.validate().isEmpty()) { withUvs.validate().joinToString("; ") }
-            Part(
-                mesh = withUvs,
-                material = materials[materialIndex],
-                nodeIndex = instance.nodeIndex,
-                meshIndex = instance.meshIndex,
-                primitiveIndex = instance.primitiveIndex,
-                sourceMesh = instance.primitive.mesh,
-                sourceNodeWorldMatrix = instance.matrix.toList(),
-                modelNormalizationMatrix = normalizationMatrix.toList()
-            )
+            val components = if (splitDisconnectedComponents) MeshComponentSplitter.split(withUvs) else listOf(withUvs)
+            components.map { component ->
+                Part(
+                    mesh = component,
+                    material = materials[materialIndex],
+                    nodeIndex = instance.nodeIndex,
+                    meshIndex = instance.meshIndex,
+                    primitiveIndex = instance.primitiveIndex,
+                    sourceMesh = if (components.size == 1) instance.primitive.mesh else component,
+                    sourceNodeWorldMatrix = instance.matrix.toList(),
+                    modelNormalizationMatrix = normalizationMatrix.toList()
+                )
+            }
         }
     }
 }
