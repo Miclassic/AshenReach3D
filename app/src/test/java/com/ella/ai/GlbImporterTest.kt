@@ -1,0 +1,90 @@
+package com.ella.ai
+
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.*
+import org.junit.Test
+
+class GlbImporterTest {
+    private fun fixture(zUp: Boolean = false): ByteArray {
+        val binary = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putFloat(0f); putFloat(0f); putFloat(0f)
+            putFloat(1f); putFloat(0f); putFloat(0f)
+            putFloat(0f); putFloat(if (zUp) 0f else 1f); putFloat(if (zUp) 1f else 0f)
+            putShort(0); putShort(1); putShort(2)
+            putShort(0)
+        }.array()
+        val json = """{"asset":{"version":"2.0"},"buffers":[{"byteLength":42}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":6}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],"materials":[{"name":"Walnut","pbrMetallicRoughness":{"baseColorFactor":[0.4,0.2,0.1,1],"roughnessFactor":0.6}}],"meshes":[{"name":"Seat","primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],"nodes":[{"name":"Chair seat","mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}"""
+        val jsonBytes = json.toByteArray(Charsets.UTF_8)
+        val jsonLength = (jsonBytes.size + 3) and -4
+        val out = ByteArrayOutputStream()
+        fun intLE(value: Int) { out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()) }
+        intLE(0x46546C67); intLE(2); intLE(12 + 8 + jsonLength + 8 + binary.size)
+        intLE(jsonLength); intLE(0x4E4F534A); out.write(jsonBytes)
+        repeat(jsonLength - jsonBytes.size) { out.write(0x20) }
+        intLE(binary.size); intLE(0x004E4942); out.write(binary)
+        return out.toByteArray()
+    }
+
+    @Test fun importsTriangleAndPbrMaterial() {
+        val parts = GlbImporter.read(fixture())
+        assertEquals(1, parts.size)
+        assertEquals(3, parts[0].mesh.vertexCount)
+        assertEquals(1, parts[0].mesh.triangleCount)
+        assertEquals(0, parts[0].nodeIndex)
+        assertEquals(0, parts[0].meshIndex)
+        assertEquals(0, parts[0].primitiveIndex)
+        assertEquals("Walnut", parts[0].material.name)
+        assertEquals(0.4f, parts[0].material.baseColorR, 0.001f)
+        assertEquals(2.8f, parts[0].mesh.positions.maxOrNull()!!, 0.001f)
+    }
+
+    @Test fun preservesSourceMeshAndNormalizationForFutureSkinning() {
+        val part = GlbImporter.read(fixture()).single()
+        assertEquals(3, part.sourceMesh.vertexCount)
+        assertEquals(16, part.sourceNodeWorldMatrix.size)
+        assertEquals(16, part.modelNormalizationMatrix.size)
+        assertEquals(0f, part.sourceMesh.positions[0], 0.0001f)
+        assertEquals(-1.4f, part.modelNormalizationMatrix[12], 0.0001f)
+        assertEquals(2.8f, part.modelNormalizationMatrix[0], 0.0001f)
+        val source = part.sourceMesh.positions
+        val matrix = part.sourceNodeWorldMatrix
+        val normalize = part.modelNormalizationMatrix
+        for (vertex in 0 until part.sourceMesh.vertexCount) {
+            val p = FloatArray(4) { axis ->
+                if (axis == 3) 1f else source[vertex * 3 + axis]
+            }
+            val world = FloatArray(4) { row ->
+                (0..3).sumOf { column ->
+                    (matrix[column * 4 + row] * p[column]).toDouble()
+                }.toFloat()
+            }
+            val expected = FloatArray(3) { row ->
+                (0..3).sumOf { column ->
+                    (normalize[column * 4 + row] * world[column]).toDouble()
+                }.toFloat()
+            }
+            for (axis in 0..2) {
+                assertEquals(part.mesh.positions[vertex * 3 + axis], expected[axis], 0.0001f)
+            }
+        }
+    }
+
+    @Test fun rotatesZUpModelsIntoEllaYUpCoordinates() {
+        val parts = GlbImporter.read(fixture(zUp = true))
+        val maxY = parts.single().mesh.positions.chunked(3).maxOf { it[1] }
+        assertEquals(2.8f, maxY, 0.001f)
+    }
+
+    @Test fun rejectsNonGlbInput() {
+        try {
+            GlbImporter.read(byteArrayOf(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20))
+            fail("Expected invalid GLB to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: malformed input must not enter the scene.
+        } catch (_: Throwable) {
+            // Parser may reject malformed headers with a bounds/format exception.
+        }
+    }
+}

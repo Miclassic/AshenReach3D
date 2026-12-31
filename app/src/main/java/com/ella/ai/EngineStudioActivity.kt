@@ -56,16 +56,39 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var textureHeight: Int = 0,
         var textureRgba: ByteArray = ByteArray(0),
         var materialName: String = "default",
-        var assemblyId: String? = null
+        var assemblyId: String? = null,
+        var semanticPartId: String? = null,
+        var semanticRole: String = "part",
+        var parentPartId: String? = null,
+        var editability: String = "mesh",
+        var massKg: Float? = null,
+        var centerOfMass: List<Float>? = null,
+        var rigDataJson: String? = null,
+        var rigBindingIndex: Int? = null,
+        var skinningSourceJson: String? = null
     )
-    private val sceneObjects = mutableListOf(
-        StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
-        StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
-        StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
-        StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
-        StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
+    private data class AnimatedPart(
+        val objectId: Int,
+        val source: GlbSkinningSourceData,
+        val bindingIndex: Int,
+        val originalMesh: MeshData
     )
-    private var nextObjectId = 104
+    private data class AnimationPlayback(
+        val assemblyId: String,
+        val rig: GlbRigImporter.Rig,
+        val animationIndex: Int,
+        val startedAtNanos: Long,
+        val clipStartSeconds: Float,
+        val clipDurationSeconds: Float,
+        val parts: List<AnimatedPart>,
+        var lastUpdateNanos: Long = 0L
+    )
+    @Volatile private var animationPlayback: AnimationPlayback? = null
+    private val animationPlaybackLock = Any()
+    private var animationButton: TextView? = null
+    // Start with an intentionally empty viewport. No platform, sun or demo cubes.
+    private val sceneObjects = mutableListOf<StudioObject>()
+    private var nextObjectId = 1
     private var objectPicker: LinearLayout? = null
     private var hierarchyCount: TextView? = null
     private var toolsDrawer: android.widget.ScrollView? = null
@@ -578,6 +601,50 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         viewportFrame.addView(liftControls,FrameLayout.LayoutParams(dp(48),dp(100),Gravity.BOTTOM or Gravity.END).apply{
             marginEnd=dp(12);bottomMargin=dp(14)
         })
+        // Keep the exact visual target visible while the user inspects and edits the generated model.
+        val referenceEncoded = getSharedPreferences(EllaStorageIds.scenePreferences, MODE_PRIVATE)
+            .getString("visual_review_reference", null)
+        val referenceBitmap = try {
+            referenceEncoded?.let { encoded ->
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                if (bytes.size in 1..(4 * 1024 * 1024)) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+            }
+        } catch (_: Throwable) { null }
+        if (referenceBitmap != null) {
+            val referencePanel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = rounded(0xee202630.toInt(), 12)
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+                elevation = dp(8).toFloat()
+                isClickable = true
+            }
+            val referenceCaption = label("РЕФЕРЕНС · УВЕЛИЧИТЬ", 9f, 0xffe6e6e6.toInt()).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(4))
+            }
+            val referenceImage = android.widget.ImageView(this).apply {
+                setImageBitmap(referenceBitmap)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Визуальный референс, по которому строится модель"
+                background = rounded(0xff11151c.toInt(), 8)
+            }
+            referencePanel.addView(referenceCaption, LinearLayout.LayoutParams(-1, dp(22)))
+            referencePanel.addView(referenceImage, LinearLayout.LayoutParams(-1, 0, 1f))
+            var expandedReference = false
+            referencePanel.setOnClickListener {
+                expandedReference = !expandedReference
+                referenceCaption.text = if (expandedReference) "РЕФЕРЕНС · УМЕНЬШИТЬ" else "РЕФЕРЕНС · УВЕЛИЧИТЬ"
+                referencePanel.layoutParams = (referencePanel.layoutParams as FrameLayout.LayoutParams).apply {
+                    width = dp(if (expandedReference) 260 else 140)
+                    height = dp(if (expandedReference) 286 else 170)
+                }
+            }
+            viewportFrame.addView(referencePanel, FrameLayout.LayoutParams(dp(140), dp(170), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(8); marginEnd = dp(8)
+            })
+            StudioDiagnostics.record(this, "REFERENCE", "Визуальный референс загружен и показан поверх viewport.")
+        }
         buildSelectionPanel(viewportFrame)
         cameraModeButton.setOnClickListener {
             cameraControlMode=!cameraControlMode
@@ -752,6 +819,40 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         }
         toolsPanel.addView(addPrimitiveButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
+        val importModelButton = label("⬇ Импортировать 3D-модель · GLB / ELLA3D", 12f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff356b70.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            contentDescription = "Импортировать GLB 3D-модель в сцену"
+            setOnClickListener {
+                if (recoveryMode) {
+                    android.widget.Toast.makeText(this@EngineStudioActivity, "Импорт отключён в безопасном режиме", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        // File providers disagree about the registered MIME type for .glb.
+                        // Let the parser validate the selected file instead of hiding valid GLBs.
+                        type = "*/*"
+                    }
+                    startActivityForResult(pick, 7402)
+                }
+            }
+        }
+        toolsPanel.addView(importModelButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
+
+        val animationControl = label("▶ Воспроизвести анимацию", 12f, 0xffeeeeee.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xff356b70.toInt(), 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            contentDescription = "Выбрать и воспроизвести скелетную анимацию выбранной модели"
+            setOnClickListener {
+                if (animationPlayback != null) stopAnimationPlayback()
+                else showAnimationClipPicker()
+            }
+        }
+        animationButton = animationControl
+        toolsPanel.addView(animationControl, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(5) })
+
         val textureButton = label("▧ Назначить изображение-текстуру", 12f, 0xffeeeeee.toInt()).apply {
             gravity = Gravity.CENTER
             background = rounded(0xff356b70.toInt(), 10)
@@ -792,7 +893,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             gravity = Gravity.CENTER
             background = rounded(0xff55402f.toInt(), 10)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            contentDescription = "Вернуть стартовую сцену и положение камеры"
+            contentDescription = "Очистить сцену и сбросить положение камеры"
             setOnClickListener { confirmResetEverything() }
         }
         toolsPanel.addView(resetAllButton, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(8) })
@@ -926,10 +1027,136 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         catch (_: Throwable) { false }
     }
 
+    private fun importGlbModel(uri: android.net.Uri) {
+        if (recoveryMode) return
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(chunk)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 96 * 1024 * 1024) { "Размер файла модели превышает 96 МБ" }
+                    output.write(chunk, 0, count)
+                }
+                output.toByteArray()
+            } ?: throw IllegalStateException("Не удалось открыть выбранный файл")
+            val isElla3d = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()
+            val project = if (isElla3d) Ella3dProject.read(bytes) else null
+            val glbBytes = project?.sceneGlb ?: bytes
+            val parts = GlbImporter.read(glbBytes)
+            val importedRig = GlbRigImporter.read(glbBytes)
+            val rigDataJson = GlbRigImporter.toJsonString(importedRig)
+            require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
+            if (project != null) {
+                val importedNodeNames = parts.map { it.mesh.name }
+                val matches = project.parts.map { metadata ->
+                    importedNodeNames.count { it == metadata.glbNodeName || it.startsWith(metadata.glbNodeName + " ·") }
+                }
+                require(matches.all { it == 1 } && importedNodeNames.size == project.parts.size) {
+                    "manifest.json должен однозначно описывать каждый импортируемый GLB-узел и примитив"
+                }
+            }
+            val assemblyId = "glb-import-${System.currentTimeMillis()}"
+            val created = mutableListOf<StudioObject>()
+            beginEdit()
+            try {
+                parts.forEachIndexed { index, part ->
+                    val id = maxOf(nextObjectId, 100).also { nextObjectId = it + 1 }
+                    val material = part.material
+                    val metadata = project?.parts?.firstOrNull { item ->
+                        part.mesh.name == item.glbNodeName || part.mesh.name.startsWith(item.glbNodeName + " ·")
+                    }
+                    val rgba = byteArrayOf(
+                        (material.baseColorR * 255f).toInt().toByte(),
+                        (material.baseColorG * 255f).toInt().toByte(),
+                        (material.baseColorB * 255f).toInt().toByte(),
+                        (material.baseColorA * 255f).toInt().toByte()
+                    )
+                    val hasUvs = part.mesh.uvs.isNotEmpty()
+                    val obj = StudioObject(
+                        id = id,
+                        name = metadata?.name ?: part.mesh.name.ifBlank { "GLB · деталь ${index + 1}" }.take(80),
+                        x = 0f, y = 0f, z = 0f,
+                        rotationX = 0f, rotationY = 0f, rotationZ = 0f,
+                        scale = 1f,
+                        meshType = 0,
+                        meshData = part.mesh,
+                        textureWidth = if (hasUvs) 1 else 0,
+                        textureHeight = if (hasUvs) 1 else 0,
+                        textureRgba = if (hasUvs) rgba else ByteArray(0),
+                        materialName = material.name.take(32),
+                        assemblyId = assemblyId,
+                        semanticPartId = metadata?.id,
+                        semanticRole = metadata?.role ?: "part",
+                        parentPartId = metadata?.parentId,
+                        editability = metadata?.editability ?: "mesh",
+                        massKg = metadata?.massKg,
+                        centerOfMass = metadata?.centerOfMass,
+                        // The imported rig belongs to the whole assembly; store it once
+                        // instead of duplicating potentially large animation curves per mesh.
+                        rigDataJson = rigDataJson.takeIf { index == 0 },
+                        rigBindingIndex = importedRig.meshSkinBindings.indexOfFirst { binding ->
+                            binding.nodeIndex == part.nodeIndex && binding.meshIndex == part.meshIndex &&
+                                binding.primitiveIndex == part.primitiveIndex
+                        }.takeIf { it >= 0 },
+                        skinningSourceJson = importedRig.meshSkinBindings.firstOrNull { binding ->
+                            binding.nodeIndex == part.nodeIndex && binding.meshIndex == part.meshIndex &&
+                                binding.primitiveIndex == part.primitiveIndex
+                        }?.let { binding ->
+                            require(binding.influences.size == part.sourceMesh.vertexCount) {
+                                "Количество skin-влияний не совпадает с вершинами детали ${part.mesh.name}"
+                            }
+                            GlbSkinningSourceData(part.sourceMesh, part.sourceNodeWorldMatrix,
+                                part.modelNormalizationMatrix).toJsonString()
+                        }
+                    )
+                    val added = NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0)
+                    require(added) { "Vulkan не смог создать деталь ${obj.name}" }
+                    sceneObjects.add(obj)
+                    created.add(obj)
+                    require(uploadMesh(obj)) { "Не удалось передать геометрию детали ${obj.name}" }
+                    if (obj.textureRgba.isNotEmpty()) require(uploadTexture(obj)) {
+                        "Не удалось передать материал детали ${obj.name}"
+                    }
+                }
+                refreshObjectPicker()
+                selectSceneObject(created.first().id, detail = true)
+                focusCameraOnCreatedObjects(created)
+                endEdit()
+                val rigNodeCount = importedRig.nodes.size
+                val rigSkinCount = importedRig.skins.size
+                val rigClipCount = importedRig.animations.size
+                StudioDiagnostics.record(this, "GLB IMPORT", "Импортировано деталей: ${created.size}; вершин: ${created.sumOf { it.meshData?.vertexCount ?: 0 }}; треугольников: ${created.sumOf { it.meshData?.triangleCount ?: 0 }}; rig_nodes=$rigNodeCount; skins=$rigSkinCount; clips=$rigClipCount; skinned_primitives=${importedRig.meshSkinBindings.size}", commit = true)
+                android.widget.Toast.makeText(this, "GLB импортирован: ${created.size} деталей; костей/узлов: $rigNodeCount; скелетов: $rigSkinCount; анимаций: $rigClipCount", android.widget.Toast.LENGTH_LONG).show()
+            } catch (error: Throwable) {
+                created.forEach { NativeEngineBridge.nativeRemoveObject(it.id) }
+                sceneObjects.removeAll(created.toSet())
+                endEdit()
+                syncSceneToNative()
+                throw error
+            }
+        } catch (error: Throwable) {
+            StudioDiagnostics.record(this, "GLB IMPORT ERROR", error.javaClass.simpleName + ": " + (error.message ?: "ошибка") + "\n" + error.stackTraceToString().take(1800), commit = true)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Не удалось импортировать GLB")
+                .setMessage(error.message ?: "Файл повреждён или содержит неподдерживаемые данные.")
+                .setPositiveButton("Закрыть", null)
+                .show()
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 7401 || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (requestCode == 7402) {
+            importGlbModel(uri)
+            return
+        }
+        if (requestCode != 7401) return
         val target = sceneObjects.firstOrNull { it.id == activeObjectId } ?: return
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1015,9 +1242,153 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun uploadMesh(obj: StudioObject): Boolean {
         val mesh = obj.meshData ?: return true
-        return try {
-            NativeEngineBridge.nativeSetObjectMesh(obj.id, mesh.positions.toFloatArray(), mesh.indices.toIntArray(), mesh.normals.toFloatArray(), mesh.uvs.toFloatArray())
-        } catch (_: Throwable) { false }
+        return uploadMeshData(obj.id, mesh)
+    }
+
+    private fun uploadMeshData(objectId: Int, mesh: MeshData): Boolean = try {
+        NativeEngineBridge.nativeSetObjectMesh(
+            objectId, mesh.positions.toFloatArray(), mesh.indices.toIntArray(),
+            mesh.normals.toFloatArray(), mesh.uvs.toFloatArray()
+        )
+    } catch (_: Throwable) { false }
+
+    private fun showAnimationClipPicker() {
+        val selected = sceneObjects.firstOrNull { it.id == activeObjectId }
+        if (selected == null) {
+            android.widget.Toast.makeText(this, "Сначала выбери импортированную GLB-модель", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val assemblyId = selected.assemblyId
+        if (assemblyId.isNullOrBlank()) {
+            android.widget.Toast.makeText(this, "Выбери импортированную GLB-модель со скелетом", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val assembly = sceneObjects.filter { it.assemblyId == assemblyId }
+            val rigJson = assembly.firstNotNullOfOrNull { it.rigDataJson?.takeIf(String::isNotBlank) }
+                ?: throw IllegalStateException("В сохранённой сборке отсутствуют данные скелета")
+            val rig = GlbRigImporter.fromJsonString(rigJson)
+            if (rig.animations.isEmpty()) {
+                throw IllegalStateException("В этой модели нет импортированных animation clips")
+            }
+            val labels = rig.animations.mapIndexed { index, clip ->
+                val duration = clip.durationSeconds.coerceAtLeast(0f)
+                "${index + 1}. ${clip.name} · %.2f с".format(java.util.Locale.US, duration)
+            }.toTypedArray()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Анимации · ${selected.name}")
+                .setItems(labels) { _, which -> startAnimationPlayback(assemblyId, rig, which) }
+                .setNegativeButton("Отмена", null)
+                .show()
+        } catch (error: Throwable) {
+            StudioDiagnostics.record(this, "ANIMATION ERROR", error.message ?: error.javaClass.simpleName)
+            android.widget.Toast.makeText(this, error.message ?: "Не удалось прочитать анимации", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun startAnimationPlayback(assemblyId: String, rig: GlbRigImporter.Rig, animationIndex: Int) {
+        try {
+            require(animationIndex in rig.animations.indices) { "Выбранный animation clip отсутствует" }
+            val clip = rig.animations[animationIndex]
+            val clipStart = clip.samplers.minOfOrNull { it.inputTimes.firstOrNull() ?: 0f } ?: 0f
+            val clipEnd = clip.durationSeconds
+            val clipDuration = clipEnd - clipStart
+            require(clipStart.isFinite() && clipEnd.isFinite() && clipDuration > 1e-6f) {
+                "У выбранной анимации нет временного диапазона для воспроизведения"
+            }
+            val parts = sceneObjects.filter { it.assemblyId == assemblyId }.mapNotNull { obj ->
+                val sourceJson = obj.skinningSourceJson ?: return@mapNotNull null
+                val bindingIndex = obj.rigBindingIndex
+                    ?: throw IllegalStateException("У детали ${obj.name} отсутствует индекс skin binding")
+                val source = GlbSkinningSourceData.fromJsonString(sourceJson)
+                val binding = rig.meshSkinBindings.getOrNull(bindingIndex)
+                    ?: throw IllegalStateException("У детали ${obj.name} повреждена привязка скелета")
+                require(binding.influences.size == source.mesh.vertexCount) {
+                    "Количество skin-влияний не совпадает с вершинами детали ${obj.name}"
+                }
+                val original = obj.meshData
+                    ?: throw IllegalStateException("У детали ${obj.name} отсутствует исходная геометрия viewport")
+                AnimatedPart(obj.id, source, bindingIndex, original)
+            }
+            require(parts.isNotEmpty()) { "В выбранной модели нет деталей с skin-влияниями" }
+            val playback = AnimationPlayback(
+                assemblyId, rig, animationIndex, System.nanoTime(), clipStart, clipDuration, parts
+            )
+            synchronized(animationPlaybackLock) { animationPlayback = playback }
+            animationButton?.text = "Ⅱ Остановить анимацию"
+            StudioDiagnostics.record(
+                this, "ANIMATION",
+                "Запуск '${clip.name}' · сборка=$assemblyId · skinned_parts=${parts.size} · CPU preview 30 FPS",
+                commit = true
+            )
+            android.widget.Toast.makeText(this, "Анимация запущена: ${clip.name}", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (error: Throwable) {
+            animationPlayback = null
+            animationButton?.text = "▶ Воспроизвести анимацию"
+            StudioDiagnostics.record(this, "ANIMATION ERROR", error.message ?: error.javaClass.simpleName)
+            android.widget.Toast.makeText(this, error.message ?: "Не удалось запустить анимацию", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun stopAnimationPlayback() {
+        synchronized(animationPlaybackLock) {
+            val playback = animationPlayback ?: return
+            animationPlayback = null
+            playback.parts.forEach { part -> uploadMeshData(part.objectId, part.originalMesh) }
+            animationButton?.text = "▶ Воспроизвести анимацию"
+            StudioDiagnostics.record(this, "ANIMATION", "Остановлено · восстановлена исходная геометрия · сборка=${playback.assemblyId}")
+        }
+    }
+
+    /** Called on the render thread; CPU skinning updates the native viewport mesh at 30 Hz. */
+    private fun updateAnimationPlayback(nowNanos: Long) {
+        synchronized(animationPlaybackLock) {
+            val playback = animationPlayback ?: return
+            if (nowNanos - playback.lastUpdateNanos < 33_333_333L) return
+            playback.lastUpdateNanos = nowNanos
+            try {
+                val elapsedSeconds = ((nowNanos - playback.startedAtNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                val clipTime = playback.clipStartSeconds + (elapsedSeconds % playback.clipDurationSeconds)
+                val worldMatrices = SkeletalAnimationRuntime.evaluate(
+                    playback.rig, playback.animationIndex, clipTime
+                )
+                playback.parts.forEach { part ->
+                    val deformed = GlbSkinningEvaluator.evaluate(
+                        playback.rig, part.source, part.bindingIndex, worldMatrices
+                    )
+                    val sourceMesh = part.source.mesh
+                    val frameMesh = MeshData(
+                        id = sourceMesh.id,
+                        name = sourceMesh.name,
+                        positions = deformed.positions,
+                        indices = sourceMesh.indices,
+                        normals = deformed.normals,
+                        uvs = sourceMesh.uvs
+                    )
+                    require(frameMesh.validate().isEmpty()) {
+                        "Анимация создала некорректную геометрию детали ${sourceMesh.name}"
+                    }
+                    check(uploadMeshData(part.objectId, frameMesh)) {
+                        "Vulkan не принял деформированную геометрию детали ${sourceMesh.name}"
+                    }
+                }
+            } catch (error: Throwable) {
+                animationPlayback = null
+                playback.parts.forEach { part -> uploadMeshData(part.objectId, part.originalMesh) }
+                StudioDiagnostics.record(
+                    applicationContext, "ANIMATION ERROR",
+                    "Воспроизведение остановлено, исходная геометрия восстановлена: " +
+                        (error.message ?: error.javaClass.simpleName), commit = true
+                )
+                runOnUiThread {
+                    animationButton?.text = "▶ Воспроизвести анимацию"
+                    android.widget.Toast.makeText(
+                        this, "Анимация остановлена: ${error.message ?: "ошибка деформации"}",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
     }
 
     /**
@@ -1102,6 +1473,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         try {
             val actions = JSONArray(raw)
             if (actions.length() == 0) return
+            // Complete a clearly identified four-legged chair frame before mesh preparation.
+            // Added rails are ordinary editable parts in the original assembly.
+            val chairCompletion = ChairAssemblyCompleter.complete(actions)
             // add_object has no agent-supplied transform and places primitives on a fixed editor grid.
             // Reject primitive spam atomically so a complex request cannot become scattered cubes.
             val primitiveAdds = (0 until actions.length()).count {
@@ -1136,6 +1510,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 actions.optJSONObject(it)?.optString("type") == "set_camera"
             }
             val preparedMeshes = mutableMapOf<Int, MeshData>()
+            val meshFailureReasons = mutableMapOf<Int, String>()
+            val meshQaEntries = mutableListOf<String>()
             val failedAssemblyIds = mutableSetOf<String>()
             val assemblyActionIndexes = mutableMapOf<String, MutableList<Int>>()
             val validMaterials = agentMaterialNames
@@ -1147,11 +1523,71 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val material = item.optString("material").trim().lowercase()
                 try {
                     require(material.isBlank() || material in validMaterials) { "Unsupported material: $material" }
-                    preparedMeshes[index] = ProceduralMeshFactory.fromAction(item)
-                } catch (_: Throwable) {
+                    PartPhysicsMetadata.fromAction(item)
+                    val builtMesh = ProceduralMeshFactory.fromAction(item)
+                    val quality = MeshQualityAnalyzer.inspect(builtMesh)
+                    val dimensions = (0..2).map { axis -> quality.boundsMax[axis] - quality.boundsMin[axis] }
+                    meshQaEntries += String.format(
+                        java.util.Locale.US,
+                        "%s: local_size=%.5f×%.5f×%.5f bounds=%s..%s position=(%.5f,%.5f,%.5f) rotation=(%.4f,%.4f,%.4f) scale=%.4f normals=%d triangles=%d inward_normals=%d boundary_edges=%d nonmanifold=%d material=%s",
+                        item.optString("name", builtMesh.name), dimensions[0], dimensions[1], dimensions[2],
+                        quality.boundsMin, quality.boundsMax,
+                        item.optDouble("x", 0.0), item.optDouble("y", 0.0), item.optDouble("z", 0.0),
+                        item.optDouble("rotation_x", 0.0), item.optDouble("rotation_y", 0.0), item.optDouble("rotation_z", 0.0),
+                        item.optDouble("scale", 1.0), builtMesh.normals.size / 3, quality.triangleCount,
+                        quality.normalOrientationErrors, quality.boundaryEdges, quality.nonManifoldEdges,
+                        material.ifBlank { "default" }
+                    )
+                    preparedMeshes[index] = builtMesh
+                } catch (error: Throwable) {
+                    meshFailureReasons[index] = (error.message ?: error.javaClass.simpleName)
+                        .replace(Regex("\\s+"), " ").take(180)
                     if (assemblyId.isNotBlank()) failedAssemblyIds.add(assemblyId)
                 }
             }
+            val characterProportions = CharacterProportionResolver.resolve(actions, preparedMeshes)
+            if (characterProportions.messages.isNotEmpty()) {
+                StudioDiagnostics.record(this, "ART DIRECTION · CHARACTER",
+                    characterProportions.messages.joinToString("\n").take(3000))
+            }
+            val characterHierarchy = CharacterHierarchyValidator.validate(actions)
+            if (characterHierarchy.characterAssemblies > 0) {
+                val hierarchyText = if (characterHierarchy.valid) {
+                    "Проверено сборок: " + characterHierarchy.characterAssemblies +
+                        "; semantic parts: " + characterHierarchy.partCount +
+                        "; циклов и потерянных родителей нет."
+                } else {
+                    characterHierarchy.issues.joinToString("\n").take(3000)
+                }
+                StudioDiagnostics.record(this, "CHARACTER HIERARCHY", hierarchyText)
+            }
+            // Recompute QA after art-direction deformation so the report describes uploaded geometry.
+            meshQaEntries.clear()
+            for ((index, builtMesh) in preparedMeshes.toSortedMap()) {
+                val item = actions.optJSONObject(index) ?: continue
+                val quality = MeshQualityAnalyzer.inspect(builtMesh)
+                val dimensions = (0..2).map { axis -> quality.boundsMax[axis] - quality.boundsMin[axis] }
+                meshQaEntries += String.format(
+                    java.util.Locale.US,
+                    "%s: role=%s local_size=%.5f×%.5f×%.5f bounds=%s..%s triangles=%d inward_normals=%d boundary_edges=%d nonmanifold=%d",
+                    item.optString("name", builtMesh.name), item.optString("semantic_role", "part"),
+                    dimensions[0], dimensions[1], dimensions[2], quality.boundsMin, quality.boundsMax,
+                    quality.triangleCount, quality.normalOrientationErrors, quality.boundaryEdges, quality.nonManifoldEdges
+                )
+                val physics = PartPhysicsMetadata.fromAction(item)
+                if (physics.massKg != null || physics.centerOfMass != null) {
+                    meshQaEntries += "PHYSICS " + item.optString("name", builtMesh.name) +
+                        ": mass_kg=" + (physics.massKg?.toString() ?: "unknown") +
+                        " center_of_mass_local_m=" + (physics.centerOfMass?.toString() ?: "unknown")
+                }
+            }
+            if (meshQaEntries.isNotEmpty()) {
+                StudioDiagnostics.record(this, "MESH QA", meshQaEntries.joinToString("\n").take(6000))
+            }
+            // Resolve tiny assembly gaps from actual generated mesh bounds before native upload.
+            // This is shape-agnostic and only adjusts near-touching parts inside one assembly.
+            val jointFixes = AssemblyJointResolver.resolve(actions, preparedMeshes)
+            // jointFixes is intentionally kept local; correction is applied before upload.
             beginEdit()
             var applied = 0
             val appliedActionIndexes = mutableSetOf<Int>()
@@ -1208,7 +1644,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             continue
                         }
                         val obj = StudioObject(id, action.optString("name", mesh.name).take(40), x, y, z,
-                            rotationX, rotationY, rotationZ, scale, 0, mesh, assemblyId = assemblyId)
+                            rotationX, rotationY, rotationZ, scale, 0, mesh,
+                            assemblyId = assemblyId,
+                            semanticPartId = action.optString("semantic_part_id").trim().takeIf { it.isNotBlank() },
+                            semanticRole = action.optString("semantic_role").trim().ifBlank { "part" }.take(80),
+                            parentPartId = action.optString("parent_part_id").trim().takeIf { it.isNotBlank() },
+                            massKg = PartPhysicsMetadata.fromAction(action).massKg,
+                            centerOfMass = PartPhysicsMetadata.fromAction(action).centerOfMass)
                         if (material.isNotBlank()) applyProceduralMaterial(obj, material)
                         sceneObjects.add(obj)
                         if (uploadMesh(obj) && (material.isBlank() || uploadTexture(obj))) {
@@ -1271,7 +1713,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         )
                         if (mesh.validate().isNotEmpty()) continue
                         val quality = try { MeshQualityAnalyzer.inspect(mesh) } catch (_: Throwable) { continue }
-                        if (quality.degenerateTriangles > 0 || quality.nonManifoldEdges > 0) continue
+                        if (quality.degenerateTriangles > 0 || quality.nonManifoldEdges > 0 || quality.normalOrientationErrors > 0) continue
                         val previous = target.meshData
                         target.meshData = mesh
                         if (uploadMesh(target)) { applied++; appliedActionIndexes.add(i) } else target.meshData = previous
@@ -1344,7 +1786,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val rejected = actions.optJSONObject(index)
                 val type = rejected?.optString("type").orEmpty().ifBlank { "неизвестная команда" }
                 val reason = when (type) {
-                    "procedural_mesh", "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
+                    "procedural_mesh" -> meshFailureReasons[index]?.let { "ошибка геометрии: $it" }
+                        ?: if (rejected?.optString("assembly_id").orEmpty() in failedAssemblyIds) {
+                            "отменено: другая деталь этой сборки не прошла проверку"
+                        } else "геометрия не прошла проверку или загрузку"
+                    "set_mesh" -> "геометрия не прошла валидацию, превышен лимит меша или загрузка отклонена"
                     "add_object" -> "тип примитива не поддерживается, достигнут лимит сцены или создание не удалось"
                     "transform_object", "select_object", "rename_object", "delete_object" -> "цель не найдена или параметры команды некорректны"
                     else -> "команда не поддерживается или её параметры отклонены"
@@ -1352,7 +1798,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 "$type: $reason"
             }
             val resultMessage = if (applied == actions.length() && createdIds.isNotEmpty()) {
-                "Создание применено: ${createdIds.size} новых редактируемых деталей. Визуальная проверка выполняется отдельно."
+                "Создание применено: ${createdIds.size} новых редактируемых деталей." +
+                    (if (chairCompletion.addedParts > 0) " Проверка каркаса: автоматически добавлены ${chairCompletion.addedParts} боковые перекладины." else "") +
+                    " Визуальная проверка выполняется отдельно."
             } else if (applied == actions.length()) {
                 "Все операции применены: $applied"
             } else {
@@ -1407,12 +1855,12 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     /** Creates a small procedural material atlas; the renderer applies it through mesh UVs. */
     private fun applyProceduralMaterial(obj: StudioObject, material: String) {
-        val size = 32
+        val size = 64
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val palette = when (material) {
-            "wood" -> intArrayOf(0xff302018.toInt(), 0xff68432b.toInt(), 0xff8a5a35.toInt())
+            "wood" -> intArrayOf(0xffa87950.toInt(), 0xffc69465.toInt(), 0xffdfbd8e.toInt())
             "wall" -> intArrayOf(0xff625c56.toInt(), 0xff82786e.toInt(), 0xffa19586.toInt())
             "fabric" -> intArrayOf(0xff172331.toInt(), 0xff26394b.toInt(), 0xff365064.toInt())
             "metal" -> intArrayOf(0xff343b42.toInt(), 0xff7c858b.toInt(), 0xffaeb5b8.toInt())
@@ -1437,27 +1885,41 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             else -> intArrayOf(0xff343434.toInt(), 0xff777777.toInt(), 0xffaaaaaa.toInt())
         }
         paint.style = Paint.Style.FILL
-        canvas.drawColor(palette[0])
+        canvas.drawColor(if (material == "wood") palette[1] else palette[0])
         when (material) {
             "wood" -> {
-                for (i in 0..15) {
-                    paint.color = when (i % 4) { 0 -> 0xffb78350.toInt(); 1 -> palette[1]; 2 -> palette[2]; else -> 0xff3d2618.toInt() }
-                    paint.strokeWidth = if (i % 4 == 0) 2.4f else 0.9f
-                    val y = i * 2f + ((i * 3) % 3)
-                    canvas.drawLine(0f, y, 32f, y + ((i % 3) - 1), paint)
+                // Very low-contrast longitudinal grain. The material should read as wood,
+                // not as repeated dark stripes on the narrow UV islands of furniture parts.
+                for (band in 0..3) {
+                    val baseY = 8f + band * 16.0f
+                    paint.color = when (band % 3) {
+                        0 -> 0xffc18d63.toInt()
+                        1 -> palette[1]
+                        else -> palette[2]
+                    }
+                    paint.strokeWidth = 0.3f
+                    var previousX = 0f
+                    var previousY = baseY
+                    for (x in 2..64 step 2) {
+                        val phase = band * 0.73f
+                        val y = baseY +
+                            kotlin.math.sin((x * 0.105f) + phase) * 0.24f +
+                            kotlin.math.sin((x * 0.037f) + phase * 1.7f) * 0.12f
+                        canvas.drawLine(previousX, previousY, x.toFloat(), y, paint)
+                        previousX = x.toFloat()
+                        previousY = y
+                    }
                 }
+                // Keep knots small and close in value to the surrounding wood.
                 paint.style = Paint.Style.STROKE
                 for (k in 0..2) {
-                    paint.color = if (k % 2 == 0) 0xffc18a52.toInt() else 0xff24170f.toInt()
-                    paint.strokeWidth = 0.8f
-                    val x = 7f + k * 11f
-                    val y = 5f + (k % 2) * 17f
-                    canvas.drawOval(x, y, x + 5f, y + 2.4f, paint)
-                    canvas.drawOval(x + 1f, y + 0.5f, x + 4f, y + 1.9f, paint)
+                    val x = 10f + k * 21f
+                    val y = 10f + (k % 2) * 31f
+                    paint.color = 0xffb9875d.toInt()
+                    paint.strokeWidth = 0.35f
+                    canvas.drawOval(x, y, x + 6f, y + 2.2f, paint)
                 }
                 paint.style = Paint.Style.FILL
-                paint.color = 0xffd0a06a.toInt(); paint.strokeWidth = 1.1f
-                for (x in 2..30 step 6) canvas.drawLine(x.toFloat(), 0f, x.toFloat() + 2f, 32f, paint)
             }
             "wall" -> {
                 for (i in 0..15) {
@@ -1610,6 +2072,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                             NativeEngineBridge.nativeSetCamera(cameraYaw,cameraPitch,cameraZoom)
                         } catch (_:Throwable) {}
                     }
+                    updateAnimationPlayback(frameStart)
                     val frameOk = try { NativeEngineBridge.nativeRenderFrame() } catch (error: Throwable) {
                         if (!frameFailureLogged) StudioDiagnostics.record(applicationContext, "VULKAN ERROR",
                             "nativeRenderFrame exception: " + error.javaClass.simpleName + ": " + (error.message ?: "без подробностей"))
@@ -1794,7 +2257,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 background = rounded(0xff252a31.toInt(), 9)
                 setPadding(dp(5), dp(3), dp(5), dp(3))
             }
-            val button = label("${index + 1}.  ${obj.name}", 11f, 0xffeeeeee.toInt()).apply {
+            val hierarchyPrefix = if (obj.parentPartId != null) "   ↳ " else ""
+            val button = label("${index + 1}.  $hierarchyPrefix${obj.name}", 11f, 0xffeeeeee.toInt()).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1871,8 +2335,21 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         if (safeMode) 0 else item.optInt("textureHeight", 0).coerceIn(0,128),
                         if (safeMode) ByteArray(0) else try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) },
                          item.optString("materialName", "default").take(32),
-                         item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", ""))
-                    ))
+                         item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", "")),
+                         semanticPartId = item.optString("semanticPartId", "").takeIf { it.isNotBlank() },
+                         semanticRole = item.optString("semanticRole", "part").take(80),
+                         parentPartId = item.optString("parentPartId", "").takeIf { it.isNotBlank() },
+                         editability = item.optString("editability", "mesh").takeIf { it in setOf("parametric", "mesh", "hybrid") } ?: "mesh",
+                         massKg = if (!item.isNull("massKg") && item.has("massKg")) item.optDouble("massKg", Double.NaN).toFloat().takeIf { it.isFinite() && it in 0.000001f..1_000_000f } else null,
+                         centerOfMass = item.optJSONArray("centerOfMass")?.takeIf { it.length() == 3 }?.let { values ->
+                             (0..2).map { values.optDouble(it, Double.NaN).toFloat() }
+                                 .takeIf { coordinates -> coordinates.all { it.isFinite() && it in -1000f..1000f } }
+                         },
+                         rigDataJson = item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" },
+                         rigBindingIndex = item.optInt("rigBindingIndex", -1).takeIf { it >= 0 },
+                          skinningSourceJson = item.optString("skinningSourceJson", "").takeIf { it.isNotBlank() && it != "null" }
+                              ?.also { GlbSkinningSourceData.fromJsonString(it) }
+                     ))
                 }
             }
             // Version 1 scenes predate the editable starter environment.
@@ -1919,7 +2396,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
                     .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
                     .put("materialName", obj.materialName)
-                .put("assemblyId", obj.assemblyId ?: "")
+                 .put("assemblyId", obj.assemblyId ?: "")
+                    .put("semanticPartId", obj.semanticPartId ?: "")
+                    .put("semanticRole", obj.semanticRole)
+                    .put("parentPartId", obj.parentPartId ?: "")
+                    .put("editability", obj.editability)
+                    .put("massKg", obj.massKg ?: JSONObject.NULL)
+                    .put("centerOfMass", obj.centerOfMass?.let { values ->
+                        JSONArray().apply { values.forEach { put(it) } }
+                    } ?: JSONObject.NULL)
+                    .put("rigDataJson", obj.rigDataJson ?: JSONObject.NULL)
+                    .put("rigBindingIndex", obj.rigBindingIndex ?: JSONObject.NULL)
+                    .put("skinningSourceJson", obj.skinningSourceJson ?: JSONObject.NULL)
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -1993,7 +2481,18 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 .put("textureWidth", obj.textureWidth).put("textureHeight", obj.textureHeight)
                 .put("textureRgba", if (obj.textureRgba.isNotEmpty()) Base64.encodeToString(obj.textureRgba, Base64.NO_WRAP) else "")
                 .put("materialName", obj.materialName)
-                .put("assemblyId", obj.assemblyId ?: "")
+                 .put("assemblyId", obj.assemblyId ?: "")
+                .put("semanticPartId", obj.semanticPartId ?: "")
+                .put("semanticRole", obj.semanticRole)
+                .put("parentPartId", obj.parentPartId ?: "")
+                .put("editability", obj.editability)
+                .put("massKg", obj.massKg ?: JSONObject.NULL)
+                .put("centerOfMass", obj.centerOfMass?.let { values ->
+                        JSONArray().apply { values.forEach { put(it) } }
+                    } ?: JSONObject.NULL)
+                .put("rigDataJson", obj.rigDataJson ?: JSONObject.NULL)
+                .put("rigBindingIndex", obj.rigBindingIndex ?: JSONObject.NULL)
+                    .put("skinningSourceJson", obj.skinningSourceJson ?: JSONObject.NULL)
                 .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2059,8 +2558,20 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     item.optInt("textureHeight", 0).coerceIn(0,128),
                     try { Base64.decode(item.optString("textureRgba", ""), Base64.DEFAULT).takeIf { bytes -> bytes.size == item.optInt("textureWidth",0) * item.optInt("textureHeight",0) * 4 && bytes.size <= 128*128*4 } ?: ByteArray(0) } catch (_: Throwable) { ByteArray(0) },
                      item.optString("materialName", "default").take(32),
-                     item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", ""))
-                ))
+                     item.optString("assemblyId", "").takeIf { it.isNotBlank() } ?: inferAssemblyId(item.optString("name", "")),
+                     item.optString("semanticPartId", "").takeIf { it.isNotBlank() },
+                     item.optString("semanticRole", "part").take(80),
+                     item.optString("parentPartId", "").takeIf { it.isNotBlank() },
+                     item.optString("editability", "mesh").takeIf { it in setOf("parametric", "mesh", "hybrid") } ?: "mesh",
+                     if (!item.isNull("massKg") && item.has("massKg")) item.optDouble("massKg", Double.NaN).toFloat().takeIf { it.isFinite() && it > 0f } else null,
+                     item.optJSONArray("centerOfMass")?.takeIf { it.length() == 3 }?.let { a ->
+                         (0..2).map { a.optDouble(it, Double.NaN).toFloat() }.takeIf { values -> values.all { it.isFinite() } }
+                     },
+                     item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" },
+                      item.optInt("rigBindingIndex", -1).takeIf { it >= 0 },
+                      item.optString("skinningSourceJson", "").takeIf { it.isNotBlank() && it != "null" }
+                          ?.also { GlbSkinningSourceData.fromJsonString(it) }
+                 ))
             }
             sceneObjects.clear()
             sceneObjects.addAll(restored)
@@ -2093,16 +2604,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
 
     private fun resetEverything() {
         beginEdit()
+        // Reset means a genuinely empty scene, not the old demo layout.
         sceneObjects.clear()
-        sceneObjects.addAll(listOf(
-            StudioObject(1, "Основание сцены", 0f, -0.58f, 0f, 0f, 0f, 0f, 0.7f, 3),
-            StudioObject(2, "Солнце", 3.2f, 3.0f, -3.5f, 0f, 0f, 0f, 0.42f, 1),
-            StudioObject(101, "Куб 1", -1.65f, 0f, 0f, 0f, 0.25f, 0f, 0.48f),
-            StudioObject(102, "Куб 2", 0f, 0f, 0f, 0f, 0f, 0f, 0.56f),
-            StudioObject(103, "Куб 3", 1.65f, 0f, 0f, 0f, 5.78f, 0f, 0.48f)
-        ))
-        nextObjectId = 104
-        activeObjectId = 102
+        nextObjectId = 1
+        activeObjectId = null
         cameraYaw = 0.55f
         cameraPitch = 0.35f
         cameraZoom = 1.0f
@@ -2117,13 +2622,13 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         endEdit()
         updateHistoryControls()
         saveScene()
-        android.widget.Toast.makeText(this, "Сцена и камера сброшены", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "Сцена очищена", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun confirmResetEverything() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Сбросить всё?")
-            .setMessage("Текущие объекты, их положение и настройки камеры будут заменены стартовой сценой. Это действие можно отменить кнопкой «Отменить».")
+            .setMessage("Все объекты будут удалены. После сброса останется пустой чёрный экран. Это действие можно отменить кнопкой «Отменить».")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Сбросить") { _, _ -> resetEverything() }
             .show()

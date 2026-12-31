@@ -15,15 +15,24 @@ object ProceduralMeshFactory {
     fun fromAction(action: JSONObject): MeshData {
         val name = action.optString("name", "Procedural mesh").take(80)
         val type = action.optString("shape", "rounded_box").lowercase()
+        val artDirection = resolveActionArtDirection(action)
         val mesh = when (type) {
-            "box", "rounded_box", "beveled_box" -> roundedBox(
-                name,
-                action.optDouble("width", 1.0).toFloat(),
-                action.optDouble("height", 1.0).toFloat(),
-                action.optDouble("depth", 1.0).toFloat(),
-                action.optDouble("bevel", if (type == "box") 0.0 else 0.08).toFloat(),
-                action.optInt("segments", 3)
-            )
+            "box", "rounded_box", "beveled_box" -> {
+                val requestedBevel = action.optDouble("bevel", if (type == "box") 0.0 else 0.08).toFloat()
+                val bevel = when (artDirection?.string("edge_policy")) {
+                    "hard" -> 0f
+                    "chamfer_broad" -> requestedBevel * 1.5f
+                    else -> requestedBevel
+                }
+                roundedBox(
+                    name,
+                    action.optDouble("width", 1.0).toFloat(),
+                    action.optDouble("height", 1.0).toFloat(),
+                    action.optDouble("depth", 1.0).toFloat(),
+                    bevel,
+                    action.optInt("segments", 3)
+                )
+            }
             "ellipsoid" -> ellipsoid(
                 name,
                 action.optDouble("radius_x", action.optDouble("width", 1.0) / 2.0).toFloat(),
@@ -67,6 +76,26 @@ object ProceduralMeshFactory {
                 }
                 sweep(name, points, action.optDouble("radius", 0.08).toFloat(), action.optInt("segments", 10))
             }
+            "loft" -> {
+                val profileJson = action.optJSONArray("profile") ?: error("loft requires a convex profile [[x,y], ...]")
+                val profile = (0 until profileJson.length()).map { i ->
+                    val point = profileJson.optJSONArray(i) ?: error("Invalid loft profile point")
+                    require(point.length() >= 2)
+                    point.getDouble(0).toFloat() to point.getDouble(1).toFloat()
+                }
+                val sectionsJson = action.optJSONArray("sections") ?: error("loft requires sections")
+                val sections = (0 until sectionsJson.length()).map { i ->
+                    val section = sectionsJson.optJSONObject(i) ?: error("Invalid loft section")
+                    listOf(
+                        section.optDouble("z", Double.NaN).toFloat(),
+                        section.optDouble("scale_x", 1.0).toFloat(),
+                        section.optDouble("scale_y", 1.0).toFloat(),
+                        section.optDouble("offset_x", 0.0).toFloat(),
+                        section.optDouble("offset_y", 0.0).toFloat()
+                    )
+                }
+                loft(name, profile, sections)
+            }
             "extrude" -> {
                 val polygon = action.optJSONArray("profile") ?: error("extrude requires convex profile [[x,y], ...]")
                 val points = (0 until polygon.length()).map { i ->
@@ -78,17 +107,66 @@ object ProceduralMeshFactory {
             }
             else -> error("Unsupported procedural shape: $type")
         }
-        val refined = if (action.optBoolean("subdivide", false)) subdivide(mesh) else mesh
+        val modified = MeshModifierStack.apply(mesh, action.optJSONArray("modifiers"))
+        val axisAligned = if (type == "lathe") orientLatheAxis(modified, action.optString("axis", "y")) else modified
+        val refined = if (action.optBoolean("subdivide", false)) subdivide(axisAligned) else axisAligned
         val uvMesh = if (refined.uvs.isEmpty()) withCylindricalUv(refined) else refined
         val errors = uvMesh.validate()
         require(errors.isEmpty()) { errors.joinToString("; ") }
         val quality = MeshQualityAnalyzer.inspect(uvMesh)
         require(quality.degenerateTriangles == 0) { "Generated mesh contains ${quality.degenerateTriangles} degenerate triangles" }
         require(quality.nonManifoldEdges == 0) { "Generated mesh contains non-manifold edges" }
+        require(quality.normalOrientationErrors == 0) {
+            "Generated mesh has ${quality.normalOrientationErrors} triangles with normals facing inward"
+        }
         require(uvMesh.vertexCount <= MAX_VERTICES && uvMesh.indices.size <= MAX_INDICES) {
             "Mesh exceeds editor limits (65,536 vertices / 32,768 indices)"
         }
         return uvMesh
+    }
+
+    /**
+     * Optional action contract:
+     * "art_direction": {
+     *   "profile": { ... Ella Art Direction profile v0.2.0 ... },
+     *   "category": "prop|character|environment",
+     *   "overrides": { ... optional per-asset values ... }
+     * }
+     */
+    private fun resolveActionArtDirection(action: JSONObject): ArtDirectionProfile.Resolved? {
+        if (!action.has("art_direction")) return null
+        val config = action.optJSONObject("art_direction")
+            ?: error("art_direction must be an object")
+        require(config.keys().asSequence().all { it in setOf("profile", "category", "overrides") }) {
+            "art_direction contains an unknown field"
+        }
+        val profile = config.optJSONObject("profile")
+            ?: error("art_direction.profile must contain an Ella Art Direction profile object")
+        val category = config.optString("category", "")
+        require(!config.has("overrides") || config.optJSONObject("overrides") != null) {
+            "art_direction.overrides must be an object"
+        }
+        val overrides = config.optJSONObject("overrides") ?: JSONObject()
+        return ArtDirectionProfile.resolve(profile.toString(), category, overrides) { message ->
+            // The caller can retain this diagnostic in the action report without affecting geometry.
+            action.optJSONArray("diagnostics")?.put(message)
+        }
+    }
+
+    /** Reorients the lathe's local +Y revolution axis without changing its topology or UVs. */
+    private fun orientLatheAxis(mesh: MeshData, axisValue: String): MeshData {
+        return when (axisValue.lowercase()) {
+            "y", "" -> mesh
+            "z" -> mesh.copy(
+                positions = mesh.positions.chunked(3).flatMap { listOf(it[0], -it[2], it[1]) },
+                normals = mesh.normals.chunked(3).flatMap { listOf(it[0], -it[2], it[1]) }
+            )
+            "x" -> mesh.copy(
+                positions = mesh.positions.chunked(3).flatMap { listOf(it[1], -it[0], it[2]) },
+                normals = mesh.normals.chunked(3).flatMap { listOf(it[1], -it[0], it[2]) }
+            )
+            else -> error("Unsupported lathe axis: $axisValue (use x, y or z)")
+        }
     }
 
     data class Vec3(val x: Float, val y: Float, val z: Float) {
@@ -226,7 +304,11 @@ object ProceduralMeshFactory {
         }
         for (row in 0 until profile.lastIndex) for (s in 0 until sides) {
             val a=row*(sides+1)+s; val b=a+sides+1
-            indices.addAll(listOf(a,b,a+1,a+1,b,b+1))
+            // A zero-radius profile endpoint is a pole. Adjacent seam vertices
+            // coincide there, so emit one triangle per segment instead of a
+            // degenerate quad pair. This keeps pointed lathe profiles valid.
+            if (profile[row].first > 1e-6f) indices.addAll(listOf(a,b,a+1))
+            if (profile[row + 1].first > 1e-6f) indices.addAll(listOf(a+1,b,b+1))
         }
         return withComputedNormals(MeshData(name=name,positions=positions,indices=indices,uvs=uvs), true)
     }
@@ -310,6 +392,83 @@ object ProceduralMeshFactory {
         return withComputedNormals(MeshData(name=name,positions=positions,indices=indices,uvs=uvs),false)
     }
 
+    /**
+     * Generic closed-contour loft. Ordered sections scale and offset one convex
+     * profile through depth, producing a watertight solid without object templates.
+     */
+    fun loft(name: String, profile: List<Pair<Float, Float>>, sections: List<List<Float>>): MeshData {
+        require(profile.size >= 3 && profile.all { it.first.isFinite() && it.second.isFinite() }) {
+            "Loft profile must contain at least three finite points"
+        }
+        require(isConvex(profile) && abs(signedArea(profile)) > 1e-6f) {
+            "Loft requires a non-zero convex, non-self-intersecting profile"
+        }
+        require(sections.size in 2..64) { "Loft requires 2..64 sections" }
+        require(sections.all { it.size >= 5 && it.take(5).all { value -> value.isFinite() } }) {
+            "Each section must contain finite [z, scale_x, scale_y, offset_x, offset_y]"
+        }
+        require(sections.zipWithNext().all { (a, b) -> b[0] > a[0] }) {
+            "Loft section Z coordinates must be strictly increasing"
+        }
+        require(sections.all { it[1] > 1e-5f && it[2] > 1e-5f }) { "Loft scales must be positive" }
+        val points = if (signedArea(profile) > 0f) profile else profile.reversed()
+        val positions = mutableListOf<Float>()
+        val uvs = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        val count = points.size
+        sections.forEachIndexed { sectionIndex, section ->
+            val (z, sx, sy, ox, oy) = section
+            points.forEachIndexed { pointIndex, point ->
+                positions.add(point.first * sx + ox)
+                positions.add(point.second * sy + oy)
+                positions.add(z)
+                uvs.add(pointIndex.toFloat() / count)
+                uvs.add(sectionIndex.toFloat() / (sections.size - 1))
+            }
+        }
+        for (row in 0 until sections.lastIndex) {
+            val lower = row * count
+            val upper = lower + count
+            for (point in 0 until count) {
+                val next = (point + 1) % count
+                val a = lower + point
+                val b = lower + next
+                val c = upper + point
+                val d = upper + next
+                indices.addAll(listOf(a, b, c, b, d, c))
+            }
+        }
+        fun addCap(sectionIndex: Int, reverse: Boolean) {
+            val section = sections[sectionIndex]
+            val centerIndex = positions.size / 3
+            val centerX = section[3] + points.map { it.first * section[1] }.average().toFloat()
+            val centerY = section[4] + points.map { it.second * section[2] }.average().toFloat()
+            positions.addAll(listOf(centerX, centerY, section[0]))
+            uvs.add(0.5f); uvs.add(0.5f)
+            val ringStart = sectionIndex * count
+            for (point in 0 until count) {
+                val next = (point + 1) % count
+                if (reverse) indices.addAll(listOf(centerIndex, ringStart + next, ringStart + point))
+                else indices.addAll(listOf(centerIndex, ringStart + point, ringStart + next))
+            }
+        }
+        addCap(0, reverse = true)
+        addCap(sections.lastIndex, reverse = false)
+        require(positions.size / 3 <= MAX_VERTICES && indices.size <= MAX_INDICES) {
+            "Loft exceeds editor mesh limits"
+        }
+        val mesh = withComputedNormals(
+            MeshData(name = name, positions = positions, indices = indices, uvs = uvs),
+            smooth = true
+        )
+        val quality = MeshQualityAnalyzer.inspect(mesh)
+        require(quality.degenerateTriangles == 0 && quality.nonManifoldEdges == 0 &&
+            quality.boundaryEdges == 0 && quality.normalOrientationErrors == 0) {
+            "Loft generated invalid topology: ${quality.toJson()}"
+        }
+        return mesh
+    }
+
     /** One Loop-style triangle split pass. Shared edge midpoints are cached to avoid cracks. */
     fun subdivide(mesh: MeshData): MeshData {
         require(mesh.validate().isEmpty()) { mesh.validate().joinToString("; ") }
@@ -376,12 +535,14 @@ object ProceduralMeshFactory {
 data class MeshQualityReport(
     val vertexCount:Int,val triangleCount:Int,val degenerateTriangles:Int,
     val boundaryEdges:Int,val nonManifoldEdges:Int,val surfaceArea:Float,
-    val boundsMin:List<Float>,val boundsMax:List<Float>
+    val boundsMin:List<Float>,val boundsMax:List<Float>,
+    val normalOrientationErrors:Int = 0
 ) {
-    val isUsable:Boolean get()=triangleCount>0 && degenerateTriangles==0 && nonManifoldEdges==0
+    val isUsable:Boolean get()=triangleCount>0 && degenerateTriangles==0 && nonManifoldEdges==0 && normalOrientationErrors==0
     fun toJson()=JSONObject().put("vertices",vertexCount).put("triangles",triangleCount)
         .put("degenerateTriangles",degenerateTriangles).put("boundaryEdges",boundaryEdges)
-        .put("nonManifoldEdges",nonManifoldEdges).put("surfaceArea",surfaceArea)
+        .put("nonManifoldEdges",nonManifoldEdges).put("normalOrientationErrors",normalOrientationErrors)
+        .put("surfaceArea",surfaceArea)
         .put("boundsMin",JSONArray(boundsMin)).put("boundsMax",JSONArray(boundsMax)).put("usable",isUsable)
 }
 
@@ -391,7 +552,7 @@ object MeshQualityAnalyzer {
         val p=mesh.positions.chunked(3)
         val min=listOf(0,1,2).map{axis->p.minOf{it[axis]}}
         val max=listOf(0,1,2).map{axis->p.maxOf{it[axis]}}
-        val edges=HashMap<Long,Int>();var degenerate=0;var area=0f
+        val edges=HashMap<Long,Int>();var degenerate=0;var area=0f;var normalOrientationErrors=0
         // UV seams and hard-normal boundaries intentionally duplicate vertices at the
         // same position. Topological edge counting must weld those positions virtually,
         // without changing the render mesh or its UV/normal splits.
@@ -423,14 +584,24 @@ object MeshQualityAnalyzer {
             val a=mesh.indices[i];val b=mesh.indices[i+1];val c=mesh.indices[i+2]
             val ab=Vec(p[b])-Vec(p[a]);val ac=Vec(p[c])-Vec(p[a])
             val cross=ab.cross(ac);val twice=cross.length()
-            if(twice<1e-8f)degenerate++ else area+=twice*0.5f
+            if(twice<1e-8f)degenerate++ else {
+                area+=twice*0.5f
+                if(mesh.normals.size==mesh.positions.size) {
+                    val averageNormal = Vec(mesh.normals[a*3],mesh.normals[a*3+1],mesh.normals[a*3+2]) +
+                        Vec(mesh.normals[b*3],mesh.normals[b*3+1],mesh.normals[b*3+2]) +
+                        Vec(mesh.normals[c*3],mesh.normals[c*3+1],mesh.normals[c*3+2])
+                    if(cross.dot(averageNormal)<-1e-8f) normalOrientationErrors++
+                }
+            }
             edge(a,b);edge(b,c);edge(c,a)
         }
-        return MeshQualityReport(p.size,mesh.triangleCount,degenerate,edges.values.count{it==1},edges.values.count{it>2},area,min,max)
+        return MeshQualityReport(p.size,mesh.triangleCount,degenerate,edges.values.count{it==1},edges.values.count{it>2},area,min,max,normalOrientationErrors)
     }
     private data class Vec(val x:Float,val y:Float,val z:Float){
         constructor(v:List<Float>):this(v[0],v[1],v[2])
         operator fun minus(b:Vec)=Vec(x-b.x,y-b.y,z-b.z)
+        operator fun plus(b:Vec)=Vec(x+b.x,y+b.y,z+b.z)
+        fun dot(b:Vec)=x*b.x+y*b.y+z*b.z
         fun cross(b:Vec)=Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x)
         fun length()=sqrt(x*x+y*y+z*z)
     }

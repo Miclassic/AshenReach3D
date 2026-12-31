@@ -1,0 +1,320 @@
+package com.ella.ai
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.UUID
+import kotlin.math.sqrt
+
+/**
+ * Bounded, dependency-free reader for binary glTF 2.0 (GLB).
+ * Supports embedded BIN buffers, triangle primitives, POSITION/NORMAL/TEXCOORD_0,
+ * unsigned byte/short/int indices, node transforms and PBR baseColorFactor.
+ */
+object GlbImporter {
+    data class Part(
+        /** Normalized, node-transformed mesh used by the current viewport renderer. */
+        val mesh: MeshData,
+        val material: PbrMaterial,
+        /** Original glTF instance identity; -1 means the file had no node scene graph. */
+        val nodeIndex: Int = -1,
+        val meshIndex: Int = -1,
+        val primitiveIndex: Int = -1,
+        /** Original primitive vertices in mesh-local glTF coordinates, before node transforms. */
+        val sourceMesh: MeshData = mesh,
+        /** Column-major source-node local-to-world matrix from the glTF scene graph. */
+        val sourceNodeWorldMatrix: List<Float> = listOf(
+            1f,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,1f,0f, 0f,0f,0f,1f
+        ),
+        /** Column-major world-to-Ella normalization matrix (centering, axis conversion and scale). */
+        val modelNormalizationMatrix: List<Float> = listOf(
+            1f,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,1f,0f, 0f,0f,0f,1f
+        )
+    )
+
+    private data class PrimitiveData(val mesh: MeshData, val materialIndex: Int)
+    private data class NodeData(val mesh: Int, val matrix: FloatArray, val children: List<Int>, val name: String)
+
+    fun read(bytes: ByteArray): List<Part> {
+        require(bytes.size in 20..(64 * 1024 * 1024)) { "GLB size must be between 20 bytes and 64 MB" }
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        require(buffer.int == 0x46546C67) { "Файл не является GLB (glTF 2.0)" }
+        require(buffer.int == 2) { "Поддерживается только glTF 2.0" }
+        val declaredLength = buffer.int
+        require(declaredLength in 20..bytes.size) { "Повреждён заголовок GLB" }
+        var json: JSONObject? = null
+        var binary: ByteArray? = null
+        while (buffer.position() + 8 <= declaredLength) {
+            val length = buffer.int
+            val type = buffer.int
+            require(length >= 0 && buffer.position().toLong() + length <= declaredLength) { "Повреждён chunk GLB" }
+            val chunk = ByteArray(length); buffer.get(chunk)
+            when (type) {
+                0x4E4F534A -> json = JSONObject(String(chunk, Charsets.UTF_8).trimEnd('\u0000', ' ', '\n', '\r', '\t'))
+                0x004E4942 -> binary = chunk
+            }
+        }
+        val root = json ?: error("В GLB отсутствует JSON chunk")
+        val bin = binary ?: error("В GLB отсутствует встроенный BIN buffer")
+        val buffers = root.optJSONArray("buffers") ?: error("В GLB отсутствует buffers")
+        require(buffers.length() == 1) { "Поддерживается один встроенный GLB buffer" }
+        val declaredBufferLength = buffers.getJSONObject(0).optInt("byteLength", -1)
+        require(declaredBufferLength in 0..bin.size) { "Некорректная длина BIN buffer" }
+        val views = root.optJSONArray("bufferViews") ?: JSONArray()
+        val accessors = root.optJSONArray("accessors") ?: JSONArray()
+        fun accessor(index: Int): JSONObject {
+            require(index in 0 until accessors.length()) { "Accessor index out of range" }
+            return accessors.getJSONObject(index)
+        }
+        fun componentSize(type: Int) = when(type) { 5120,5121 -> 1; 5122,5123 -> 2; 5125,5126 -> 4; else -> error("Unsupported accessor componentType $type") }
+        fun componentValue(at: Int, type: Int, normalized: Boolean): Float {
+            val v: Float = when(type) {
+                5120 -> bin[at].toInt().toFloat()
+                5121 -> (bin[at].toInt() and 255).toFloat()
+                5122 -> bin.let { ByteBuffer.wrap(it,at,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt().toFloat() }
+                5123 -> bin.let { (ByteBuffer.wrap(it,at,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 65535).toFloat() }
+                5125 -> bin.let { ByteBuffer.wrap(it,at,4).order(ByteOrder.LITTLE_ENDIAN).int.toLong().and(0xffffffffL).toFloat() }
+                5126 -> bin.let { ByteBuffer.wrap(it,at,4).order(ByteOrder.LITTLE_ENDIAN).float }
+                else -> error("Unsupported component type")
+            }
+            if (!normalized) return v
+            return when(type) {
+                5120 -> (v / 127f).coerceAtLeast(-1f)
+                5121 -> v / 255f
+                5122 -> (v / 32767f).coerceAtLeast(-1f)
+                5123 -> v / 65535f
+                else -> v
+            }
+        }
+        fun readAccessor(index: Int, expected: String): Pair<List<Float>, JSONObject> {
+            val a = accessor(index)
+            require(a.optString("type") == expected) { "Accessor $index must be $expected" }
+            require(!a.has("sparse")) { "Sparse GLB accessors are not supported" }
+            val viewIndex = a.optInt("bufferView", -1)
+            require(viewIndex in 0 until views.length()) { "Sparse or missing bufferView is not supported" }
+            val view = views.getJSONObject(viewIndex)
+            require(view.optInt("buffer", 0) == 0) { "Only embedded buffer 0 is supported" }
+            val comp = a.optInt("componentType")
+            val size = componentSize(comp)
+            val count = a.optInt("count", -1)
+            val components = when(expected) { "SCALAR" -> 1; "VEC2" -> 2; "VEC3" -> 3; "VEC4" -> 4; else -> error("Unsupported accessor type") }
+            require(count in 1..65536) { "Accessor count exceeds import limits" }
+            val elementBytes = size * components
+            val stride = view.optInt("byteStride", elementBytes)
+            require(stride >= elementBytes && stride <= 252) { "Invalid accessor stride" }
+            val viewOffset = view.optInt("byteOffset", 0)
+            val viewLength = view.optInt("byteLength", -1)
+            val accessorOffset = a.optInt("byteOffset", 0)
+            val accessorEnd = accessorOffset.toLong() + (count - 1L) * stride + elementBytes
+            require(viewOffset >= 0 && viewLength >= 0 &&
+                viewOffset.toLong() + viewLength <= declaredBufferLength &&
+                accessorOffset >= 0 && accessorEnd <= viewLength) { "Accessor exceeds its GLB bufferView" }
+            val start = viewOffset + accessorOffset
+            require(start.toLong() + (count - 1L) * stride + elementBytes <= declaredBufferLength) { "Accessor exceeds BIN buffer" }
+            val normalized = a.optBoolean("normalized", false)
+            val values = ArrayList<Float>(count * components)
+            for (i in 0 until count) for (j in 0 until components) {
+                val value = componentValue(start + i * stride + j * size, comp, normalized)
+                require(value.isFinite()) { "Accessor contains non-finite values" }
+                values.add(value)
+            }
+            return values to a
+        }
+        fun readIndices(index: Int, vertexCount: Int): List<Int> {
+            val (values, a) = readAccessor(index, "SCALAR")
+            require(a.optInt("componentType") in listOf(5121,5123,5125)) { "Indices must be unsigned integers" }
+            val result = values.map { it.toLong().toInt() }
+            require(result.size % 3 == 0 && result.all { it in 0 until vertexCount }) { "Invalid triangle indices" }
+            return result
+        }
+        val materialJson = root.optJSONArray("materials") ?: JSONArray()
+        val materials = (0 until materialJson.length()).map { i ->
+            val m = materialJson.getJSONObject(i)
+            val pbr = m.optJSONObject("pbrMetallicRoughness") ?: JSONObject()
+            val color = pbr.optJSONArray("baseColorFactor") ?: JSONArray(listOf(0.8,0.8,0.8,1.0))
+            PbrMaterial(name=m.optString("name", "Material ${i+1}").take(80),
+                baseColorR=color.optDouble(0,0.8).toFloat().coerceIn(0f,1f),
+                baseColorG=color.optDouble(1,0.8).toFloat().coerceIn(0f,1f),
+                baseColorB=color.optDouble(2,0.8).toFloat().coerceIn(0f,1f),
+                baseColorA=color.optDouble(3,1.0).toFloat().coerceIn(0f,1f),
+                metallic=pbr.optDouble("metallicFactor",0.0).toFloat().coerceIn(0f,1f),
+                roughness=pbr.optDouble("roughnessFactor",0.7).toFloat().coerceIn(0.04f,1f))
+        }.ifEmpty { listOf(PbrMaterial(name="Default")) }
+        val meshJson = root.optJSONArray("meshes") ?: error("В GLB нет meshes")
+        require(meshJson.length() in 1..256) { "Количество мешей GLB превышает лимит 256" }
+        val meshes = (0 until meshJson.length()).map { mi ->
+            val m = meshJson.getJSONObject(mi)
+            val primitives = m.optJSONArray("primitives") ?: error("Mesh $mi has no primitives")
+            (0 until primitives.length()).map { pi ->
+                val p = primitives.getJSONObject(pi)
+                require(p.optInt("mode",4) == 4) { "Поддерживаются только треугольные примитивы" }
+                val attrs = p.optJSONObject("attributes") ?: error("Primitive has no attributes")
+                val posIndex = attrs.optInt("POSITION",-1)
+                require(posIndex >= 0) { "Primitive has no POSITION" }
+                val (positions, _) = readAccessor(posIndex,"VEC3")
+                val vertexCount = positions.size/3
+                val normalsIndex = attrs.optInt("NORMAL",-1)
+                val normals = if(normalsIndex>=0) readAccessor(normalsIndex,"VEC3").first else emptyList()
+                val uvIndex = attrs.optInt("TEXCOORD_0",-1)
+                val uvs = if(uvIndex>=0) readAccessor(uvIndex,"VEC2").first else emptyList()
+                require(normals.isEmpty() || normals.size==positions.size) { "NORMAL count mismatch" }
+                require(uvs.isEmpty() || uvs.size==vertexCount*2) { "TEXCOORD_0 count mismatch" }
+                val indices = if(p.has("indices")) readIndices(p.getInt("indices"),vertexCount) else (0 until vertexCount).toList()
+                require(indices.isNotEmpty() && indices.size%3==0 && indices.size<=32768) { "Primitive exceeds triangle/index limits" }
+                val matIndex=p.optInt("material",0).coerceIn(0,materials.lastIndex)
+                val mesh=MeshData(name=(m.optString("name","Mesh ${mi+1}")+" · часть ${pi+1}").take(80),
+                    positions=positions,indices=indices,normals=normals,uvs=uvs)
+                require(mesh.validate().isEmpty()) { mesh.validate().joinToString("; ") }
+                PrimitiveData(mesh,matIndex)
+            }
+        }
+        val nodesJson=root.optJSONArray("nodes") ?: JSONArray()
+        val nodes=(0 until nodesJson.length()).map { i ->
+            val n=nodesJson.getJSONObject(i)
+            val matrix=if(n.has("matrix")) {
+                val a=n.getJSONArray("matrix");require(a.length()==16)
+                FloatArray(16){a.getDouble(it).toFloat()}
+            } else {
+                val t=n.optJSONArray("translation") ?: JSONArray(listOf(0.0,0.0,0.0))
+                val s=n.optJSONArray("scale") ?: JSONArray(listOf(1.0,1.0,1.0))
+                val q=n.optJSONArray("rotation") ?: JSONArray(listOf(0.0,0.0,0.0,1.0))
+                val x=q.optDouble(0,0.0).toFloat();val y=q.optDouble(1,0.0).toFloat()
+                val z=q.optDouble(2,0.0).toFloat();val w=q.optDouble(3,1.0).toFloat()
+                val sx=s.optDouble(0,1.0).toFloat();val sy=s.optDouble(1,1.0).toFloat();val sz=s.optDouble(2,1.0).toFloat()
+                floatArrayOf(
+                    (1-2*(y*y+z*z))*sx, 2*(x*y+z*w)*sx, 2*(x*z-y*w)*sx, 0f,
+                    2*(x*y-z*w)*sy, (1-2*(x*x+z*z))*sy, 2*(y*z+x*w)*sy, 0f,
+                    2*(x*z+y*w)*sz, 2*(y*z-x*w)*sz, (1-2*(x*x+y*y))*sz, 0f,
+                    t.optDouble(0,0.0).toFloat(),t.optDouble(1,0.0).toFloat(),t.optDouble(2,0.0).toFloat(),1f)
+            }
+            val children=n.optJSONArray("children") ?: JSONArray()
+            NodeData(n.optInt("mesh",-1),matrix,(0 until children.length()).map{children.getInt(it)},n.optString("name","Node ${i+1}").take(80))
+        }
+        fun multiply(a:FloatArray,b:FloatArray):FloatArray {
+            val o=FloatArray(16)
+            for(c in 0..3)for(r in 0..3)for(k in 0..3)o[c*4+r]+=a[k*4+r]*b[c*4+k]
+            return o
+        }
+        val identity=floatArrayOf(1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f)
+        data class Instance(
+            val primitive: PrimitiveData,
+            val nodeName: String,
+            val matrix: FloatArray,
+            val nodeIndex: Int,
+            val meshIndex: Int,
+            val primitiveIndex: Int
+        )
+        val instances=mutableListOf<Instance>()
+        fun visit(nodeIndex:Int,parent:FloatArray,depth:Int) {
+            require(depth<=64 && nodeIndex in nodes.indices) { "Invalid/cyclic node hierarchy" }
+            val node=nodes[nodeIndex];val world=multiply(parent,node.matrix)
+            if(node.mesh>=0) {
+                require(node.mesh in meshes.indices) { "Node references missing mesh" }
+                meshes[node.mesh].forEachIndexed { primitiveIndex, primitive ->
+                    instances.add(Instance(primitive,node.name,world,nodeIndex,node.mesh,primitiveIndex))
+                }
+            }
+            node.children.forEach { visit(it,world,depth+1) }
+        }
+        if(nodes.isNotEmpty()) {
+            val childSet=nodes.flatMap{it.children}.toSet()
+            val sceneIndex=root.optInt("scene",0)
+            val scenes=root.optJSONArray("scenes")
+            val roots=if(scenes!=null && sceneIndex in 0 until scenes.length()) {
+                val a=scenes.getJSONObject(sceneIndex).optJSONArray("nodes") ?: JSONArray()
+                (0 until a.length()).map{a.getInt(it)}
+            } else nodes.indices.filter{it !in childSet}
+            roots.forEach{visit(it,identity,0)}
+        }
+        if(instances.isEmpty()) meshes.forEachIndexed { meshIndex, list ->
+            list.forEachIndexed { primitiveIndex, primitive ->
+                instances.add(Instance(primitive,"Mesh ${meshIndex+1}",identity,-1,meshIndex,primitiveIndex))
+            }
+        }
+        require(instances.size in 1..256) { "GLB must contain 1–256 renderable parts" }
+        var minX=Float.POSITIVE_INFINITY;var minY=minX;var minZ=minX
+        var maxX=Float.NEGATIVE_INFINITY;var maxY=maxX;var maxZ=maxX
+        val transformed=instances.map { instance ->
+            val primitive = instance.primitive
+            val nodeName = instance.nodeName
+            val matrix = instance.matrix
+            val mesh=primitive.mesh
+            val pos=mesh.positions.chunked(3).flatMap { v ->
+                val x=v[0];val y=v[1];val z=v[2]
+                val w=matrix[3]*x+matrix[7]*y+matrix[11]*z+matrix[15]
+                val d=if(kotlin.math.abs(w)>1e-8f) 1f/w else 1f
+                val p=listOf((matrix[0]*x+matrix[4]*y+matrix[8]*z+matrix[12])*d,
+                    (matrix[1]*x+matrix[5]*y+matrix[9]*z+matrix[13])*d,
+                    (matrix[2]*x+matrix[6]*y+matrix[10]*z+matrix[14])*d)
+                minX=minOf(minX,p[0]);minY=minOf(minY,p[1]);minZ=minOf(minZ,p[2])
+                maxX=maxOf(maxX,p[0]);maxY=maxOf(maxY,p[1]);maxZ=maxOf(maxZ,p[2]);p
+            }
+            val normals=if(mesh.normals.isEmpty()) emptyList() else mesh.normals.chunked(3).flatMap { n ->
+                val x=matrix[0]*n[0]+matrix[4]*n[1]+matrix[8]*n[2]
+                val y=matrix[1]*n[0]+matrix[5]*n[1]+matrix[9]*n[2]
+                val z=matrix[2]*n[0]+matrix[6]*n[1]+matrix[10]*n[2]
+                val len=sqrt(x*x+y*y+z*z).coerceAtLeast(1e-8f);listOf(x/len,y/len,z/len)
+            }
+            Triple(mesh.copy(name=(nodeName+" · "+mesh.name).take(80),positions=pos,normals=normals),primitive.materialIndex,instance)
+        }
+        val extentX = maxX - minX
+        val extentY = maxY - minY
+        val extentZ = maxZ - minZ
+        val largestExtent = maxOf(extentX, extentY, extentZ).coerceAtLeast(1e-5f)
+        val scale = 2.8f / largestExtent
+        // Ella's editor uses Y-up. Some exporters (including the current model authoring
+        // pipeline) emit Z-up coordinates without a compensating root-node rotation.
+        // Rotate only when Z is clearly the dominant vertical axis.
+        val zUp = extentZ > extentY * 1.25f && extentZ >= extentX
+        val centerX=(minX+maxX)*0.5f;val centerY=(minY+maxY)*0.5f;val centerZ=(minZ+maxZ)*0.5f
+        // Keep this matrix explicit: future skinning must transform source-local vertices
+        // through the same normalization that the static viewport import currently applies.
+        val normalizationMatrix = if (zUp) floatArrayOf(
+            scale,0f,0f,0f,
+            0f,0f,-scale,0f,
+            0f,scale,0f,0f,
+            -centerX*scale,-minZ*scale,centerY*scale,1f
+        ) else floatArrayOf(
+            scale,0f,0f,0f,
+            0f,scale,0f,0f,
+            0f,0f,scale,0f,
+            -centerX*scale,-minY*scale,-centerZ*scale,1f
+        )
+        return transformed.map { (mesh,materialIndex,instance) ->
+            val normalized = mesh.copy(
+                positions = mesh.positions.chunked(3).flatMap { v ->
+                    if (zUp) listOf(
+                        (v[0] - centerX) * scale,
+                        (v[2] - minZ) * scale,
+                        -(v[1] - centerY) * scale
+                    ) else listOf(
+                        (v[0] - centerX) * scale,
+                        (v[1] - minY) * scale,
+                        (v[2] - centerZ) * scale
+                    )
+                },
+                normals = if (zUp && mesh.normals.isNotEmpty()) mesh.normals.chunked(3).flatMap {
+                    listOf(it[0], it[2], -it[1])
+                } else mesh.normals
+            )
+            val withNormals = if (normalized.normals.isEmpty())
+                ProceduralMeshFactory.withComputedNormals(normalized, smooth = true)
+            else normalized
+            val withUvs = if (withNormals.uvs.isEmpty())
+                ProceduralMeshFactory.withCylindricalUv(withNormals)
+            else withNormals
+            require(withUvs.validate().isEmpty()) { withUvs.validate().joinToString("; ") }
+            Part(
+                mesh = withUvs,
+                material = materials[materialIndex],
+                nodeIndex = instance.nodeIndex,
+                meshIndex = instance.meshIndex,
+                primitiveIndex = instance.primitiveIndex,
+                sourceMesh = instance.primitive.mesh,
+                sourceNodeWorldMatrix = instance.matrix.toList(),
+                modelNormalizationMatrix = normalizationMatrix.toList()
+            )
+        }
+    }
+}

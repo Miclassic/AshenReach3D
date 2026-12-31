@@ -22,9 +22,11 @@ object ReferenceResearch {
             "смоделируй", "сгенерируй", "изготовь", "create", "make", "build", "model")
         val subjects = listOf("комнат", "интерьер", "стол", "стул", "кресл", "ламп", "абажур",
             "печатн", "машинк", "клавиатур", "мыш", "монитор", "компьютер", "мебел",
-            "предмет", "модель", "двер", "окн", "шкаф", "полк", "диван", "room", "desk",
-            "chair", "lamp", "typewriter", "keyboard", "mouse", "furniture", "interior")
-        return creation.any(text::contains) && subjects.any(text::contains)
+            "предмет", "глаз", "анатом", "двер", "окн", "шкаф", "полк", "диван", "room", "desk",
+            "chair", "lamp", "typewriter", "keyboard", "mouse", "furniture", "interior", "eye")
+        val concreteSubject = subjects.any(text::contains)
+        val explicit3dModel = (text.contains("3d") || text.contains("3д")) && text.contains("модел")
+        return creation.any(text::contains) && (concreteSubject || explicit3dModel)
     }
 
     /** Searches each recognizable prop separately so one generic room image does not hide the requested objects. */
@@ -38,7 +40,8 @@ object ReferenceResearch {
             Triple("комната интерьер", "room interior", listOf("комнат", "интерьер")),
             Triple("компьютерная клавиатура", "computer keyboard", listOf("клавиатур")),
             Triple("компьютерная мышь", "computer mouse", listOf("мыш")),
-            Triple("компьютерный монитор", "computer monitor", listOf("монитор"))
+            Triple("компьютерный монитор", "computer monitor", listOf("монитор")),
+            Triple("анатомия человеческого глаза", "human eye anatomy", listOf("глаз", "анатом"))
         ).filter { (_, _, keys) -> keys.any(text::contains) }
         if (terms.isEmpty()) return search(prompt, limit)
         val results = LinkedHashMap<String, Reference>()
@@ -97,7 +100,8 @@ object ReferenceResearch {
             "green desk lamp" to listOf("ламп", "абажур"),
             "computer keyboard" to listOf("клавиатур"),
             "computer mouse" to listOf("мыш"),
-            "computer monitor" to listOf("монитор")
+            "computer monitor" to listOf("монитор"),
+            "human eye anatomy" to listOf("глаз", "анатом")
         )
         val selected = terms.filter { (_, keys) -> keys.any(text::contains) }.map { it.first }
         return (selected.ifEmpty { listOf(prompt.trim()) }).distinct().joinToString(" ")

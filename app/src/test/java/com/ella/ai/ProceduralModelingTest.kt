@@ -19,6 +19,27 @@ class ProceduralModelingTest {
         assertEquals(2 * 24 * 6, mesh.indices.size)
     }
 
+    @Test fun latheCanBeAlignedToFrontFacingZAxis() {
+        val action = org.json.JSONObject()
+            .put("type", "procedural_mesh").put("shape", "lathe").put("axis", "z")
+            .put("profile", org.json.JSONArray()
+                .put(org.json.JSONArray(listOf(0.0, -0.001)))
+                .put(org.json.JSONArray(listOf(0.12, -0.001)))
+                .put(org.json.JSONArray(listOf(0.16, 0.0)))
+                .put(org.json.JSONArray(listOf(0.12, 0.001)))
+                .put(org.json.JSONArray(listOf(0.0, 0.001))))
+            .put("segments", 32)
+        val mesh = ProceduralMeshFactory.fromAction(action)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(-0.001f, report.boundsMin[2], 1e-4f)
+        assertEquals(0.001f, report.boundsMax[2], 1e-4f)
+        assertTrue("front-facing lathe must be thin along Z", report.boundsMax[2] - report.boundsMin[2] < 0.0021f)
+        assertTrue(report.boundsMax[0] - report.boundsMin[0] > 0.3f)
+        assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.nonManifoldEdges)
+    }
+
     @Test fun sweepBuildsCurvedSupport() {
         val path = listOf(
             ProceduralMeshFactory.Vec3(0f, 0f, 0f),
@@ -104,6 +125,31 @@ class ProceduralModelingTest {
         assertTrue(report.surfaceArea > 0f)
     }
 
+    @Test fun genericModifierStackDeformsDifferentMeshesAndKeepsTopology() {
+        val source = ProceduralMeshFactory.roundedBox("generic part", 1f, 2f, 1f, 0.05f, 3)
+        val modified = MeshModifierStack.apply(source, org.json.JSONArray()
+            .put(org.json.JSONObject().put("type", "taper").put("amount", 0.6).put("axis", "y"))
+            .put(org.json.JSONObject().put("type", "twist").put("degrees", 35).put("axis", "y")))
+        assertEquals(source.indices, modified.indices)
+        assertEquals(source.uvs, modified.uvs)
+        assertEquals(source.positions.size, modified.positions.size)
+        assertTrue(modified.positions.all { it.isFinite() })
+        assertTrue(modified.validate().isEmpty())
+        assertEquals(0, MeshQualityAnalyzer.inspect(modified).degenerateTriangles)
+    }
+
+    @Test fun modifierRejectsInvalidAxisAndNonFiniteParameters() {
+        val source = ProceduralMeshFactory.ellipsoid("test", 0.5f, 1f, 0.5f, 16, 8)
+        try {
+            MeshModifierStack.taper(source, Float.NaN, "y")
+            fail("NaN taper must be rejected")
+        } catch (_: IllegalArgumentException) { }
+        try {
+            MeshModifierStack.twist(source, 20f, "q")
+            fail("Unknown axis must be rejected")
+        } catch (_: IllegalStateException) { }
+    }
+
     @Test fun meshValidationRejectsZeroAreaTriangles() {
         val mesh = MeshData(
             name = "invalid",
@@ -123,6 +169,67 @@ class ProceduralModelingTest {
         }
     }
 
+    @Test fun qualityAnalyzerRejectsInwardVertexNormals() {
+        val outward = ProceduralMeshFactory.ellipsoid("normal test", 0.5f, 0.7f, 0.4f, 24, 16)
+        val inward = outward.copy(normals = outward.normals.map { -it })
+        val report = MeshQualityAnalyzer.inspect(inward)
+        assertTrue(report.normalOrientationErrors > 0)
+        assertFalse(report.isUsable)
+        assertTrue(MeshQualityAnalyzer.inspect(outward).isUsable)
+    }
+
+    @Test fun genericLoftCreatesClosedTaperedEditableSolid() {
+        val action = org.json.JSONObject()
+            .put("type", "procedural_mesh")
+            .put("shape", "loft")
+            .put("profile", org.json.JSONArray()
+                .put(org.json.JSONArray(listOf(-0.5, -0.4)))
+                .put(org.json.JSONArray(listOf(0.5, -0.4)))
+                .put(org.json.JSONArray(listOf(0.5, 0.4)))
+                .put(org.json.JSONArray(listOf(-0.5, 0.4))))
+            .put("sections", org.json.JSONArray()
+                .put(org.json.JSONObject().put("z", -0.5).put("scale_x", 1.0).put("scale_y", 1.0))
+                .put(org.json.JSONObject().put("z", 0.5).put("scale_x", 0.55).put("scale_y", 0.7).put("offset_x", 0.12)))
+        val mesh = ProceduralMeshFactory.fromAction(action)
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertTrue(mesh.validate().isEmpty())
+        assertEquals(0, report.degenerateTriangles)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.normalOrientationErrors)
+        assertTrue(report.isUsable)
+        assertEquals(10, mesh.vertexCount)
+        assertEquals(16, mesh.triangleCount)
+        assertEquals(mesh.vertexCount * 2, mesh.uvs.size)
+    }
+
+    @Test fun loftNormalizesClockwiseProfilesAndAppliesSectionOffsets() {
+        val clockwise = listOf(
+            0.5f to 0.5f, 0.5f to -0.5f, -0.5f to -0.5f, -0.5f to 0.5f
+        )
+        val mesh = ProceduralMeshFactory.loft("offset loft", clockwise, listOf(
+            listOf(-1f, 1f, 1f, 0f, 0f),
+            listOf(1f, 0.5f, 0.75f, 0.2f, -0.1f)
+        ))
+        val report = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.normalOrientationErrors)
+        assertEquals(-1f, report.boundsMin[2], 1e-5f)
+        assertEquals(1f, report.boundsMax[2], 1e-5f)
+        assertEquals(0.5f, report.boundsMax[0], 1e-5f)
+    }
+
+    @Test fun loftRejectsCrossingOrUnorderedSections() {
+        val profile = listOf(-0.5f to -0.5f, 0.5f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f)
+        try {
+            ProceduralMeshFactory.loft("bad", profile, listOf(
+                listOf(0f, 1f, 1f, 0f, 0f), listOf(0f, 1f, 1f, 0f, 0f)
+            ))
+            fail("Duplicate section depths must be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun qualityAnalyzerReportsBoundsAndArea() {
         val mesh = ProceduralMeshFactory.roundedBox("block", 1f, 1f, 1f, 0f, 1)
         val report = MeshQualityAnalyzer.inspect(mesh)
@@ -132,4 +239,67 @@ class ProceduralModelingTest {
         assertEquals(-0.5f, report.boundsMin[0], 1e-4f)
         assertEquals(0.5f, report.boundsMax[2], 1e-4f)
     }
+    @Test fun rejectsMalformedArtDirectionActionInsteadOfSilentlyIgnoringIt() {
+        val base = org.json.JSONObject().put("shape", "rounded_box")
+            .put("width", 1.0).put("height", 1.0).put("depth", 1.0)
+
+        val scalarConfig = org.json.JSONObject(base.toString()).put("art_direction", "ella.painterly")
+        assertActionRejected(scalarConfig)
+
+        val unknownField = org.json.JSONObject(base.toString()).put("art_direction",
+            org.json.JSONObject().put("profile", validArtDirectionProfile())
+                .put("category", "prop").put("debug", true))
+        assertActionRejected(unknownField)
+
+        val scalarOverrides = org.json.JSONObject(base.toString()).put("art_direction",
+            org.json.JSONObject().put("profile", validArtDirectionProfile())
+                .put("category", "prop").put("overrides", "hard"))
+        assertActionRejected(scalarOverrides)
+    }
+
+    private fun validArtDirectionProfile() = org.json.JSONObject()
+        .put("profile_id", "ella.painterly").put("version", "0.2.0")
+        .put("units", org.json.JSONObject().put("length", "m").put("up", "+Y").put("color_space", "linear_srgb"))
+        .put("core", org.json.JSONObject()).put("categories", org.json.JSONObject()).put("seed", 730142)
+
+    private fun assertActionRejected(action: org.json.JSONObject) {
+        try {
+            ProceduralMeshFactory.fromAction(action)
+            fail("Malformed art_direction must be rejected")
+        } catch (_: IllegalArgumentException) {
+        } catch (_: IllegalStateException) {
+        }
+    }
+
+    @Test fun artDirectionHardEdgePolicyDisablesRequestedBevel() {
+        val profile = org.json.JSONObject()
+            .put("profile_id", "ella.painterly").put("version", "0.2.0")
+            .put("units", org.json.JSONObject().put("length", "m").put("up", "+Y").put("color_space", "linear_srgb"))
+            .put("core", org.json.JSONObject().put("edge_policy", "hard"))
+            .put("categories", org.json.JSONObject()).put("seed", 730142)
+        val plain = org.json.JSONObject().put("shape", "rounded_box")
+            .put("width", 1.0).put("height", 1.0).put("depth", 1.0).put("bevel", 0.1).put("segments", 3)
+        val styled = org.json.JSONObject(plain.toString()).put("art_direction",
+            org.json.JSONObject().put("profile", profile).put("category", "prop"))
+        val plainMesh = ProceduralMeshFactory.fromAction(plain)
+        val styledMesh = ProceduralMeshFactory.fromAction(styled)
+        assertNotEquals(plainMesh.positions, styledMesh.positions)
+        assertTrue(styledMesh.validate().isEmpty())
+    }
+
+    @Test fun artDirectionBroadChamferExpandsBevelDeterministically() {
+        val profile = org.json.JSONObject()
+            .put("profile_id", "ella.painterly").put("version", "0.2.0")
+            .put("units", org.json.JSONObject().put("length", "m").put("up", "+Y").put("color_space", "linear_srgb"))
+            .put("core", org.json.JSONObject().put("edge_policy", "chamfer_broad"))
+            .put("categories", org.json.JSONObject()).put("seed", 730142)
+        val action = org.json.JSONObject().put("shape", "rounded_box")
+            .put("width", 1.0).put("height", 1.0).put("depth", 1.0).put("bevel", 0.08).put("segments", 4)
+            .put("art_direction", org.json.JSONObject().put("profile", profile).put("category", "prop"))
+        val first = ProceduralMeshFactory.fromAction(action)
+        val second = ProceduralMeshFactory.fromAction(action)
+        assertEquals(first.positions, second.positions)
+        assertTrue(first.validate().isEmpty())
+    }
+
 }

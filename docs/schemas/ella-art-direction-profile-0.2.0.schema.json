@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ellaengine.dev/schemas/ella-art-direction-profile-0.2.0.schema.json",
+  "title": "Ella Art Direction Profile 0.2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "profile_id",
+    "version",
+    "units",
+    "core",
+    "categories",
+    "seed"
+  ],
+  "properties": {
+    "profile_id": {
+      "const": "ella.painterly"
+    },
+    "version": {
+      "const": "0.2.0"
+    },
+    "units": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "length",
+        "up",
+        "color_space"
+      ],
+      "properties": {
+        "length": {
+          "const": "m"
+        },
+        "up": {
+          "const": "+Y"
+        },
+        "color_space": {
+          "enum": [
+            "linear_srgb"
+          ]
+        }
+      }
+    },
+    "core": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "edge_policy": {
+          "enum": [
+            "hard",
+            "chamfer_soft",
+            "chamfer_broad"
+          ],
+          "default": "chamfer_soft"
+        },
+        "thickness_bias": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2,
+          "default": 1
+        },
+        "palette": {
+          "enum": [
+            "muted_warm_cold",
+            "earth_muted",
+            "custom"
+          ],
+          "default": "muted_warm_cold"
+        },
+        "wear_intensity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.35
+        }
+      }
+    },
+    "categories": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "character": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "head_to_body": {
+              "type": "number",
+              "minimum": 4,
+              "maximum": 10,
+              "default": 6.7
+            },
+            "hand_scale": {
+              "type": "number",
+              "minimum": 0.75,
+              "maximum": 1.5,
+              "default": 1
+            },
+            "face_planes": {
+              "enum": [
+                "planar_sculpt",
+                "soft_planes",
+                "graphic_planes"
+              ],
+              "default": "planar_sculpt"
+            },
+            "silhouette_first": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "weathering": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.5
+            }
+          }
+        },
+        "prop": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thickness_bias": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2,
+              "default": 1
+            },
+            "edge_policy": {
+              "enum": [
+                "hard",
+                "chamfer_soft",
+                "chamfer_broad"
+              ],
+              "default": "chamfer_soft"
+            }
+          }
+        }
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    }
+  }
+}

@@ -298,13 +298,36 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
     }();
     const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
     constexpr float nearPlane=0.12f,farPlane=500.0f;
-    auto clipPlane=[](const std::vector<CameraVertex>& input,float plane,bool greater){
-        std::vector<CameraVertex> result;if(input.empty())return result;
-        CameraVertex previous=input.back();bool prev=greater?previous.depth>=plane:previous.depth<=plane;
-        for(const auto& current:input){bool inside=greater?current.depth>=plane:current.depth<=plane;
-            if(inside!=prev){float den=current.depth-previous.depth;if(std::fabs(den)>1e-7f){float t=(plane-previous.depth)/den;result.push_back({previous.x+(current.x-previous.x)*t,previous.y+(current.y-previous.y)*t,plane,{previous.uv[0]+(current.uv[0]-previous.uv[0])*t,previous.uv[1]+(current.uv[1]-previous.uv[1])*t},previous.hasUv+(current.hasUv-previous.hasUv)*t,{previous.normal[0]+(current.normal[0]-previous.normal[0])*t,previous.normal[1]+(current.normal[1]-previous.normal[1])*t,previous.normal[2]+(current.normal[2]-previous.normal[2])*t},previous.localLamp+(current.localLamp-previous.localLamp)*t});}}
-            if(inside)result.push_back(current);previous=current;prev=inside;
-        }return result;
+    // A clipped triangle can have at most five vertices. Keep clipping on the stack:
+    // the old vector-based path allocated two heap vectors for every source triangle.
+    auto clipPlane=[](const CameraVertex* input,size_t inputCount,float plane,bool greater,
+                      std::array<CameraVertex,8>& output)->size_t {
+        if(inputCount==0)return 0;
+        size_t outputCount=0;
+        CameraVertex previous=input[inputCount-1];
+        bool previousInside=greater?previous.depth>=plane:previous.depth<=plane;
+        for(size_t i=0;i<inputCount;++i){
+            const CameraVertex& current=input[i];
+            const bool currentInside=greater?current.depth>=plane:current.depth<=plane;
+            if(currentInside!=previousInside){
+                const float denominator=current.depth-previous.depth;
+                if(std::fabs(denominator)>1e-7f && outputCount<output.size()){
+                    const float t=(plane-previous.depth)/denominator;
+                    output[outputCount++]={previous.x+(current.x-previous.x)*t,
+                        previous.y+(current.y-previous.y)*t,plane,
+                        {previous.uv[0]+(current.uv[0]-previous.uv[0])*t,
+                         previous.uv[1]+(current.uv[1]-previous.uv[1])*t},
+                        previous.hasUv+(current.hasUv-previous.hasUv)*t,
+                        {previous.normal[0]+(current.normal[0]-previous.normal[0])*t,
+                         previous.normal[1]+(current.normal[1]-previous.normal[1])*t,
+                         previous.normal[2]+(current.normal[2]-previous.normal[2])*t},
+                        previous.localLamp+(current.localLamp-previous.localLamp)*t};
+                }
+            }
+            if(currentInside && outputCount<output.size())output[outputCount++]=current;
+            previous=current;previousInside=currentInside;
+        }
+        return outputCount;
     };
     for(const auto& object:objects){
         const uint32_t objectFirstVertex = static_cast<uint32_t>(out.size());
@@ -312,17 +335,22 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             ? primitiveMeshes[static_cast<size_t>(std::clamp(object.meshType, 0, 3))]
             : object.customMesh;
         const CachedObjectTransform objectTransform = cacheObjectTransform(object.transform);
+        const bool hasTexture = object.textureWidth > 0 && object.textureHeight > 0 &&
+            object.textureRgba && object.textureRgba->size() ==
+                static_cast<size_t>(object.textureWidth) * static_cast<size_t>(object.textureHeight) * 4u &&
+            object.customHasUvs;
+        const bool contact=object.id==contactId;
+        const bool selected=object.id==selectedId ||
+            std::find(selectedIds.begin(),selectedIds.end(),object.id)!=selectedIds.end();
+        const float boost=selected?1.04f:0.90f;
         for(size_t ti=0;ti<mesh.size();++ti){
-            std::vector<CameraVertex> polygon;polygon.reserve(5);
-            for(const auto& vertex:mesh[ti]){
+            std::array<CameraVertex,8> polygonA{},polygonB{};
+            for(size_t vi=0;vi<3;++vi){
+                const auto& vertex=mesh[ti][vi];
                 float x,y,z;transformObjectPointCached(vertex.position.data(),objectTransform,x,y,z);
                 const float worldX=x,worldY=y,worldZ=z;
                 x-=cameraX;y-=cameraY;z-=cameraZ;
                 const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
-                const bool hasTexture = object.textureWidth > 0 && object.textureHeight > 0 &&
-                    object.textureRgba && object.textureRgba->size() ==
-                        static_cast<size_t>(object.textureWidth) * static_cast<size_t>(object.textureHeight) * 4u &&
-                    object.customHasUvs;
                 float nx,ny,nz;transformObjectDirectionCached(vertex.normal.data(),objectTransform,nx,ny,nz);
                 const float cnx=nx*cy-nz*sy,cnz=nx*sy+nz*cy,cny=ny*cp-cnz*sp,cnz2=ny*sp+cnz*cp;
                 float lampContribution=0.0f;
@@ -335,21 +363,22 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                         lampContribution=g_pointLightIntensity*lambert*attenuation*attenuation;
                     }
                 }
-                polygon.push_back({rx,ry,-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution});
+                polygonA[vi]={rx,ry,-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution};
             }
-            polygon=clipPlane(polygon,nearPlane,true);polygon=clipPlane(polygon,farPlane,false);if(polygon.size()<3)continue;
-            const bool contact=object.id==contactId;
-            const bool selected=object.id==selectedId || std::find(selectedIds.begin(),selectedIds.end(),object.id)!=selectedIds.end();
-            const float boost=selected?1.04f:0.90f;
+            size_t polygonCount=clipPlane(polygonA.data(),3,nearPlane,true,polygonB);
+            polygonCount=clipPlane(polygonB.data(),polygonCount,farPlane,false,polygonA);
+            if(polygonCount<3)continue;
             const float groundColor[3]={0.20f,0.48f,0.25f};
             const float sunColor[3]={1.0f,0.78f,0.20f};
             const float customColor[3]={0.78f,0.78f,0.78f};
             const float contactColor[3]={0.16f,0.78f,0.27f};
-            for(size_t tri=1;tri+1<polygon.size();++tri){const CameraVertex pts[3]={polygon[0],polygon[tri],polygon[tri+1]};
+            for(size_t tri=1;tri+1<polygonCount;++tri){const CameraVertex pts[3]={polygonA[0],polygonA[tri],polygonA[tri+1]};
                 for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=-point.y*1.55f/point.depth;
                     v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
                     const float diffuse=std::max(0.0f,point.normal[0]*0.35f+point.normal[1]*0.82f+point.normal[2]*0.45f);
-                    const float customLighting=0.32f+0.68f*diffuse;
+                    // Keep custom meshes readable from every side; directional light shapes the form
+                    // without making vertical faces collapse into near-black materials.
+                    const float customLighting=0.60f+0.40f*diffuse;
                     const float localLamp=point.localLamp;
                     for(int ch=0;ch<3;++ch){
                         const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
@@ -967,7 +996,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
     if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
     // Vertex data and texture uploads are prepared before acquiring a swapchain image.
-    VkClearValue clears[2]{}; clears[0].color = {{0.42f, 0.68f, 0.88f, 1.0f}};
+    VkClearValue clears[2]{}; clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];

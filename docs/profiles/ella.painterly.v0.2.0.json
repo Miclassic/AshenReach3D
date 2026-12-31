@@ -1,0 +1,31 @@
+{
+  "profile_id": "ella.painterly",
+  "version": "0.2.0",
+  "units": {
+    "length": "m",
+    "up": "+Y",
+    "color_space": "linear_srgb"
+  },
+  "core": {
+    "edge_policy": "chamfer_soft",
+    "thickness_bias": 1.15,
+    "palette": "muted_warm_cold",
+    "wear_intensity": 0.35
+  },
+  "categories": {
+    "character": {
+      "head_to_body": 6.7,
+      "hand_scale": 1.12,
+      "face_planes": "planar_sculpt",
+      "silhouette_first": true
+    },
+    "environment": {
+      "weathering": 0.5
+    },
+    "prop": {
+      "thickness_bias": 1.08,
+      "edge_policy": "chamfer_soft"
+    }
+  },
+  "seed": 730142
+}
