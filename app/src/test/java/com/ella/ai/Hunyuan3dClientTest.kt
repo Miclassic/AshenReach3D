@@ -61,6 +61,10 @@ class Hunyuan3dClientTest {
         assertEquals(180_000, Hunyuan3dClient.UPLOAD_READ_TIMEOUT_MS)
     }
 
+    @Test fun usesHuggingFaceSpacesAgentAuthorizationHeader() {
+        assertEquals("X-HF-Authorization", Hunyuan3dClient.HF_AUTH_HEADER)
+    }
+
     @Test fun includesEndpointAndServerBodyForTransientServerErrors() {
         val message = Hunyuan3dClient.formatHttpErrorMessage(
             502, "/gradio_api/upload: upstream connect error or disconnect/reset before headers"
