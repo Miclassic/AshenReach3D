@@ -1183,6 +1183,76 @@ class MainActivity : Activity() {
         throw IllegalStateException("Не удалось открыть файл изображения (${uri.scheme}, $provider). $failureDetails")
     }
 
+    private fun isExplicitHunyuan3dRequest(prompt: String): Boolean {
+        val asksForModel = Regex("(?iu)\\b(?:3d|glb|gltf|тр[её]хмерн\\w*|3д[- ]модел\\w*)\\b").containsMatchIn(prompt)
+        val asksToCreate = Regex("(?iu)\\b(?:создай|сделай|сгенерируй|построй|смоделируй|преобразуй|получи|generate|create|make|build)\\b").containsMatchIn(prompt)
+        return asksForModel && asksToCreate
+    }
+
+    private fun startHunyuanImageTo3d(prompt: String, bitmap: Bitmap) {
+        val token = prefs.getString("huggingface_token", "").orEmpty().trim()
+        if (token.isBlank()) {
+            addMessage("Ella", "Для генерации 3D по изображению добавь Hugging Face token в «Настройки». Нужна роль Read; не отправляй токен в чат.")
+            status.text = "Не настроен Hugging Face token"
+            return
+        }
+        if (!requestInFlight.compareAndSet(false, true)) return
+        input.setText("")
+        visualCapture = null
+        addMessage("Ты", prompt)
+        startLiveActivity("Элла создаёт 3D-модель", "Передаю прикреплённое изображение в Hunyuan3D.")
+        appendLiveActivityLog("СТАРТ", "Запрошена генерация PNG → GLB через официальный Tencent Hunyuan3D-2 Space.")
+        appendLiveActivityLog("БЕЗОПАСНОСТЬ", "Токен берётся из EncryptedSharedPreferences; секреты не выводятся в журнал.")
+        status.text = "Hunyuan3D · подготовка изображения…"
+        worker.execute {
+            try {
+                val png = ByteArrayOutputStream().use { output ->
+                    require(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Не удалось подготовить PNG" }
+                    output.toByteArray()
+                }
+                val glb = Hunyuan3dClient.generate(png, token) { progress ->
+                    runOnUiThread {
+                        val title = when (progress.stage) {
+                            "UPLOAD" -> "Загружаю изображение в Hugging Face"
+                            "QUEUE" -> "Ожидаю очередь Hunyuan3D"
+                            "GENERATING" -> "Hunyuan3D строит геометрию"
+                            "DOWNLOAD" -> "Получаю готовую модель"
+                            "VALIDATED" -> "Проверка GLB завершена"
+                            else -> "Hunyuan3D · \${progress.stage}"
+                        }
+                        updateLiveActivity(title, progress.detail)
+                        appendLiveActivityLog(progress.stage, progress.detail)
+                        status.text = title
+                    }
+                }
+                val folder = java.io.File(cacheDir, "hunyuan3d").apply { if (!exists()) mkdirs() }
+                val target = java.io.File(folder, "generated_\${System.currentTimeMillis()}.glb")
+                val temporary = java.io.File(folder, target.name + ".tmp")
+                temporary.writeBytes(glb)
+                require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище" }
+                runOnUiThread {
+                    saveConversationTurn(prompt, "Hunyuan3D создал GLB (\${glb.size / 1024} КБ). Модель передана в Ella Engine Studio для импорта в текущую сцену.")
+                    finishLiveActivity(true, "GLB получен и проверен. Открываю Ella Engine Studio и импортирую модель в текущую сцену.")
+                    appendLiveActivityLog("ИМПОРТ", "Файл проверен и сохранён локально; передаю его в Studio без очистки существующей сцены.")
+                    status.text = "GLB готов · открываю Studio"
+                    startActivity(Intent(this, EngineStudioActivity::class.java)
+                        .putExtra("ella_import_glb_path", target.absolutePath))
+                }
+            } catch (error: Exception) {
+                val reason = error.message ?: error.javaClass.simpleName
+                runOnUiThread {
+                    finishLiveActivity(false, "Генерация не завершена: " + reason)
+                    appendLiveActivityLog("ОШИБКА HUNYUAN3D", reason, true)
+                    addMessage("Ella", "Не удалось получить 3D-модель: " + reason)
+                    status.text = "Hunyuan3D · ошибка"
+                }
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+                requestInFlight.set(false)
+            }
+        }
+    }
+
     private fun openImagePicker() {
         if (requestInFlight.get()) {
             Toast.makeText(this, "Дождись завершения текущего запроса", Toast.LENGTH_SHORT).show()
@@ -1338,6 +1408,11 @@ class MainActivity : Activity() {
             }
             addMessage("Ella", response)
             status.text = if (stored) "Знание сохранено локально" else "Ошибка сохранения памяти"
+            return
+        }
+
+        if (imageForRequest != null && isExplicitHunyuan3dRequest(prompt)) {
+            startHunyuanImageTo3d(prompt, imageForRequest)
             return
         }
 
@@ -2951,17 +3026,22 @@ class MainActivity : Activity() {
             inputType = 129
             setText(prefs.getString("github_token", ""))
         }
-        box.addView(TextView(this).apply { text = "Ключи Groq и OpenRouter хранятся в зашифрованном хранилище Android. Достаточно одного ключа; при наличии обоих диспетчер учитывает доступный остаток токенов и временные ограничения каждого провайдера. GitHub-токен хранится отдельно и зашифрованно. Не отправляй ключи в чат." })
+        val huggingFaceToken = EditText(this).apply {
+            hint = "Hugging Face token (hf_...) · роль Read"
+            inputType = 129
+            setText(prefs.getString("huggingface_token", ""))
+        }
+        box.addView(TextView(this).apply { text = "Ключи Groq, OpenRouter, GitHub и Hugging Face хранятся в зашифрованном хранилище Android. Hugging Face используется для генерации GLB через Tencent Hunyuan3D-2 Space; достаточно роли Read. Перед использованием соблюдай лицензию Hunyuan3D, включая её территориальные и некоммерческие ограничения. Не отправляй ключи в чат." })
         val eventSounds = CheckBox(this).apply {
             text = "Звуковые события (старт, этапы, ошибки, завершение)"
             isChecked = prefs.getBoolean("event_sounds", true)
         }
-        box.addView(groqKey); box.addView(openRouterKey); box.addView(modelInfo); box.addView(githubToken); box.addView(eventSounds)
+        box.addView(groqKey); box.addView(openRouterKey); box.addView(modelInfo); box.addView(githubToken); box.addView(huggingFaceToken); box.addView(eventSounds)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ella").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
                 val groqValue = groqKey.text.toString().trim()
                 val openRouterValue = openRouterKey.text.toString().trim()
-                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
+                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putString("huggingface_token", huggingFaceToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
                 status.text = when {
                     groqValue.isNotBlank() && openRouterValue.isNotBlank() -> "Groq + OpenRouter сохранены · резервирование включено"
                     groqValue.isNotBlank() -> "Ключ Groq сохранён на устройстве"
