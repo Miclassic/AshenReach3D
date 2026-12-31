@@ -111,6 +111,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
     private val materialPreviewBackups = mutableMapOf<Int, MaterialSnapshot>()
     private var materialPreviewKey: String? = null
     private var cameraControlMode = false
+    private var surfaceSelectionMode = false
+    private val selectedSurfaceFaces = linkedSetOf<Int>()
+    private var surfaceSelectionObjectId: Int? = null
+    private var surfaceSelectionButton: TextView? = null
+    private var separateSurfaceButton: TextView? = null
     private var transformAxis = 0 // 0=free, 1=X, 2=Y, 3=Z
     private lateinit var cameraModeButton: TextView
     private lateinit var deselectButton: TextView
@@ -401,7 +406,31 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             background=rounded(0xff3d454f.toInt(),10)
             setOnClickListener { clearObjectSelection() }
         }
+        surfaceSelectionButton=label("✂",18f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            contentDescription="Включить выбор полигонов поверхности"
+            background=rounded(0xff3d454f.toInt(),10)
+            setOnClickListener {
+                if (cameraControlMode) {
+                    android.widget.Toast.makeText(this@EngineStudioActivity,"Сначала выключи режим камеры",android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                surfaceSelectionMode=!surfaceSelectionMode
+                if (!surfaceSelectionMode) {
+                    selectedSurfaceFaces.clear()
+                    surfaceSelectionObjectId=null
+                }
+                text=if(surfaceSelectionMode) "✓" else "✂"
+                contentDescription=if(surfaceSelectionMode) "Выбор поверхности включён: проведи пальцем по модели" else "Включить выбор полигонов поверхности"
+                background=rounded(if(surfaceSelectionMode) 0xff356b70.toInt() else 0xff3d454f.toInt(),10)
+                refreshSeparateSurfaceButton()
+                android.widget.Toast.makeText(this@EngineStudioActivity,
+                    if(surfaceSelectionMode) "Проводи пальцем по поверхности, затем нажми «Отделить»" else "Выбор поверхности выключен",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         viewportHeader.addView(cameraModeButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(6)})
+        viewportHeader.addView(surfaceSelectionButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
         viewportHeader.addView(deselectButton,LinearLayout.LayoutParams(dp(38),dp(34)).apply{marginStart=dp(5)})
         viewportCard.addView(viewportHeader)
 
@@ -428,8 +457,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 lastTouchY/surfaceView.height.coerceAtLeast(1)*2f-1f
                             )
                         } catch (_:Throwable) { -1 }
-                        touchStartedOnObject=!cameraControlMode && picked>=0
-                        if(!cameraControlMode) {
+                        touchStartedOnObject=!cameraControlMode && !surfaceSelectionMode && picked>=0
+                        if (surfaceSelectionMode && !cameraControlMode) {
+                            pickSurfaceFaceAt(lastTouchX,lastTouchY)
+                        } else if(!cameraControlMode) {
                             if(picked>=0) {
                                 val keepDetail = detailEditMode && sceneObjects.firstOrNull { it.id == picked }?.assemblyId == activeAssemblyId
                                 selectSceneObject(picked, detail = keepDetail)
@@ -483,7 +514,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                                 val dx=x-lastTouchX;val dy=y-lastTouchY
                                 if(kotlin.math.hypot((x-tapDownX).toDouble(),(y-tapDownY).toDouble())>dp(8)){
                                     touchDragged=true
-                                    if(cameraControlMode || !touchStartedOnObject){
+                                    if(surfaceSelectionMode && !cameraControlMode) {
+                                        pickSurfaceFaceAt(x,y)
+                                    } else if(cameraControlMode || !touchStartedOnObject){
                                         val sensitivity = 0.0025f / resources.displayMetrics.density.coerceAtLeast(1f)
                                         cameraYaw -= dx * sensitivity
                                         cameraPitch = (cameraPitch + dy * sensitivity).coerceIn(-1.35f, 1.35f)
@@ -516,7 +549,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         lastPinchDistance=0f;true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if(!touchDragged&&!multiTouchGesture&&!cameraControlMode){
+                        if(!touchDragged&&!multiTouchGesture&&!cameraControlMode&&!surfaceSelectionMode){
                             val nx=event.getX()/surfaceView.width.coerceAtLeast(1)*2f-1f
                             val ny=event.getY()/surfaceView.height.coerceAtLeast(1)*2f-1f
                             val id=try{NativeEngineBridge.nativePickObject(nx,ny)}catch(_:Throwable){-1}
@@ -771,6 +804,15 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         toolsPanel.addView(materialButton, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(3) })
+        separateSurfaceButton=label("Отделить выбранную поверхность · 0",11f,0xffeeeeee.toInt()).apply {
+            gravity=Gravity.CENTER
+            background=rounded(0xff356b70.toInt(),10)
+            setPadding(dp(8),dp(10),dp(8),dp(10))
+            isEnabled=false
+            alpha=0.45f
+            setOnClickListener { separateSelectedSurface() }
+        }
+        toolsPanel.addView(separateSurfaceButton,LinearLayout.LayoutParams(-1,dp(40)).apply { topMargin=dp(6) })
 
         refreshObjectPicker()
         refreshInspector()
@@ -2132,6 +2174,98 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             }
             try { NativeEngineBridge.nativeDestroySurface() } catch (_: Throwable) {}
         }, "EllaVulkanRender").apply { start() }
+    }
+
+    private fun refreshSeparateSurfaceButton() {
+        val count=selectedSurfaceFaces.size
+        separateSurfaceButton?.apply {
+            text="Отделить выбранную поверхность · $count"
+            isEnabled=surfaceSelectionMode && count>0 && surfaceSelectionObjectId==activeObjectId
+            alpha=if(isEnabled) 1f else 0.45f
+        }
+    }
+
+    private fun pickSurfaceFaceAt(x:Float,y:Float) {
+        if (!surfaceSelectionMode || cameraControlMode) return
+        val nx=x/surfaceView.width.coerceAtLeast(1)*2f-1f
+        val ny=y/surfaceView.height.coerceAtLeast(1)*2f-1f
+        val id=try { NativeEngineBridge.nativePickObject(nx,ny) } catch (_:Throwable) { -1 }
+        if (id<0 || id!=activeObjectId) return
+        val face=try { NativeEngineBridge.nativeGetPickedTriangleIndex() } catch (_:Throwable) { -1 }
+        if (face<0) return
+        if (surfaceSelectionObjectId!=id) {
+            selectedSurfaceFaces.clear()
+            surfaceSelectionObjectId=id
+        }
+        if (selectedSurfaceFaces.add(face)) refreshSeparateSurfaceButton()
+    }
+
+    private fun separateSelectedSurface() {
+        val targetId=surfaceSelectionObjectId ?: activeObjectId ?: return
+        val target=sceneObjects.firstOrNull { it.id==targetId } ?: return
+        val mesh=target.meshData ?: run {
+            android.widget.Toast.makeText(this,"У выбранного объекта нет редактируемой сетки",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (selectedSurfaceFaces.isEmpty()) return
+        if (sceneObjects.size>=256 && selectedSurfaceFaces.size<mesh.triangleCount) {
+            android.widget.Toast.makeText(this,"Достигнут лимит: 256 объектов",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val split=try { MeshFaceSelection.extract(mesh,selectedSurfaceFaces) } catch (error:Throwable) {
+            android.widget.Toast.makeText(this,"Не удалось отделить поверхность: ${error.message}",android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        beginEdit()
+        val previousMesh=target.meshData
+        val previousName=target.name
+        target.meshData=split.remaining ?: split.selected.copy(name=(target.name+" · отделённая поверхность").take(80))
+        if (split.remaining==null) target.name=target.meshData!!.name
+        if (!uploadMesh(target)) {
+            target.meshData=previousMesh;target.name=previousName
+            endEdit()
+            android.widget.Toast.makeText(this,"Не удалось обновить исходную геометрию",android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        var createdId:Int?=null
+        if (split.remaining!=null) {
+            val id=nextObjectId++
+            val created=try { NativeEngineBridge.nativeAddObject(id,target.x,target.y,target.z,target.scale,target.meshType) } catch (_:Throwable) { false }
+            val part=StudioObject(
+                id=id,name=split.selected.name,
+                x=target.x,y=target.y,z=target.z,
+                rotationX=target.rotationX,rotationY=target.rotationY,rotationZ=target.rotationZ,scale=target.scale,
+                meshType=target.meshType,meshData=split.selected,
+                textureWidth=target.textureWidth,textureHeight=target.textureHeight,
+                textureRgba=target.textureRgba.copyOf(),materialName=target.materialName,
+                assemblyId=target.assemblyId,semanticRole="surface_selection",
+                parentPartId=target.semanticPartId,editability=target.editability
+            )
+            val uploaded=created && try {
+                NativeEngineBridge.nativeSetObjectTransform(id,part.x,part.y,part.z,part.rotationX,part.rotationY,part.rotationZ,part.scale) &&
+                    uploadMesh(part) && uploadTexture(part)
+            } catch (_:Throwable) { false }
+            if (!uploaded) {
+                try { NativeEngineBridge.nativeRemoveObject(id) } catch (_:Throwable) {}
+                target.meshData=previousMesh
+                uploadMesh(target)
+                target.name=previousName
+                endEdit()
+                android.widget.Toast.makeText(this,"Не удалось создать отделённую деталь; исходная сетка восстановлена",android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            sceneObjects.add(part)
+            createdId=id
+        }
+        selectedSurfaceFaces.clear()
+        surfaceSelectionObjectId=null
+        refreshObjectPicker()
+        refreshSeparateSurfaceButton()
+        if (createdId!=null) selectSceneObject(createdId) else selectSceneObject(target.id)
+        endEdit()
+        android.widget.Toast.makeText(this,
+            if(createdId!=null) "Поверхность отделена в самостоятельный объект" else "Вся поверхность выделена как отдельная сетка",
+            android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun primitiveName(meshType: Int): String = when(meshType) {
