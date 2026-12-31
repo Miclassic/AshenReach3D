@@ -2200,7 +2200,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         val nx=x/surfaceView.width.coerceAtLeast(1)*2f-1f
         val ny=y/surfaceView.height.coerceAtLeast(1)*2f-1f
         val id=try { NativeEngineBridge.nativePickObject(nx,ny) } catch (_:Throwable) { -1 }
-        if (id<0 || id!=activeObjectId) return
+        if (id<0) return
+        if (id!=activeObjectId) {
+            try { NativeEngineBridge.nativeSetActiveObject(activeObjectId ?: -1) } catch (_:Throwable) {}
+            return
+        }
         val face=try { NativeEngineBridge.nativeGetPickedTriangleIndex() } catch (_:Throwable) { -1 }
         if (face<0) return
         if (surfaceSelectionObjectId!=id) {
