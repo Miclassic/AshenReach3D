@@ -1268,7 +1268,7 @@ class MainActivity : Activity() {
                 }
 
                 preview = HunyuanArtPreview.render(segments)
-                progress(Hunyuan3dClient.Progress("ART", "Отправляю только цветное многовидовое превью сегментов и их ID; исходный GLB не передаётся внешней vision-модели."))
+                progress(Hunyuan3dClient.Progress("ART", "Отправляю исходный PNG и цветное многовидовое превью сегментов с ID; исходный GLB не передаётся внешней vision-модели."))
                 val plan = HunyuanArtDirector.analyze(prompt, bitmap, preview!!, segments, groqKey, openRouterKey)
                 val manifest = HunyuanArtDirector.toManifest(plan)
                 require(manifest.getJSONArray("parts").length() == segments.size) {
