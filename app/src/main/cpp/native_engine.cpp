@@ -1195,9 +1195,13 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, ji
     const jsize vertexCount = positionCount / 3;
     if (normalCount != 0 && normalCount != positionCount) return JNI_FALSE;
     if (uvCount != 0 && uvCount != vertexCount * 2) return JNI_FALSE;
+    // Keep JNI limits aligned with GlbImporter. Hy3D meshes commonly exceed
+    // 32,768 indices even when their vertex count is modest (e.g. 40k triangles).
+    constexpr jsize kMaxMeshVertices = 65536;
+    constexpr jsize kMaxMeshIndices = 1000000;
     if (positionCount < 9 || positionCount % 3 != 0 ||
-        positionCount > 65536 * 3 || indexCount < 3 || indexCount % 3 != 0 ||
-        indexCount > 32768) return JNI_FALSE;
+        positionCount > kMaxMeshVertices * 3 || indexCount < 3 || indexCount % 3 != 0 ||
+        indexCount > kMaxMeshIndices) return JNI_FALSE;
     std::vector<jfloat> positions(static_cast<size_t>(positionCount));
     std::vector<jint> indices(static_cast<size_t>(indexCount));
     std::vector<jfloat> normals(static_cast<size_t>(normalCount));
