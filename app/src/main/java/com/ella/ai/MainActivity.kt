@@ -1269,7 +1269,7 @@ class MainActivity : Activity() {
 
                 preview = HunyuanArtPreview.render(segments)
                 progress(Hunyuan3dClient.Progress("ART", "Отправляю только цветное многовидовое превью сегментов и их ID; исходный GLB не передаётся внешней vision-модели."))
-                val plan = HunyuanArtDirector.analyze(prompt, preview!!, segments, groqKey, openRouterKey)
+                val plan = HunyuanArtDirector.analyze(prompt, bitmap, preview!!, segments, groqKey, openRouterKey)
                 val manifest = HunyuanArtDirector.toManifest(plan)
                 require(manifest.getJSONArray("parts").length() == segments.size) {
                     "Художественный план не содержит отдельного назначения для каждой части."
