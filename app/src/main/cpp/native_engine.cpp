@@ -1077,8 +1077,10 @@ Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat nd
     };
     float dx,dy,dz;
     inverseCamera(viewDirX,viewDirY,viewDirZ,dx,dy,dz);
-    std::vector<SceneObject> objects;
-    { std::lock_guard<std::mutex> lock(g_sceneMutex); objects=g_sceneObjects; }
+    // Read scene geometry under its mutex instead of deep-copying every custom triangle
+    // mesh for each touch sample. The lock is held only for the ray query and selection update.
+    std::lock_guard<std::mutex> sceneLock(g_sceneMutex);
+    const auto& objects = g_sceneObjects;
     static const std::array<std::vector<MeshTriangle>,4> primitiveMeshes=[] {
         std::array<std::vector<MeshTriangle>,4> meshes;
         for(int type=0;type<4;++type) meshes[static_cast<size_t>(type)]=buildPrimitiveMesh(type);
@@ -1126,14 +1128,11 @@ Java_com_ella_ai_NativeEngineBridge_nativePickObject(JNIEnv*, jobject, jfloat nd
             if(distance>1.0e-5f&&distance<closest) { closest=distance; pickedId=object.id; pickedTriangleIndex=static_cast<int>(triangleIndex); }
         }
     }
-    {
-        std::lock_guard<std::mutex> lock(g_sceneMutex);
-        g_lastPickedTriangleIndex=pickedTriangleIndex;
-        if(pickedId>=0 && (g_selectedObjectId!=pickedId || g_selectedObjectIds.size()!=1 || g_selectedObjectIds.front()!=pickedId)) {
-            g_selectedObjectId=pickedId;
-            g_selectedObjectIds={pickedId};
-            ++g_sceneRevision;
-        }
+    g_lastPickedTriangleIndex=pickedTriangleIndex;
+    if(pickedId>=0 && (g_selectedObjectId!=pickedId || g_selectedObjectIds.size()!=1 || g_selectedObjectIds.front()!=pickedId)) {
+        g_selectedObjectId=pickedId;
+        g_selectedObjectIds={pickedId};
+        ++g_sceneRevision;
     }
     return pickedId;
 }
