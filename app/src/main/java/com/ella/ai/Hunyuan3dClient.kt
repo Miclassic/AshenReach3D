@@ -177,14 +177,15 @@ internal object Hunyuan3dClient {
                 throw httpError(code, URL(endpoint).path + ": " + readText(connection.errorStream))
             }
             var completed: JSONArray? = null
-            connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { line ->
-                    if (!line.startsWith("data:")) return@forEach
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (!line.startsWith("data:")) continue
                     val raw = line.substringAfter("data:").trim()
-                    if (raw.isBlank() || raw == "[DONE]") return@forEach
-                    val message = try { JSONObject(raw) } catch (_: Exception) { return@forEach }
+                    if (raw.isBlank() || raw == "[DONE]") continue
+                    val message = try { JSONObject(raw) } catch (_: Exception) { continue }
                     val messageEventId = message.optString("event_id")
-                    if (messageEventId.isNotBlank() && messageEventId != eventId) return@forEach
+                    if (messageEventId.isNotBlank() && messageEventId != eventId) continue
                     when (message.optString("msg")) {
                         "estimation" -> {
                             val rank = message.optInt("rank", -1)
@@ -214,7 +215,7 @@ internal object Hunyuan3dClient {
                             completed = output.optJSONArray("data")
                                 ?: throw IllegalStateException("Очередь завершилась без массива output.data")
                             onProgress(Progress("GENERATING", "Tencent завершил генерацию и вернул результат."))
-                            return@forEach
+                            break
                         }
                         "unexpected_error" -> throw IllegalStateException(
                             "Ошибка очереди Tencent: ${message.optString("message", "неизвестная ошибка")}".take(700)
