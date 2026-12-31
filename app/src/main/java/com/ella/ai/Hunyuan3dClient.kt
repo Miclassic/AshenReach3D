@@ -16,7 +16,6 @@ import java.util.UUID
  */
 internal object Hunyuan3dClient {
     private const val BASE_URL = "https://tencent-hunyuan3d-2.hf.space"
-    private const val API_NAME = "shape_generation"
     private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
     private const val MAX_GLB_BYTES = 64 * 1024 * 1024
 
@@ -109,7 +108,7 @@ internal object Hunyuan3dClient {
         return path
     }
 
-    private fun submit(payload: JSONObject, token: String): String {
+    private fun submit(payload: JSONObject, token: String, onProgress: (Progress) -> Unit): JSONArray {
         val response = request(
             predictEndpoint(), "POST", token,
             "application/json", payload.toString().toByteArray(Charsets.UTF_8), 240_000
