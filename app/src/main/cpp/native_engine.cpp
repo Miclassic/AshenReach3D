@@ -282,12 +282,9 @@ std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
     return triangles;
 }
 std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* drawBatches = nullptr) {
+    (void)viewportAspect; // Projection is now performed by the Vulkan vertex shader.
     const float faceColors[6][3]={{0.96f,0.96f,0.96f},{0.58f,0.58f,0.58f},{0.82f,0.82f,0.82f},{0.48f,0.48f,0.48f},{0.90f,0.90f,0.90f},{0.34f,0.34f,0.34f}};
-    struct CameraVertex{float x,y,depth;std::array<float,2> uv{};float hasUv=0.0f;std::array<float,3> normal{0.0f,1.0f,0.0f};float localLamp=0.0f;};
-    float yaw,pitch,cameraX,cameraY,cameraZ;
-    {std::lock_guard<std::mutex> lock(g_cameraMutex);yaw=g_yaw;pitch=g_pitch;cameraX=g_cameraX;cameraY=g_cameraY;cameraZ=g_cameraZ;}
-    // Keep scene objects in place while building this frame. Copying SceneObject here
-    // deep-copied every custom triangle mesh on every frame, causing avoidable CPU spikes.
+    // Keep scene objects in place while building this scene-revision cache.
     std::lock_guard<std::mutex> sceneLock(g_sceneMutex);
     const auto& objects = g_sceneObjects;
     const int selectedId = g_selectedObjectId;
@@ -299,8 +296,6 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
         for (int type=0; type<4; ++type) meshes[static_cast<size_t>(type)] = buildPrimitiveMesh(type);
         return meshes;
     }();
-    // Reserve from actual source triangle counts. The former objects*144 estimate
-    // caused repeated reallocations for imported sculpts with tens of thousands of faces.
     size_t sourceTriangleCount = 0;
     for (const auto& object : objects) {
         sourceTriangleCount += object.customMesh.empty()
@@ -308,39 +303,10 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             : object.customMesh.size();
     }
     out.reserve(sourceTriangleCount * 3u);
-    const float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
-    constexpr float nearPlane=0.12f,farPlane=500.0f;
-    // A clipped triangle can have at most five vertices. Keep clipping on the stack:
-    // the old vector-based path allocated two heap vectors for every source triangle.
-    auto clipPlane=[](const CameraVertex* input,size_t inputCount,float plane,bool greater,
-                      std::array<CameraVertex,8>& output)->size_t {
-        if(inputCount==0)return 0;
-        size_t outputCount=0;
-        CameraVertex previous=input[inputCount-1];
-        bool previousInside=greater?previous.depth>=plane:previous.depth<=plane;
-        for(size_t i=0;i<inputCount;++i){
-            const CameraVertex& current=input[i];
-            const bool currentInside=greater?current.depth>=plane:current.depth<=plane;
-            if(currentInside!=previousInside){
-                const float denominator=current.depth-previous.depth;
-                if(std::fabs(denominator)>1e-7f && outputCount<output.size()){
-                    const float t=(plane-previous.depth)/denominator;
-                    output[outputCount++]={previous.x+(current.x-previous.x)*t,
-                        previous.y+(current.y-previous.y)*t,plane,
-                        {previous.uv[0]+(current.uv[0]-previous.uv[0])*t,
-                         previous.uv[1]+(current.uv[1]-previous.uv[1])*t},
-                        previous.hasUv+(current.hasUv-previous.hasUv)*t,
-                        {previous.normal[0]+(current.normal[0]-previous.normal[0])*t,
-                         previous.normal[1]+(current.normal[1]-previous.normal[1])*t,
-                         previous.normal[2]+(current.normal[2]-previous.normal[2])*t},
-                        previous.localLamp+(current.localLamp-previous.localLamp)*t};
-                }
-            }
-            if(currentInside && outputCount<output.size())output[outputCount++]=current;
-            previous=current;previousInside=currentInside;
-        }
-        return outputCount;
-    };
+    const float groundColor[3]={0.20f,0.48f,0.25f};
+    const float sunColor[3]={1.0f,0.78f,0.20f};
+    const float customColor[3]={0.78f,0.78f,0.78f};
+    const float contactColor[3]={0.16f,0.78f,0.27f};
     for(const auto& object:objects){
         const uint32_t objectFirstVertex = static_cast<uint32_t>(out.size());
         const auto& mesh = object.customMesh.empty()
@@ -356,15 +322,12 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
             std::find(selectedIds.begin(),selectedIds.end(),object.id)!=selectedIds.end();
         const float boost=selected?1.04f:0.90f;
         for(size_t ti=0;ti<mesh.size();++ti){
-            std::array<CameraVertex,8> polygonA{},polygonB{};
             for(size_t vi=0;vi<3;++vi){
                 const auto& vertex=mesh[ti][vi];
-                float x,y,z;transformObjectPointCached(vertex.position.data(),objectTransform,x,y,z);
-                const float worldX=x,worldY=y,worldZ=z;
-                x-=cameraX;y-=cameraY;z-=cameraZ;
-                const float rx=x*cy-z*sy,rz=x*sy+z*cy,ry=y*cp-rz*sp,rz2=y*sp+rz*cp;
-                float nx,ny,nz;transformObjectDirectionCached(vertex.normal.data(),objectTransform,nx,ny,nz);
-                const float cnx=nx*cy-nz*sy,cnz=nx*sy+nz*cy,cny=ny*cp-cnz*sp,cnz2=ny*sp+cnz*cp;
+                float worldX,worldY,worldZ;
+                transformObjectPointCached(vertex.position.data(),objectTransform,worldX,worldY,worldZ);
+                float nx,ny,nz;
+                transformObjectDirectionCached(vertex.normal.data(),objectTransform,nx,ny,nz);
                 float lampContribution=0.0f;
                 if(g_pointLightEnabled && g_pointLightIntensity>0.0f) {
                     const float lx=g_pointLightX-worldX,ly=g_pointLightY-worldY,lz=g_pointLightZ-worldZ;
@@ -375,32 +338,20 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                         lampContribution=g_pointLightIntensity*lambert*attenuation*attenuation;
                     }
                 }
-                polygonA[vi]={rx,ry,-rz2,vertex.uv,hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f),{cnx,cny,cnz2},lampContribution};
-            }
-            size_t polygonCount=clipPlane(polygonA.data(),3,nearPlane,true,polygonB);
-            polygonCount=clipPlane(polygonB.data(),polygonCount,farPlane,false,polygonA);
-            if(polygonCount<3)continue;
-            const float groundColor[3]={0.20f,0.48f,0.25f};
-            const float sunColor[3]={1.0f,0.78f,0.20f};
-            const float customColor[3]={0.78f,0.78f,0.78f};
-            const float contactColor[3]={0.16f,0.78f,0.27f};
-            for(size_t tri=1;tri+1<polygonCount;++tri){const CameraVertex pts[3]={polygonA[0],polygonA[tri],polygonA[tri+1]};
-                for(const auto& point:pts){Vertex v{};v.position[0]=point.x*1.55f/(point.depth*viewportAspect);v.position[1]=-point.y*1.55f/point.depth;
-                    v.position[2]=farPlane/(farPlane-nearPlane)-(farPlane*nearPlane)/((farPlane-nearPlane)*point.depth);v.uvData[0]=point.uv[0];v.uvData[1]=point.uv[1];v.uvData[2]=point.hasUv;
-                    const float diffuse=std::max(0.0f,point.normal[0]*0.35f+point.normal[1]*0.82f+point.normal[2]*0.45f);
-                    // Keep custom meshes readable from every side; directional light shapes the form
-                    // without making vertical faces collapse into near-black materials.
-                    const float customLighting=0.60f+0.40f*diffuse;
-                    const float localLamp=point.localLamp;
-                    for(int ch=0;ch<3;++ch){
-                        const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
-                        const float selectionBoost=contact?1.0f:boost;
-                        const float diffuseWithLamp=customLighting+localLamp*g_pointLightColor[static_cast<size_t>(ch)];
-                        v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:diffuseWithLamp)
-                            + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
-                    }
-                    out.push_back(v);
+                Vertex v{};
+                v.position[0]=worldX;v.position[1]=worldY;v.position[2]=worldZ;
+                v.uvData[0]=vertex.uv[0];v.uvData[1]=vertex.uv[1];
+                v.uvData[2]=hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f);
+                const float diffuse=std::max(0.0f,nx*0.35f+ny*0.82f+nz*0.45f);
+                const float customLighting=0.60f+0.40f*diffuse;
+                for(int ch=0;ch<3;++ch){
+                    const float base=object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch])));
+                    const float selectionBoost=contact?1.0f:boost;
+                    const float diffuseWithLamp=customLighting+lampContribution*g_pointLightColor[static_cast<size_t>(ch)];
+                    v.color[ch]=base*selectionBoost*(object.customMesh.empty()?1.0f:diffuseWithLamp)
+                        + object.emissionColor[static_cast<size_t>(ch)]*object.emissionStrength;
                 }
+                out.push_back(v);
             }
         }
         const uint32_t objectVertexCount = static_cast<uint32_t>(out.size()) - objectFirstVertex;
@@ -419,7 +370,7 @@ bool createTriangleResources(Renderer& r) {
     { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; ++g_cameraRevision; }
     const auto vertices = cubeVertices(viewportAspect);
     VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bufferInfo.size = sizeof(Vertex) * (256u * 2048u);
+    bufferInfo.size = sizeof(Vertex) * (1024u * 1024u);
     bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (!ok(vkCreateBuffer(r.device, &bufferInfo, nullptr, &r.vertexBuffer))) return false;
@@ -515,9 +466,15 @@ bool createTriangleResources(Renderer& r) {
     textureLayoutInfo.bindingCount = 1;
     textureLayoutInfo.pBindings = &textureBinding;
     if (!ok(vkCreateDescriptorSetLayout(r.device, &textureLayoutInfo, nullptr, &r.textureSetLayout))) return false;
+    VkPushConstantRange cameraPushRange{};
+    cameraPushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    cameraPushRange.offset = 0;
+    cameraPushRange.size = sizeof(float) * 8u;
     VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     layoutInfo.setLayoutCount = 1;
     layoutInfo.pSetLayouts = &r.textureSetLayout;
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &cameraPushRange;
     const bool layoutOk = ok(vkCreatePipelineLayout(r.device, &layoutInfo, nullptr, &r.pipelineLayout));
     VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     pipelineInfo.stageCount = 2; pipelineInfo.pStages = stages;
@@ -978,21 +935,20 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     std::vector<DrawBatch> drawBatches;
     static std::vector<Vertex> cachedVertices;
     static std::vector<DrawBatch> cachedDrawBatches;
-    static uint64_t cachedCameraRevision = 0;
     static uint64_t cachedSceneRevision = 0;
-    uint64_t cameraRevision = 0, sceneRevision = 0;
-    { std::lock_guard<std::mutex> lock(g_cameraMutex); cameraRevision = g_cameraRevision; }
+    uint64_t sceneRevision = 0;
     { std::lock_guard<std::mutex> lock(g_sceneMutex); sceneRevision = g_sceneRevision; }
-    const bool geometryChanged = cachedCameraRevision != cameraRevision || cachedSceneRevision != sceneRevision;
+    // Camera motion is handled entirely by the vertex shader. Only scene edits rebuild
+    // and upload the mesh buffer, so rotating/panning a large sculpt does not stream it again.
+    const bool geometryChanged = cachedSceneRevision != sceneRevision;
     if (geometryChanged) {
         cachedDrawBatches.clear();
         cachedVertices = cubeVertices(viewportAspect, &cachedDrawBatches);
-        cachedCameraRevision = cameraRevision;
         cachedSceneRevision = sceneRevision;
     }
     const auto& updatedVertices = cachedVertices;
     drawBatches = cachedDrawBatches;
-    if (updatedVertices.size() > 256u * 2048u) {
+    if (updatedVertices.size() > 1024u * 1024u) {
         setStatus("ОШИБКА кадра: превышена ёмкость vertex buffer до acquire");
         return JNI_FALSE;
     }
@@ -1032,6 +988,18 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     pass.renderArea.extent = renderer.extent; pass.clearValueCount = 2; pass.pClearValues = clears;
     vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer.pipeline);
+    struct CameraPushConstants { float positionAspect[4]; float rotation[4]; } cameraPush{};
+    {
+        std::lock_guard<std::mutex> lock(g_cameraMutex);
+        cameraPush.positionAspect[0]=g_cameraX;
+        cameraPush.positionAspect[1]=g_cameraY;
+        cameraPush.positionAspect[2]=g_cameraZ;
+        cameraPush.positionAspect[3]=std::max(0.01f,g_viewportAspect);
+        cameraPush.rotation[0]=g_yaw;
+        cameraPush.rotation[1]=g_pitch;
+    }
+    vkCmdPushConstants(cmd, renderer.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT,
+                       0, sizeof(cameraPush), &cameraPush);
     const VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &renderer.vertexBuffer, &vertexOffset);
     // Bind a per-object sampled image; untextured objects use a 1x1 white fallback.
