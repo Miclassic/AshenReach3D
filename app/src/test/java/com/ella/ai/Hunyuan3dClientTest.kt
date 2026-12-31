@@ -57,6 +57,10 @@ class Hunyuan3dClientTest {
             Hunyuan3dClient.fileEndpoint("/tmp/ella/output.glb"))
     }
 
+    @Test fun uploadWaitTimeoutIsLongerThanPreviousFortyFiveSeconds() {
+        assertEquals(180_000, Hunyuan3dClient.UPLOAD_READ_TIMEOUT_MS)
+    }
+
     @Test fun includesEndpointAndServerBodyForTransientServerErrors() {
         val message = Hunyuan3dClient.formatHttpErrorMessage(
             502, "/gradio_api/upload: upstream connect error or disconnect/reset before headers"
