@@ -66,7 +66,11 @@ internal object Hunyuan3dClient {
         .put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL)
         .put(30).put(5.0).put(1234).put(256).put(true).put(8000).put(true))
 
-    internal fun uploadEndpoint(): String = "$BASE_URL/gradio_api/upload"
+    internal fun uploadEndpoint(): String = uploadEndpoints().first()
+    internal fun uploadEndpoints(): List<String> = listOf(
+        "$BASE_URL/gradio_api/upload",
+        "$BASE_URL/upload"
+    )
     internal fun fileEndpoint(path: String): String = "$BASE_URL/gradio_api/file=" + path.split('/').joinToString("/") {
         URLEncoder.encode(it, "UTF-8").replace("+", "%20")
     }
@@ -101,19 +105,32 @@ internal object Hunyuan3dClient {
         body.write("Content-Type: image/png\r\n\r\n".toByteArray())
         body.write(bytes)
         body.write("\r\n--$boundary--\r\n".toByteArray())
-        val response = request(
-            uploadEndpoint(), "POST", token,
-            "multipart/form-data; boundary=$boundary", body.toByteArray(), 45_000
-        )
-        val json = JSONArray(response)
-        val first = json.opt(0)
-        val path = when (first) {
-            is JSONObject -> first.optString("path", first.optString("name"))
-            is String -> first
-            else -> ""
+        var lastNotFound: HttpStatusException? = null
+        for (endpoint in uploadEndpoints()) {
+            try {
+                val response = request(
+                    endpoint, "POST", token,
+                    "multipart/form-data; boundary=$boundary", body.toByteArray(), 45_000
+                )
+                val json = JSONArray(response)
+                val first = json.opt(0)
+                val path = when (first) {
+                    is JSONObject -> first.optString("path", first.optString("name"))
+                    is String -> first
+                    else -> ""
+                }
+                require(path.isNotBlank()) { "Hugging Face не вернул путь загруженного изображения" }
+                return path
+            } catch (error: HttpStatusException) {
+                if (error.statusCode != 404) throw error
+                lastNotFound = error
+            }
         }
-        require(path.isNotBlank()) { "Hugging Face не вернул путь загруженного изображения" }
-        return path
+        throw IllegalStateException(
+            "Tencent Space не принимает загрузку ни по новому /gradio_api/upload, ни по старому /upload. " +
+                "Проверь фактическую версию Gradio в запущенном Space.",
+            lastNotFound
+        )
     }
 
     internal fun findShapeGenerationApi(info: JSONObject): String {
@@ -319,6 +336,8 @@ internal object Hunyuan3dClient {
             in 500..599 -> "Сервер Hunyuan3D временно недоступен (HTTP $code)."
             else -> "Ошибка Hugging Face HTTP $code" + if (detail.isNotBlank()) ": ${detail.take(300)}" else "."
         }
-        return IllegalStateException(message)
+        return HttpStatusException(code, message)
     }
+
+    private class HttpStatusException(val statusCode: Int, message: String) : IllegalStateException(message)
 }
