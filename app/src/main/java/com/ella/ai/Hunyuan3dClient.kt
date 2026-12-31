@@ -74,11 +74,11 @@ internal object Hunyuan3dClient {
     // That version exposes /upload; /gradio_api/upload is a newer route and
     // returns 404 here. Do not probe it before sending the real multipart body.
     internal fun uploadEndpoints(): List<String> = listOf("$BASE_URL/upload")
-    internal fun fileEndpoint(path: String): String = "$BASE_URL/gradio_api/file=" + path.split('/').joinToString("/") {
+    internal fun fileEndpoint(path: String): String = "$BASE_URL/file=" + path.split('/').joinToString("/") {
         URLEncoder.encode(it, "UTF-8").replace("+", "%20")
     }
-    internal fun apiInfoEndpoint(): String = "$BASE_URL/gradio_api/info"
-    internal fun callEndpoint(apiName: String): String = "$BASE_URL/gradio_api/call/" + apiName.trim('/')
+    internal fun apiInfoEndpoint(): String = "$BASE_URL/info"
+    internal fun callEndpoint(apiName: String): String = "$BASE_URL/call/" + apiName.trim('/')
     internal fun callResultEndpoint(apiName: String, eventId: String): String =
         callEndpoint(apiName) + "/" + URLEncoder.encode(eventId, "UTF-8")
 
