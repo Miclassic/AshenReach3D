@@ -18,6 +18,7 @@ internal object Hunyuan3dClient {
     private const val BASE_URL = "https://tencent-hunyuan3d-2.hf.space"
     private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
     private const val MAX_GLB_BYTES = 64 * 1024 * 1024
+    internal const val UPLOAD_READ_TIMEOUT_MS = 180_000
 
     data class Progress(val stage: String, val detail: String)
 
@@ -38,7 +39,7 @@ internal object Hunyuan3dClient {
         }
 
         onProgress(Progress("UPLOAD", "Загружаю изображение в Hugging Face Space."))
-        val uploadedPath = uploadImage(pngBytes, token)
+        val uploadedPath = uploadImage(pngBytes, token, onProgress)
         val fileData = JSONObject()
             .put("path", uploadedPath)
             .put("url", JSONObject.NULL)
@@ -97,7 +98,7 @@ internal object Hunyuan3dClient {
             ((bytes[offset + 2].toInt() and 255) shl 16) or
             ((bytes[offset + 3].toInt() and 255) shl 24)
 
-    private fun uploadImage(bytes: ByteArray, token: String): String {
+    private fun uploadImage(bytes: ByteArray, token: String, onProgress: (Progress) -> Unit): String {
         val boundary = "EllaBoundary-${UUID.randomUUID()}"
         val body = ByteArrayOutputStream()
         body.write("--$boundary\r\n".toByteArray())
@@ -108,9 +109,10 @@ internal object Hunyuan3dClient {
         var lastNotFound: HttpStatusException? = null
         for (endpoint in uploadEndpoints()) {
             try {
+                onProgress(Progress("UPLOAD", "Передаю PNG через ${URL(endpoint).path}; ожидаю ответ Space (лимит 180 секунд)."))
                 val response = request(
                     endpoint, "POST", token,
-                    "multipart/form-data; boundary=$boundary", body.toByteArray(), 45_000
+                    "multipart/form-data; boundary=$boundary", body.toByteArray(), UPLOAD_READ_TIMEOUT_MS
                 )
                 val json = JSONArray(response)
                 val first = json.opt(0)
@@ -121,6 +123,12 @@ internal object Hunyuan3dClient {
                 }
                 require(path.isNotBlank()) { "Hugging Face не вернул путь загруженного изображения" }
                 return path
+            } catch (error: java.net.SocketTimeoutException) {
+                throw IllegalStateException(
+                    "Таймаут загрузки PNG: endpoint ${URL(endpoint).path} не ответил за 180 секунд. " +
+                        "Автоматически повторять POST не стал, чтобы не создать дубликат загрузки.",
+                    error
+                )
             } catch (error: HttpStatusException) {
                 if (error.statusCode != 404) throw error
                 lastNotFound = error
