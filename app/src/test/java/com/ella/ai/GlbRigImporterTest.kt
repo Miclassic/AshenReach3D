@@ -132,6 +132,30 @@ class GlbRigImporterTest {
         assertEquals(0.75, influence.getJSONArray("weights").getDouble(1), 0.0001)
     }
 
+    @Test fun restoresSerializedRigForSceneReload() {
+        val original = GlbRigImporter.read(skinnedMeshGlb())
+        val restored = GlbRigImporter.fromJsonString(GlbRigImporter.toJsonString(original))
+        assertEquals(original.nodes, restored.nodes)
+        assertEquals(original.skins, restored.skins)
+        assertEquals(original.meshSkinBindings, restored.meshSkinBindings)
+        assertEquals(3, restored.meshSkinBindings.single().influences.size)
+    }
+
+    @Test fun rejectsCorruptSerializedRigSnapshot() {
+        val serialized = GlbRigImporter.toJsonString(GlbRigImporter.read(skinnedMeshGlb()))
+        val corrupt = serialized.replace("\\"schemaVersion\\":1", "\\"schemaVersion\\":99")
+        assertRejectedJson(corrupt)
+    }
+
+    private fun assertRejectedJson(json: String) {
+        try {
+            GlbRigImporter.fromJsonString(json)
+            fail("Expected malformed rig snapshot to be rejected")
+        } catch (_: IllegalArgumentException) {
+        } catch (_: org.json.JSONException) {
+        }
+    }
+
     @Test fun rejectsSkinVertexReferencingMissingJoint() {
         assertRejected(skinnedMeshGlb(jointIndex = 2))
     }
