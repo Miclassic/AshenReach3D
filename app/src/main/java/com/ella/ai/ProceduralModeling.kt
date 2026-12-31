@@ -544,7 +544,7 @@ object ProceduralMeshFactory {
         }
         val normals = points.mapIndexed { index, point ->
             val welded = weldedSums[key(point)] ?: Vec3(0f, 0f, 0f)
-            val chosen = if (welded.lengthSquared() > 1e-16f) welded else vertexSums[index]
+            val chosen = if (welded.dot(welded) > 1e-16f) welded else vertexSums[index]
             chosen.normalized()
         }.flatMap { it.floats() }
         return mesh.copy(normals = normals)
