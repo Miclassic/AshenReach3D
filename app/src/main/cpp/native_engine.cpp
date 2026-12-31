@@ -345,9 +345,9 @@ std::vector<Vertex> cubeVertices(float viewportAspect, std::vector<DrawBatch>* d
                 v.uvData[2]=hasTexture?2.0f:(object.customHasUvs?1.0f:0.0f);
                 const float diffuse=std::max(0.0f,nx*0.35f+ny*0.82f+nz*0.45f);
                 const float customLighting=0.60f+0.40f*diffuse;
+                const bool faceSelected=std::find(object.selectedTriangles.begin(),object.selectedTriangles.end(),static_cast<int>(ti))!=object.selectedTriangles.end();
+                const float selectedFaceColor[3]={0.12f,0.86f,0.92f};
                 for(int ch=0;ch<3;++ch){
-                    const bool faceSelected=std::find(object.selectedTriangles.begin(),object.selectedTriangles.end(),static_cast<int>(ti))!=object.selectedTriangles.end();
-                    const float selectedFaceColor[3]={0.12f,0.86f,0.92f};
                     const float base=faceSelected?selectedFaceColor[ch]:(object.meshType==3?groundColor[ch]:(object.id==2?sunColor[ch]:(contact?contactColor[ch]:(object.customMesh.empty()?(object.meshType==0?faceColors[static_cast<int>(std::min<size_t>(ti/2,5))][ch]:faceColors[2][ch]):customColor[ch]))));
                     const float selectionBoost=contact?1.0f:boost;
                     const float diffuseWithLamp=customLighting+lampContribution*g_pointLightColor[static_cast<size_t>(ch)];
