@@ -66,7 +66,10 @@ internal object Hunyuan3dClient {
         .put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL)
         .put(30).put(5.0).put(1234).put(256).put(true).put(8000).put(true))
 
-    internal fun uploadEndpoint(): String = "$BASE_URL/upload"
+    internal fun uploadEndpoint(): String = "$BASE_URL/gradio_api/upload"
+    internal fun fileEndpoint(path: String): String = "$BASE_URL/gradio_api/file=" + path.split('/').joinToString("/") {
+        URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+    }
     internal fun apiInfoEndpoint(): String = "$BASE_URL/gradio_api/info"
     internal fun callEndpoint(apiName: String): String = "$BASE_URL/gradio_api/call/" + apiName.trim('/')
     internal fun callResultEndpoint(apiName: String, eventId: String): String =
@@ -238,9 +241,7 @@ internal object Hunyuan3dClient {
         val target = when {
             suppliedUrl.startsWith("https://") -> suppliedUrl
             suppliedUrl.startsWith("/") -> "$BASE_URL$suppliedUrl"
-            path.isNotBlank() -> "$BASE_URL/file=" + path.split('/').joinToString("/") {
-                URLEncoder.encode(it, "UTF-8").replace("+", "%20")
-            }
+            path.isNotBlank() -> fileEndpoint(path)
             else -> throw IllegalStateException("Неизвестный адрес GLB")
         }
         val parsedTarget = URL(target)
