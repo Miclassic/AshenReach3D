@@ -10,7 +10,7 @@ import java.net.URLEncoder
 import java.util.UUID
 
 /**
- * Minimal Gradio queue client for the official Tencent Hunyuan3D-2 Space.
+ * Gradio 4 REST client for the deployed official Tencent Hunyuan3D-2 Space.
  * The API name and input order are taken from the Space's public gradio_app.py.
  * No token or image payload is written to logs.
  */
@@ -190,7 +190,10 @@ internal object Hunyuan3dClient {
                 connection.outputStream.use { it.write(body) }
             }
             val code = connection.responseCode
-            if (code !in 200..299) throw httpError(code, readText(connection.errorStream))
+            if (code !in 200..299) {
+                val endpointPath = try { URL(url).path } catch (_: Exception) { "unknown endpoint" }
+                throw httpError(code, endpointPath + ": " + readText(connection.errorStream))
+            }
             val output = ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(32 * 1024)
