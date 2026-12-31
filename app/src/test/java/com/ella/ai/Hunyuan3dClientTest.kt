@@ -30,11 +30,6 @@ class Hunyuan3dClientTest {
         assertEquals("https://tencent-hunyuan3d-2.hf.space/run/shape_generation", Hunyuan3dClient.predictEndpoint())
     }
 
-    @Test fun usesGradioFourRoutesFromTencentSpaceRuntime() {
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/upload", Hunyuan3dClient.uploadEndpoint())
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/run/shape_generation", Hunyuan3dClient.predictEndpoint())
-    }
-
     @Test fun validatesGlbHeaderAndDeclaredLength() {
         val bytes = ByteArray(20)
         bytes[0] = 0x67; bytes[1] = 0x6c; bytes[2] = 0x54; bytes[3] = 0x46
