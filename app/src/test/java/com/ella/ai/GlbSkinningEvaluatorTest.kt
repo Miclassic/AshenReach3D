@@ -42,6 +42,12 @@ class GlbSkinningEvaluatorTest {
         assertEquals(2f, result.positions[3], 0.0001f)
         assertEquals(1f, result.positions[6], 0.0001f)
         assertEquals(0f, result.positions[1], 0.0001f)
+
+        // Studio evaluates the pose once per clip frame and reuses it for every mesh.
+        val pose = SkeletalAnimationRuntime.evaluate(rig, 0, 1f)
+        val reusedPoseResult = GlbSkinningEvaluator.evaluate(rig, source, 0, pose)
+        assertEquals(result.positions, reusedPoseResult.positions)
+        assertEquals(result.normals, reusedPoseResult.normals)
     }
 
     @Test fun rejectsInfluenceCountMismatch() {
