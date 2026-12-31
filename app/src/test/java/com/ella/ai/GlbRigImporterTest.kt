@@ -106,10 +106,15 @@ class GlbRigImporterTest {
         assertEquals(0, binding.meshIndex)
         assertEquals(0, binding.skinIndex)
         assertEquals(0, binding.primitiveIndex)
-        assertEquals(listOf(1, 0, 0, 0), binding.influences.single().joints)
-        assertEquals(1f, binding.influences.single().weights.sum(), 0.0001f)
-        assertEquals(0.25f, binding.influences.single().weights[0], 0.0001f)
-        assertEquals(0.75f, binding.influences.single().weights[1], 0.0001f)
+        assertEquals(3, binding.influences.size)
+        assertEquals(listOf(1, 0, 0, 0), binding.influences.first().joints)
+        assertEquals(1f, binding.influences.first().weights.sum(), 0.0001f)
+        assertEquals(0.25f, binding.influences.first().weights[0], 0.0001f)
+        assertEquals(0.75f, binding.influences.first().weights[1], 0.0001f)
+        val renderPart = GlbImporter.read(skinnedMeshGlb()).single()
+        assertEquals(binding.nodeIndex, renderPart.nodeIndex)
+        assertEquals(binding.meshIndex, renderPart.meshIndex)
+        assertEquals(binding.primitiveIndex, renderPart.primitiveIndex)
     }
 
     @Test fun serializesPerPrimitiveSkinBindingsAndVertexInfluences() {
