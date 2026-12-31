@@ -2,8 +2,8 @@ package com.ella.ai
 
 /**
  * Deterministic CPU skinning pipeline joining the persisted rig, source mesh,
- * animation pose and Ella coordinate normalization. This is a verified CPU
- * evaluation layer; it does not imply that Vulkan playback is connected.
+ * animation pose and Ella coordinate normalization. Ella Studio uploads these
+ * deformed frames to the native viewport mesh; deformation itself runs on CPU.
  */
 object GlbSkinningEvaluator {
     fun evaluate(
