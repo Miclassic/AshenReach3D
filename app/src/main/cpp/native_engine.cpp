@@ -1289,6 +1289,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, ji
         [objectId](const SceneObject& object) { return object.id == objectId; });
     if (found == g_sceneObjects.end()) return JNI_FALSE;
     found->customMesh = std::move(triangles);
+    found->selectedTriangles.clear();
     found->customHasUvs = uvCount > 0;
     ++g_sceneRevision;
     return JNI_TRUE;
