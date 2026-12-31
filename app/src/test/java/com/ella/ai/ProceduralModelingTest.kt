@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProceduralModelingTest {
+    @Test fun weldedSmoothNormalsBlendCoincidentSeamVertices() {
+        val mesh = MeshData(
+            name = "Seam test",
+            positions = listOf(
+                0f,0f,0f, 1f,0f,0f, 0f,1f,0f,
+                0f,0f,0f, 0f,0f,1f, 1f,0f,0f
+            ),
+            indices = listOf(0,1,2, 3,4,5)
+        )
+        val smoothed = ProceduralMeshFactory.withWeldedSmoothNormals(mesh)
+        val expected = 0.7071067f
+        assertEquals(expected, smoothed.normals[1], 0.001f)
+        assertEquals(expected, smoothed.normals[2], 0.001f)
+        assertEquals(smoothed.normals[1], smoothed.normals[10], 0.001f)
+        assertEquals(smoothed.normals[2], smoothed.normals[11], 0.001f)
+        assertTrue(smoothed.validate().isEmpty())
+    }
+
     @Test fun roundedBoxProducesValidIndexedMesh() {
         val mesh = ProceduralMeshFactory.roundedBox("seat", 1.2f, 0.2f, 1.0f, 0.08f, 4)
         assertTrue(mesh.validate().isEmpty())
