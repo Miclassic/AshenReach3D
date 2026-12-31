@@ -2248,7 +2248,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 meshType=target.meshType,meshData=split.selected,
                 textureWidth=target.textureWidth,textureHeight=target.textureHeight,
                 textureRgba=target.textureRgba.copyOf(),materialName=target.materialName,
-                assemblyId=target.assemblyId,semanticRole="surface_selection",
+                assemblyId=null,semanticPartId=java.util.UUID.randomUUID().toString(),semanticRole="detached_surface",
                 parentPartId=target.semanticPartId,editability=target.editability
             )
             val uploaded=created && try {
