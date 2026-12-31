@@ -33,7 +33,7 @@ internal object MeshComponentSplitter {
             if (ra == rb) return
             if (rank[ra] < rank[rb]) { val swap = ra; ra = rb; rb = swap }
             parent[rb] = ra
-            if (rank[ra] == rank[rb]) rank[ra]++
+            if (rank[ra] == rank[rb]) rank[ra] = (rank[ra] + 1).toByte()
         }
 
         for (i in mesh.indices.indices step 3) {
