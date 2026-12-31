@@ -38,3 +38,33 @@ class MeshComponentSplitterTest {
         assertEquals(2, parts.single().triangleCount)
     }
 }
+
+    @Test fun weldsDuplicatedVerticesAcrossGlbUvSeams() {
+        val mesh = MeshData(
+            name = "UV seam",
+            positions = listOf(
+                0f,0f,0f, 1f,0f,0f, 0f,1f,0f,
+                1f,0f,0f, 1f,1f,0f, 0f,1f,0f
+            ),
+            indices = listOf(0,1,2, 3,4,5)
+        )
+        val parts = MeshComponentSplitter.split(mesh)
+        assertEquals(1, parts.size)
+        assertEquals(2, parts.single().triangleCount)
+    }
+
+    @Test fun excessiveTinyIslandsFallBackWithoutBreakingImport() {
+        val positions = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        repeat(257) { island ->
+            val x = island * 2f
+            val base = positions.size / 3
+            positions.addAll(listOf(x,0f,0f, x+1f,0f,0f, x,1f,0f))
+            indices.addAll(listOf(base,base+1,base+2))
+        }
+        val mesh = MeshData(name = "Many islands", positions = positions, indices = indices)
+        val parts = MeshComponentSplitter.split(mesh)
+        assertEquals(1, parts.size)
+        assertTrue(parts.single() === mesh)
+    }
+}
