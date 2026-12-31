@@ -2170,11 +2170,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                          },
                          rigDataJson = item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" },
                          rigBindingIndex = item.optInt("rigBindingIndex", -1).takeIf { it >= 0 },
-                      item.optString("skinningSourceJson", "").takeIf { it.isNotBlank() && it != "null" }
-                          ?.also { GlbSkinningSourceData.fromJsonString(it) },
                           skinningSourceJson = item.optString("skinningSourceJson", "").takeIf { it.isNotBlank() && it != "null" }
                               ?.also { GlbSkinningSourceData.fromJsonString(it) }
-                    ))
+                     ))
                 }
             }
             // Version 1 scenes predate the editable starter environment.
@@ -2393,8 +2391,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                          (0..2).map { a.optDouble(it, Double.NaN).toFloat() }.takeIf { values -> values.all { it.isFinite() } }
                      },
                      item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" },
-                     item.optInt("rigBindingIndex", -1).takeIf { it >= 0 }
-                ))
+                      item.optInt("rigBindingIndex", -1).takeIf { it >= 0 },
+                      item.optString("skinningSourceJson", "").takeIf { it.isNotBlank() && it != "null" }
+                          ?.also { GlbSkinningSourceData.fromJsonString(it) }
+                 ))
             }
             sceneObjects.clear()
             sceneObjects.addAll(restored)
