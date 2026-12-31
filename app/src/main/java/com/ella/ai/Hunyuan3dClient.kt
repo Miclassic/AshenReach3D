@@ -48,19 +48,12 @@ internal object Hunyuan3dClient {
             .put("mime_type", "image/png")
             .put("meta", JSONObject().put("_type", "gradio.FileData"))
 
-        // Inputs follow shape_generation() in Tencent's public gradio_app.py:
-        // caption, image, 4 multiview images, steps, guidance, seed, octree,
-        // remove-background, chunks, randomize-seed.
-        val payload = JSONObject().put("data", JSONArray()
-            .put(JSONObject.NULL)
-            .put(fileData)
-            .put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL)
-            .put(30).put(5.0).put(1234).put(256).put(true).put(8000).put(true))
-
-        onProgress(Progress("QUEUE", "Ставлю генерацию в очередь Hunyuan3D."))
-        val eventId = submit(payload, token)
-        onProgress(Progress("GENERATING", "Задача принята. Ожидаю построение геометрии и экспорт GLB."))
-        val result = awaitResult(eventId, token, onProgress)
+        // Tencent's deployed hg_app.py pins Gradio 4.44.1 and exposes a 7-input
+        // shape_generation endpoint. Gradio 4 uses /upload and /run/{api_name};
+        // /gradio_api/upload and /gradio_api/call are Gradio 5 routes and return 404 here.
+        val payload = buildPayload(fileData)
+        onProgress(Progress("QUEUE", "Отправляю изображение в официальный Tencent Hunyuan3D-2 Space."))
+        val result = submit(payload, token, onProgress)
         val file = extractOutputFile(result)
         onProgress(Progress("DOWNLOAD", "Геометрия готова. Получаю GLB-файл."))
         val bytes = downloadOutput(file, token)
@@ -70,9 +63,10 @@ internal object Hunyuan3dClient {
     }
 
     internal fun buildPayload(fileData: JSONObject): JSONObject = JSONObject().put("data", JSONArray()
-        .put(JSONObject.NULL).put(fileData).put(JSONObject.NULL).put(JSONObject.NULL)
-        .put(JSONObject.NULL).put(JSONObject.NULL).put(30).put(5.0).put(1234)
-        .put(256).put(true).put(8000).put(true))
+        .put(JSONObject.NULL).put(fileData).put(50).put(5.5).put(1234).put(256).put(true))
+
+    internal fun uploadEndpoint(): String = "$BASE_URL/upload"
+    internal fun predictEndpoint(): String = "$BASE_URL/run/shape_generation"
 
     internal fun validateGlb(bytes: ByteArray) {
         require(bytes.size in 20..MAX_GLB_BYTES) { "Размер GLB должен быть от 20 байт до 64 МБ" }
@@ -101,7 +95,7 @@ internal object Hunyuan3dClient {
         body.write(bytes)
         body.write("\r\n--$boundary--\r\n".toByteArray())
         val response = request(
-            "$BASE_URL/gradio_api/upload", "POST", token,
+            uploadEndpoint(), "POST", token,
             "multipart/form-data; boundary=$boundary", body.toByteArray(), 45_000
         )
         val json = JSONArray(response)
@@ -117,96 +111,32 @@ internal object Hunyuan3dClient {
 
     private fun submit(payload: JSONObject, token: String): String {
         val response = request(
-            "$BASE_URL/gradio_api/call/$API_NAME", "POST", token,
-            "application/json", payload.toString().toByteArray(Charsets.UTF_8), 45_000
+            predictEndpoint(), "POST", token,
+            "application/json", payload.toString().toByteArray(Charsets.UTF_8), 240_000
         )
-        val eventId = JSONObject(response).optString("event_id")
-        require(eventId.isNotBlank()) { "Gradio не вернул event_id для задачи генерации" }
-        return eventId
+        val root = JSONObject(response)
+        if (root.has("error") && !root.isNull("error")) {
+            throw IllegalStateException("Hunyuan3D вернул ошибку: " + root.optString("error").take(500))
+        }
+        val values = root.optJSONArray("data")
+            ?: throw IllegalStateException("Gradio 4 не вернул массив data для shape_generation")
+        onProgress(Progress("GENERATING", "Tencent Hunyuan3D завершил обработку и вернул результат."))
+        return values
     }
-
-    private fun awaitResult(
-        eventId: String,
-        token: String,
-        onProgress: (Progress) -> Unit
-    ): JSONArray {
-        val connection = (URL("$BASE_URL/gradio_api/call/$API_NAME/$eventId").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 30_000
-            readTimeout = 240_000
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("X-HF-Authorization", "Bearer $token")
-            setRequestProperty("Accept", "text/event-stream")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw httpError(code, readText(connection.errorStream))
-            var event = ""
-            val data = StringBuilder()
-            connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { line ->
-                    when {
-                        line.startsWith("event:") -> event = line.substringAfter(':').trim()
-                        line.startsWith("data:") -> {
-                            if (data.isNotEmpty()) data.append('\n')
-                            data.append(line.substringAfter(':').trim())
-                        }
-                        line.isBlank() && data.isNotEmpty() -> {
-                            val raw = data.toString()
-                            data.setLength(0)
-                            if (event == "complete") {
-                                return parseResultArray(raw)
-                            }
-                            if (event == "error") throw IllegalStateException("Hunyuan3D завершил задачу с ошибкой: ${raw.take(500)}")
-                            val progress = parseProgress(raw)
-                            if (progress != null) onProgress(progress)
-                            event = ""
-                        }
-                    }
-                }
-            }
-            throw IllegalStateException("Поток Hugging Face завершился до события complete")
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun parseResultArray(raw: String): JSONArray {
-        val parsed = org.json.JSONTokener(raw).nextValue()
-        if (parsed is JSONArray) return parsed
-        if (parsed is JSONObject) {
-            val output = parsed.optJSONObject("output")
-            val values = output?.optJSONArray("data")
-            if (values != null) return values
-        }
-        throw IllegalStateException("Неожиданный формат результата Hunyuan3D")
-    }
-
-    private fun parseProgress(raw: String): Progress? = try {
-        val value = JSONObject(raw)
-        val message = value.optString("msg")
-        val position = value.optInt("rank", -1)
-        when (message) {
-            "estimation" -> Progress("QUEUE", "Оценка позиции в очереди.")
-            "process_starts" -> Progress("GENERATING", "GPU начал обработку изображения.")
-            "progress" -> {
-                val progress = value.optJSONObject("progress")
-                Progress("GENERATING", progress?.optString("desc")?.takeIf { it.isNotBlank() }
-                    ?: "Выполняется генерация 3D-геометрии.")
-            }
-            else -> if (position >= 0) Progress("QUEUE", "Позиция в очереди: ${position + 1}.") else null
-        }
-    } catch (_: Exception) { null }
 
     private fun extractOutputFile(result: JSONArray): JSONObject {
-        val first = result.optJSONObject(0)
-            ?: throw IllegalStateException("Hunyuan3D не вернул GLB-файл в первом выходном параметре")
-        val path = first.optString("path")
-        val url = first.optString("url")
+        val first = result.opt(0)
+        val file = when (first) {
+            is JSONObject -> first
+            is String -> JSONObject().put("path", first)
+            else -> throw IllegalStateException("Hunyuan3D не вернул путь GLB в первом выходном параметре")
+        }
+        val path = file.optString("path")
+        val url = file.optString("url")
         require(path.isNotBlank() || url.startsWith("https://")) {
             "Результат Gradio не содержит путь или HTTPS-ссылку на GLB"
         }
-        return first
+        return file
     }
 
     private fun downloadOutput(file: JSONObject, token: String): ByteArray {
@@ -215,7 +145,7 @@ internal object Hunyuan3dClient {
         val target = when {
             suppliedUrl.startsWith("https://") -> suppliedUrl
             suppliedUrl.startsWith("/") -> "$BASE_URL$suppliedUrl"
-            path.isNotBlank() -> "$BASE_URL/gradio_api/file=" + path.split('/').joinToString("/") {
+            path.isNotBlank() -> "$BASE_URL/file=" + path.split('/').joinToString("/") {
                 URLEncoder.encode(it, "UTF-8").replace("+", "%20")
             }
             else -> throw IllegalStateException("Неизвестный адрес GLB")
