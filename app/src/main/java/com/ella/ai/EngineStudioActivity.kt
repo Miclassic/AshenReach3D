@@ -2252,8 +2252,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 parentPartId=target.semanticPartId,editability=target.editability
             )
             val uploaded = created && (try {
-                NativeEngineBridge.nativeSetObjectTransform(id,part.x,part.y,part.z,part.rotationX,part.rotationY,part.rotationZ,part.scale) &&
-                    uploadMesh(part) && uploadTexture(part)
+                NativeEngineBridge.nativeSetObjectTransform(id,part.x,part.y,part.z,part.rotationX,part.rotationY,part.rotationZ,part.scale)
+                uploadMesh(part) && uploadTexture(part)
             } catch (_:Throwable) { false })
             if (!uploaded) {
                 try { NativeEngineBridge.nativeRemoveObject(id) } catch (_:Throwable) {}
