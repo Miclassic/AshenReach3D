@@ -27,17 +27,27 @@ internal object HunyuanArtDirector {
 
     data class Plan(val category: String, val parts: List<PartStyle>, val provider: String)
 
-    fun analyze(prompt: String, preview: Bitmap, segments: List<MeshSemanticSegmenter.Segment>,
+    fun analyze(prompt: String, reference: Bitmap, preview: Bitmap, segments: List<MeshSemanticSegmenter.Segment>,
                  groqKey: String, openRouterKey: String): Plan {
         require(groqKey.isNotBlank() || openRouterKey.isNotBlank()) {
             "Для смыслового распознавания частей и художественного плана добавь Groq или OpenRouter API key в настройки Ella."
         }
-        val imageBytes = ByteArrayOutputStream().use { out ->
-            require(preview.compress(Bitmap.CompressFormat.JPEG, 86, out)) { "Не удалось подготовить превью сегментов." }
-            out.toByteArray()
+        fun encodeImage(source: Bitmap, maxSide: Int): String {
+            val factor = minOf(1f, maxSide.toFloat() / maxOf(source.width, source.height).toFloat())
+            val scaled = if (factor < 1f) Bitmap.createScaledBitmap(source,
+                (source.width * factor).toInt().coerceAtLeast(1),
+                (source.height * factor).toInt().coerceAtLeast(1), true) else source
+            try {
+                val bytes = ByteArrayOutputStream().use { out ->
+                    require(scaled.compress(Bitmap.CompressFormat.JPEG, 84, out)) { "Не удалось подготовить изображение для vision-модели." }
+                    out.toByteArray()
+                }
+                require(bytes.size <= 2 * 1024 * 1024) { "Изображение для vision-модели превышает 2 МБ." }
+                return Base64.encodeToString(bytes, Base64.NO_WRAP)
+            } finally { if (scaled !== source && !scaled.isRecycled) scaled.recycle() }
         }
-        require(imageBytes.size <= 2 * 1024 * 1024) { "Превью сегментов превышает 2 МБ." }
-        val encoded = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+        val referenceEncoded = encodeImage(reference, 1024)
+        val segmentationEncoded = encodeImage(preview, 1280)
         val segmentList = segments.joinToString("\n") {
             "ID=" + it.id + "; triangles=" + it.triangleCount + "; centerXYZ=" +
                 it.centroid.joinToString(",") { n -> "%.3f".format(java.util.Locale.US, n) }
@@ -54,9 +64,12 @@ $STYLE_SUFFIX
             "\n\nСегменты, которые обязательно нужно обработать:\n" + segmentList +
             "\n\nВерни ровно одну запись на каждый ID, без пропусков и дубликатов. " + STYLE_SUFFIX
         val content = JSONArray()
-            .put(JSONObject().put("type", "text").put("text", userText))
+            .put(JSONObject().put("type", "text").put("text", userText +
+                "\n\nИзображение 1 — исходный PNG пользователя. Изображение 2 — многовидовая карта P3-SAM с ID сегментов."))
             .put(JSONObject().put("type", "image_url").put("image_url",
-                JSONObject().put("url", "data:image/jpeg;base64," + encoded)))
+                JSONObject().put("url", "data:image/jpeg;base64," + referenceEncoded)))
+            .put(JSONObject().put("type", "image_url").put("image_url",
+                JSONObject().put("url", "data:image/jpeg;base64," + segmentationEncoded)))
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", system))
             .put(JSONObject().put("role", "user").put("content", content))
