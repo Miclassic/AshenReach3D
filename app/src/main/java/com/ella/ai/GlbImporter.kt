@@ -14,12 +14,23 @@ import kotlin.math.sqrt
  */
 object GlbImporter {
     data class Part(
+        /** Normalized, node-transformed mesh used by the current viewport renderer. */
         val mesh: MeshData,
         val material: PbrMaterial,
         /** Original glTF instance identity; -1 means the file had no node scene graph. */
         val nodeIndex: Int = -1,
         val meshIndex: Int = -1,
-        val primitiveIndex: Int = -1
+        val primitiveIndex: Int = -1,
+        /** Original primitive vertices in mesh-local glTF coordinates, before node transforms. */
+        val sourceMesh: MeshData = mesh,
+        /** Column-major source-node local-to-world matrix from the glTF scene graph. */
+        val sourceNodeWorldMatrix: List<Float> = listOf(
+            1f,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,1f,0f, 0f,0f,0f,1f
+        ),
+        /** Column-major world-to-Ella normalization matrix (centering, axis conversion and scale). */
+        val modelNormalizationMatrix: List<Float> = listOf(
+            1f,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,1f,0f, 0f,0f,0f,1f
+        )
     )
 
     private data class PrimitiveData(val mesh: MeshData, val materialIndex: Int)
@@ -257,6 +268,19 @@ object GlbImporter {
         // Rotate only when Z is clearly the dominant vertical axis.
         val zUp = extentZ > extentY * 1.25f && extentZ >= extentX
         val centerX=(minX+maxX)*0.5f;val centerY=(minY+maxY)*0.5f;val centerZ=(minZ+maxZ)*0.5f
+        // Keep this matrix explicit: future skinning must transform source-local vertices
+        // through the same normalization that the static viewport import currently applies.
+        val normalizationMatrix = if (zUp) floatArrayOf(
+            scale,0f,0f,0f,
+            0f,0f,-scale,0f,
+            0f,scale,0f,0f,
+            -centerX*scale,-minZ*scale,centerY*scale,1f
+        ) else floatArrayOf(
+            scale,0f,0f,0f,
+            0f,scale,0f,0f,
+            0f,0f,scale,0f,
+            -centerX*scale,-minY*scale,-centerZ*scale,1f
+        )
         return transformed.map { (mesh,materialIndex,instance) ->
             val normalized = mesh.copy(
                 positions = mesh.positions.chunked(3).flatMap { v ->
@@ -281,7 +305,16 @@ object GlbImporter {
                 ProceduralMeshFactory.withCylindricalUv(withNormals)
             else withNormals
             require(withUvs.validate().isEmpty()) { withUvs.validate().joinToString("; ") }
-            Part(withUvs, materials[materialIndex], instance.nodeIndex, instance.meshIndex, instance.primitiveIndex)
+            Part(
+                mesh = withUvs,
+                material = materials[materialIndex],
+                nodeIndex = instance.nodeIndex,
+                meshIndex = instance.meshIndex,
+                primitiveIndex = instance.primitiveIndex,
+                sourceMesh = instance.primitive.mesh,
+                sourceNodeWorldMatrix = instance.matrix.toList(),
+                modelNormalizationMatrix = normalizationMatrix.toList()
+            )
         }
     }
 }
