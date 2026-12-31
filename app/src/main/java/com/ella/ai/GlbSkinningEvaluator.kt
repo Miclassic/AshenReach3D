@@ -21,10 +21,13 @@ object GlbSkinningEvaluator {
             "Skin influence count does not match source mesh vertex count"
         }
         val worldMatrices = SkeletalAnimationRuntime.evaluate(rig, animationIndex, timeSeconds)
-        val skinMatrices = SkeletalAnimationRuntime.skinMatrices(rig, binding.skinIndex, worldMatrices)
+        val skin = rig.skins[binding.skinIndex]
+        val worldJointMatrices = skin.joints.map { jointNodeIndex ->
+            require(jointNodeIndex in worldMatrices.indices) { "Skin references a missing joint node" }
+            worldMatrices[jointNodeIndex]
+        }
         val normalizedMatrices = GlbSkinningSpace.normalizedJointMatrices(
-            skinMatrices, rig.skins[binding.skinIndex].inverseBindMatrices,
-            source.modelNormalizationMatrix
+            worldJointMatrices, skin.inverseBindMatrices, source.modelNormalizationMatrix
         )
         val influences = binding.influences.map { influence ->
             SkeletalAnimationRuntime.Influence(
