@@ -77,6 +77,38 @@ class GlbImporterTest {
         assertEquals(2.8f, maxY, 0.001f)
     }
 
+    private fun highTriangleCountFixture(vertexCount: Int = 19934, indexCount: Int = 120000): ByteArray {
+        require(vertexCount >= 3 && indexCount >= 3 && indexCount % 3 == 0)
+        val positionsBytes = vertexCount * 3 * 4
+        val indicesBytes = indexCount * 4
+        val binary = ByteBuffer.allocate(positionsBytes + indicesBytes).order(ByteOrder.LITTLE_ENDIAN).apply {
+            repeat(vertexCount) { vertex ->
+                putFloat(vertex.toFloat() / vertexCount)
+                putFloat((vertex % 97).toFloat() / 97f)
+                putFloat((vertex % 53).toFloat() / 53f)
+            }
+            repeat(indexCount) { index -> putInt(index % 3) }
+        }.array()
+        val json = """{"asset":{"version":"2.0"},"buffers":[{"byteLength":${binary.size}}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":$positionsBytes},{"buffer":0,"byteOffset":$positionsBytes,"byteLength":$indicesBytes}],"accessors":[{"bufferView":0,"componentType":5126,"count":$vertexCount,"type":"VEC3"},{"bufferView":1,"componentType":5125,"count":$indexCount,"type":"SCALAR"}],"meshes":[{"name":"tmp611o_hng.ply","primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}"""
+        val jsonBytes = json.toByteArray(Charsets.UTF_8)
+        val jsonLength = (jsonBytes.size + 3) and -4
+        val out = ByteArrayOutputStream()
+        fun intLE(value: Int) { out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()) }
+        intLE(0x46546C67); intLE(2); intLE(12 + 8 + jsonLength + 8 + binary.size)
+        intLE(jsonLength); intLE(0x4E4F534A); out.write(jsonBytes)
+        repeat(jsonLength - jsonBytes.size) { out.write(0x20) }
+        intLE(binary.size); intLE(0x004E4942); out.write(binary)
+        return out.toByteArray()
+    }
+
+    @Test fun importsHy3dMeshWithFortyThousandTriangles() {
+        val part = GlbImporter.read(highTriangleCountFixture())
+        assertEquals(19934, part.single().mesh.vertexCount)
+        assertEquals(40000, part.single().mesh.triangleCount)
+        assertEquals(120000, part.single().mesh.indices.size)
+        assertTrue(part.single().mesh.validate().isEmpty())
+    }
+
     @Test fun rejectsNonGlbInput() {
         try {
             GlbImporter.read(byteArrayOf(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20))
