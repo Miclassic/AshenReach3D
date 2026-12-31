@@ -70,6 +70,15 @@ class ProviderDiagnosticsFormatterTest {
     }
 
     @Test
+    fun retriesOnlyTransientSocketAndConnectionFailures() {
+        assertTrue(ProviderDiagnosticsFormatter.isTransientTransportFailure(java.net.SocketException("Software caused connection abort")))
+        assertTrue(ProviderDiagnosticsFormatter.isTransientTransportFailure(java.net.SocketTimeoutException("read timed out")))
+        assertTrue(ProviderDiagnosticsFormatter.isTransientTransportFailure(java.net.ConnectException("connection refused")))
+        assertFalse(ProviderDiagnosticsFormatter.isTransientTransportFailure(IllegalArgumentException("bad response JSON")))
+        assertFalse(ProviderDiagnosticsFormatter.isTransientTransportFailure(java.io.IOException("unclassified parse failure")))
+    }
+
+    @Test
     fun stripsOpenRouterReasoningOptionsOnlyForGroqRequests() {
         assertTrue(ProviderDiagnosticsFormatter.shouldStripReasoning("Groq"))
         assertFalse(ProviderDiagnosticsFormatter.shouldStripReasoning("OpenRouter"))

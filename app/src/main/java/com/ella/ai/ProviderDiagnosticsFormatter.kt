@@ -39,6 +39,20 @@ object ProviderDiagnosticsFormatter {
     fun resolveModel(providerName: String, purpose: String, requestedModel: String?, configuredModel: String): String =
         if (providerName == "OpenRouter" && purpose == "independent_review" && !requestedModel.isNullOrBlank()) requestedModel else configuredModel
 
+    /** Detect transport failures that are safe to retry once without replaying HTTP/application errors. */
+    fun isTransientTransportFailure(error: Throwable): Boolean {
+        var current: Throwable? = error
+        val transientNames = setOf(
+            "SocketException", "SocketTimeoutException", "ConnectException",
+            "NoRouteToHostException", "EOFException"
+        )
+        while (current != null) {
+            if (current.javaClass.simpleName in transientNames) return true
+            current = current.cause
+        }
+        return false
+    }
+
     /** Groq does not use OpenRouter-specific reasoning request options. */
     fun shouldStripReasoning(providerName: String): Boolean = providerName == "Groq"
 

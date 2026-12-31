@@ -1471,8 +1471,8 @@ class MainActivity : Activity() {
                         providers.add(Triple("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", openRouterKey + "|openrouter/free"))
                     }
                     val now = System.currentTimeMillis()
-                    val eligible = providers.filter { provider ->
-                        if (provider.first == excludedProvider) return@filter false
+                    val providerEligibility = providers.mapNotNull { provider ->
+                        if (provider.first == excludedProvider) return@mapNotNull null
                         val separator = provider.third.indexOf('|')
                         val configuredModel = provider.third.substring(separator + 1)
                         val modelId = ProviderDiagnosticsFormatter.resolveModel(provider.first, purpose, requestBody.optString("model"), configuredModel)
@@ -1481,15 +1481,21 @@ class MainActivity : Activity() {
                         )
                         val observedAt = providerRemainingObservedAt[provider.first] ?: 0L
                         val resetAt = providerRemainingResetAt[provider.first]
-                        val remaining = if (now - observedAt <= 60000L && (resetAt == null || now < resetAt))
-                            providerRemainingTokens[provider.first] else null
-                        !isCoolingDown && (remaining == null || remaining >= requestedTokens)
-                    }.sortedWith(compareByDescending<Triple<String, String, String>> {
-                        val observedAt = providerRemainingObservedAt[it.first] ?: 0L
-                        val resetAt = providerRemainingResetAt[it.first]
-                        if (now - observedAt <= 60000L && (resetAt == null || now < resetAt))
-                            providerRemainingTokens[it.first] ?: -1L else -1L
-                    })
+                        val hasFreshBudget = now - observedAt <= 60000L && (resetAt == null || now < resetAt)
+                        val remaining = if (hasFreshBudget) providerRemainingTokens[provider.first] else null
+                        val skipReason = when {
+                            isCoolingDown -> "cooldown до " + (providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(provider.first, modelId)] ?: 0L)
+                            remaining != null && remaining < requestedTokens ->
+                                "недостаточно оставшегося token budget: " + remaining + " < оценка запроса " + requestedTokens
+                            else -> null
+                        }
+                        if (skipReason != null && purpose == "primary") {
+                            runOnUiThread { appendLiveActivityLog("ПРОВАЙДЕР ПРОПУЩЕН", provider.first + " · " + modelId + " · " + skipReason + "; запрос не отправлялся", true) }
+                        }
+                        Triple(provider, remaining ?: -1L, skipReason)
+                    }
+                    val eligible = providerEligibility.filter { it.third == null }
+                        .sortedByDescending { it.second }.map { it.first }
                     if (purpose == "independent_review") {
                         providers.filter { it.first != excludedProvider }.forEach { provider ->
                             val separator = provider.third.indexOf('|')
@@ -1509,6 +1515,7 @@ class MainActivity : Activity() {
                         }
                     }
                     val failures = mutableListOf<String>()
+                    var transientTransportFailure = false
                     if (eligible.isEmpty()) {
                         val unavailable = if (providers.size == 1) "Настроенный провайдер ${providers.first().first}" else "Оба настроенных провайдера"
                         throw Exception("$unavailable временно недоступны по полученным лимитам или cooldown. Оценка запроса: около $requestedTokens токенов. Запрос не отправлялся.")
@@ -1748,20 +1755,27 @@ class MainActivity : Activity() {
                             if (e.message?.contains("Не отправляю тот же payload") == true) throw e
                             val diagnostic = "${e.javaClass.simpleName}: ${e.message ?: "без подробностей"}".take(180)
                             failures.add("$providerName: $diagnostic")
+                            if (ProviderDiagnosticsFormatter.isTransientTransportFailure(e)) {
+                                transientTransportFailure = true
+                                runOnUiThread { appendLiveActivityLog("СЕТЕВОЙ СБОЙ", "$providerName · временная транспортная ошибка; проверяю резервный маршрут или повтор", true) }
+                            }
                             providerAttempts.add(ProviderAttemptRecord(providerName, modelId, purpose, "transport_or_parse_error", null, diagnostic))
                             runOnUiThread { appendLiveActivityLog("ОШИБКА ПРОВАЙДЕРА", "$providerName · $diagnostic", true) }
                         } finally {
                             requestConnection?.disconnect()
                         }
                     }
+                    val retryableGatewayFailure = failures.any {
+                        it.contains("HTTP 502") || it.contains("HTTP 503") || it.contains("HTTP 504")
+                    }
                     if (eligible.size == 1 && allowTransientRetry &&
-                        failures.any { it.contains("HTTP 502") || it.contains("HTTP 503") || it.contains("HTTP 504") }) {
+                        (retryableGatewayFailure || transientTransportFailure)) {
                         val firstProvider = eligible.first()
                         val firstSeparator = firstProvider.third.indexOf('|')
                         val firstModel = ProviderDiagnosticsFormatter.resolveModel(firstProvider.first, purpose, requestBody.optString("model"), firstProvider.third.substring(firstSeparator + 1))
                         val retryDelay = ((providerCooldownUntil[ProviderDiagnosticsFormatter.cooldownKey(firstProvider.first, firstModel)] ?: 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
                         if (retryDelay <= 30000L) {
-                            runOnUiThread { appendLiveActivityLog("ПОВТОР", "Единственный провайдер вернул временную ошибку. Повторяю один раз после паузы.", true) }
+                            runOnUiThread { appendLiveActivityLog("ПОВТОР", "Единственный доступный провайдер столкнулся с временным сетевым/шлюзовым сбоем. Повторяю один раз после паузы.", true) }
                             Thread.sleep(maxOf(2100L, retryDelay + 100L))
                             return executeProviderRequest(requestBody, allowReducedPayloadRetry, excludedProvider, false, purpose)
                         }
