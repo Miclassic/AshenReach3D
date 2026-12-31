@@ -174,12 +174,12 @@ add_head_patch('head_back_upper', 64, 40, np.pi/2, 3*np.pi/2, 0, np.pi/2, 'head_
 add_head_patch('head_back_lower', 64, 40, np.pi/2, 3*np.pi/2, -np.pi/2, 0, 'head_back_upper', 'head_back')
 
 # ---- NECK + FACETED PLINTH ----
-prof = [(.145,.040),(.115,.041),(.07,.043),(.03,.047),(0,.054),(-.02,.068),(-.04,.092),(-.055,.115)]
+prof = [(.145,.040),(.125,.041),(.095,.043),(.065,.047),(.04,.054),(.025,.068),(0,.092),(-.01,.115)]
 th = 2*np.pi*np.arange(48)/48; rings = []
 for y, r0 in prof:
     r = r0*(1 + .06*np.exp(-(wrap(th-.55)/.22)**2)*np.exp(-((y-.07)/.05)**2)
               + .06*np.exp(-(wrap(th+.55)/.22)**2)*np.exp(-((y-.07)/.05)**2))
-    z = .012*(y+.055)/.20 - .005
+    z = .012*(y+.01)/.155 - .005
     rings.append(np.stack([1.15*r*np.sin(th), np.full(48,y), .9*r*np.cos(th)+z], -1))
 vn = np.concatenate(rings); fn = []
 for k in range(len(prof)-1):
@@ -187,13 +187,13 @@ for k in range(len(prof)-1):
         a, b = k*48+i, k*48+(i+1)%48; c, e = (k+1)*48+i, (k+1)*48+(i+1)%48
         fn += [(a,b,c),(b,e,c)]
 c0, c1 = len(vn), len(vn)+1
-vn = np.vstack([vn, [0,prof[0][0],.012*(prof[0][0]+.055)/.20-.005], [0,prof[-1][0],-.005]])
+vn = np.vstack([vn, [0,prof[0][0],.012*(prof[0][0]+.01)/.155-.005], [0,prof[-1][0],-.005]])
 for i in range(48):
     fn += [(c0,i,(i+1)%48), (c1,7*48+(i+1)%48,7*48+i)]
 add('neck', vn, np.array(fn), np.array([.78,.62,.53]), 'skin', 'bust_base', 'neck', .62)
 
 n = 8; thp = 2*np.pi*np.arange(n)/n + np.pi/8
-prings = [(-.052,.138), (-.064,.150), (-.080,.128)]
+prings = [(.025,.138), (.010,.150), (-.010,.128)]
 vp = np.concatenate([np.stack([r*np.sin(thp), np.full(n,y), r*np.cos(thp)], -1) for y,r in prings])
 fp = []
 for k in range(len(prings)-1):
@@ -207,7 +207,7 @@ for i in range(n):
 add('bust_base', vp, np.array(fp), np.array([.07,.08,.12]), 'bust_cut', None, 'bust_cut', .9)
 
 for s, tag in [(1,'r'), (-1,'l')]:                   # neck tendons
-    P = bezier([s*.020,.138,.028], [s*.026,.090,.040], [s*.034,.020,.046], [s*.042,-.034,.044], k=10)
+    P = bezier([s*.020,.138,.028], [s*.026,.100,.040], [s*.034,.060,.046], [s*.042,.012,.044], k=10)
     w = np.linspace(.0048,.0030,10)
     vt, ft = sweep(P, w, w*.7, ring=6)
     add('tendon_'+tag, vt, ft, np.array([.76,.60,.51]), 'skin', 'neck', 'neck_tendon', .62)
@@ -228,6 +228,16 @@ for s, tag in [(1,'r'), (-1,'l')]:
     add('eye_'+tag, vy, fy[angc>=.46], cy, 'eye', 'head_front_upper', side+'_eye', .25)
     add('iris_'+tag, vy, fy[(angc<.46)&(angc>=.16)], cy, 'iris', 'eye_'+tag, side+'_iris', .15)
     add('pupil_'+tag, vy, fy[angc<.16], cy, 'pupil', 'iris_'+tag, side+'_pupil', .1)
+    # Separate sculpted lid rolls follow the eye aperture and overlap the eyeball rim.
+    a = np.linspace(0,np.pi,18)
+    upper = np.stack([s*(.0285+.0120*np.cos(a)), .2450+.0062*np.sin(a),
+                      .1010+.0008*np.sin(a)],axis=1)
+    lower = np.stack([s*(.0285+.0116*np.cos(a)), .2450-.0048*np.sin(a),
+                      .1005+.0004*np.sin(a)],axis=1)
+    for lid_name, curve, width in [('upper',upper,.0023),('lower',lower,.0018)]:
+        lid_v,lid_f=sweep(curve,np.full(len(curve),width),np.full(len(curve),width*.65),ring=8)
+        add(f'eyelid_{lid_name}_{tag}',lid_v,lid_f,np.array([.78,.61,.53]),'skin',
+            'head_front_upper',side+'_'+lid_name+'_eyelid',.58)
     t = np.linspace(0,1,12); pb, db, _ = head_surface(s*(.10+.42*t), .225+.055*np.sin(np.pi*t)+.012*t)
     vbr, fbr = sweep(pb + db*.0035, .0032*(1-.35*t), .0032*(1-.35*t)*.55)
     add('brow_'+tag, vbr, fbr, np.array([.28,.25,.22]), 'hair', 'head_front_upper', side+'_brow', .55)
@@ -366,7 +376,7 @@ parameters={
    "usage":"style principles only; original character, original procedural geometry"}]},
  "qa":{"triangles":tot,"parts":len(parts),"per_part":qa,
    "limitations":["geometric medium-frequency furrows only; no pores/micro-wrinkles (needs sculpt+bake)",
-     "Studio ignores COLOR_0: flat per-part baseColorFactor; painterly gradients need texture pipeline",
+     "Studio uses per-part baseColorFactor; vertex-color gradients are not imported, and painterly texture gradients need the texture pipeline",
      "neutral viewport lighting; warm/cool art lighting pending Lighting Art consumers","static bust, no rig", "COLOR_0 omitted because the current Ella GlbImporter does not consume vertex colors; Studio receives per-part PBR baseColorFactor"]}}
 with zipfile.ZipFile('ella_bust_study_01.ella3d','w',zipfile.ZIP_DEFLATED) as z:
     z.writestr('scene.glb',glb)
