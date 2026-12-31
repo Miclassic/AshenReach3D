@@ -990,12 +990,14 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         })
         setContentView(root)
         intent?.getStringExtra("ella_scene_actions")?.let { applyAgentActions(it) }
+        consumeHunyuanImport(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra("ella_scene_actions")?.let { applyAgentActions(it) }
+        consumeHunyuanImport(intent)
     }
 
     private fun parseMeshData(item: JSONObject): MeshData? {
@@ -1025,6 +1027,30 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         if (obj.textureRgba.isEmpty()) return true
         return try { NativeEngineBridge.nativeSetObjectTexture(obj.id, obj.textureWidth, obj.textureHeight, obj.textureRgba) }
         catch (_: Throwable) { false }
+    }
+
+    private fun consumeHunyuanImport(sourceIntent: Intent?) {
+        val path = sourceIntent?.getStringExtra("ella_import_glb_path") ?: return
+        sourceIntent.removeExtra("ella_import_glb_path")
+        if (recoveryMode) {
+            android.widget.Toast.makeText(this, "Автоимпорт отключён в безопасном режиме. GLB сохранён в кэше приложения.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val file = try { java.io.File(path).canonicalFile } catch (_: Exception) { return }
+        val cacheRoot = try { cacheDir.canonicalPath + java.io.File.separator } catch (_: Exception) { return }
+        if (!file.path.startsWith(cacheRoot) || !file.isFile) {
+            StudioDiagnostics.record(this, "GLB AUTO IMPORT REJECTED", "Путь отсутствует в приватном кэше приложения.", commit = true)
+            android.widget.Toast.makeText(this, "Не удалось найти полученный GLB в кэше приложения.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        window.decorView.post {
+            try {
+                StudioDiagnostics.record(this, "GLB AUTO IMPORT", "Получен GLB от Hunyuan3D; начинаю импорт в существующую сцену.", commit = true)
+                importGlbModel(android.net.Uri.fromFile(file))
+            } finally {
+                file.delete()
+            }
+        }
     }
 
     private fun importGlbModel(uri: android.net.Uri) {
