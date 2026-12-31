@@ -135,7 +135,9 @@ internal object Hunyuan3dPartClient {
         try {
             connection.requestMethod = "GET"
             connection.connectTimeout = 30000
-            connection.readTimeout = 240000
+            // P3-SAM may need several minutes on a cold/shared GPU.
+            // Four minutes was too short for valid queued segmentation jobs.
+            connection.readTimeout = 900000
             connection.setRequestProperty("Authorization", "Bearer " + token)
             connection.setRequestProperty("X-HF-Authorization", "Bearer " + token)
             connection.setRequestProperty("Accept", "text/event-stream")
@@ -171,6 +173,11 @@ internal object Hunyuan3dPartClient {
                 }
             }
             error("Поток P3-SAM завершился до complete.")
+        } catch (error: java.net.SocketTimeoutException) {
+            throw IllegalStateException(
+                "P3-SAM не прислал результат за 15 минут. Задача могла остаться в очереди или GPU занят; исходный GLB уже сохранён локально.",
+                error
+            )
         } finally { connection.disconnect() }
     }
 
