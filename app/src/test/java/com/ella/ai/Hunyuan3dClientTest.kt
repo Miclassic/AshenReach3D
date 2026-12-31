@@ -9,14 +9,20 @@ class Hunyuan3dClientTest {
     @Test fun payloadMatchesTencentShapeGenerationSignature() {
         val payload = Hunyuan3dClient.buildPayload(JSONObject().put("path", "tmp/input.png"))
         val data = payload.getJSONArray("data")
-        assertEquals(7, data.length())
+        assertEquals(13, data.length())
         assertEquals(JSONObject.NULL, data.get(0))
         assertEquals("tmp/input.png", data.getJSONObject(1).getString("path"))
-        assertEquals(50, data.getInt(2))
-        assertEquals(5.5, data.getDouble(3), 0.0)
-        assertEquals(1234, data.getInt(4))
-        assertEquals(256, data.getInt(5))
-        assertEquals(true, data.getBoolean(6))
+        assertEquals(JSONObject.NULL, data.get(2))
+        assertEquals(JSONObject.NULL, data.get(3))
+        assertEquals(JSONObject.NULL, data.get(4))
+        assertEquals(JSONObject.NULL, data.get(5))
+        assertEquals(30, data.getInt(6))
+        assertEquals(5.0, data.getDouble(7), 0.0)
+        assertEquals(1234, data.getInt(8))
+        assertEquals(256, data.getInt(9))
+        assertEquals(true, data.getBoolean(10))
+        assertEquals(8000, data.getInt(11))
+        assertEquals(true, data.getBoolean(12))
     }
 
     @Test fun usesGradioFourRoutesFromTencentSpaceRuntime() {
