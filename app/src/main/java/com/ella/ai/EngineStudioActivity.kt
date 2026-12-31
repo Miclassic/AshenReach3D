@@ -63,7 +63,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
         var editability: String = "mesh",
         var massKg: Float? = null,
         var centerOfMass: List<Float>? = null,
-        var rigDataJson: String? = null
+        var rigDataJson: String? = null,
+        var rigBindingIndex: Int? = null
     )
     // Start with an intentionally empty viewport. No platform, sun or demo cubes.
     private val sceneObjects = mutableListOf<StudioObject>()
@@ -1063,7 +1064,11 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         centerOfMass = metadata?.centerOfMass,
                         // The imported rig belongs to the whole assembly; store it once
                         // instead of duplicating potentially large animation curves per mesh.
-                        rigDataJson = rigDataJson.takeIf { index == 0 }
+                        rigDataJson = rigDataJson.takeIf { index == 0 },
+                        rigBindingIndex = importedRig.meshSkinBindings.indexOfFirst { binding ->
+                            binding.nodeIndex == part.nodeIndex && binding.meshIndex == part.meshIndex &&
+                                binding.primitiveIndex == part.primitiveIndex
+                        }.takeIf { it >= 0 }
                     )
                     val added = NativeEngineBridge.nativeAddObject(id, 0f, 0f, 0f, 1f, 0)
                     require(added) { "Vulkan не смог создать деталь ${obj.name}" }
@@ -1081,7 +1086,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val rigNodeCount = importedRig.nodes.size
                 val rigSkinCount = importedRig.skins.size
                 val rigClipCount = importedRig.animations.size
-                StudioDiagnostics.record(this, "GLB IMPORT", "Импортировано деталей: ${created.size}; вершин: ${created.sumOf { it.meshData?.vertexCount ?: 0 }}; треугольников: ${created.sumOf { it.meshData?.triangleCount ?: 0 }}; rig_nodes=$rigNodeCount; skins=$rigSkinCount; clips=$rigClipCount", commit = true)
+                StudioDiagnostics.record(this, "GLB IMPORT", "Импортировано деталей: ${created.size}; вершин: ${created.sumOf { it.meshData?.vertexCount ?: 0 }}; треугольников: ${created.sumOf { it.meshData?.triangleCount ?: 0 }}; rig_nodes=$rigNodeCount; skins=$rigSkinCount; clips=$rigClipCount; skinned_primitives=${importedRig.meshSkinBindings.size}", commit = true)
                 android.widget.Toast.makeText(this, "GLB импортирован: ${created.size} деталей; костей/узлов: $rigNodeCount; скелетов: $rigSkinCount; анимаций: $rigClipCount", android.widget.Toast.LENGTH_LONG).show()
             } catch (error: Throwable) {
                 created.forEach { NativeEngineBridge.nativeRemoveObject(it.id) }
@@ -2152,7 +2157,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                              (0..2).map { values.optDouble(it, Double.NaN).toFloat() }
                                  .takeIf { coordinates -> coordinates.all { it.isFinite() && it in -1000f..1000f } }
                          },
-                         rigDataJson = item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" }
+                         rigDataJson = item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" },
+                         rigBindingIndex = item.optInt("rigBindingIndex", -1).takeIf { it >= 0 }
                     ))
                 }
             }
@@ -2210,6 +2216,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         JSONArray().apply { values.forEach { put(it) } }
                     } ?: JSONObject.NULL)
                     .put("rigDataJson", obj.rigDataJson ?: JSONObject.NULL)
+                .put("rigBindingIndex", obj.rigBindingIndex ?: JSONObject.NULL)
+                    .put("rigBindingIndex", obj.rigBindingIndex ?: JSONObject.NULL)
                     .apply { obj.meshData?.let { mesh ->
                         put("meshData", JSONObject().put("id", mesh.id).put("name", mesh.name)
                             .put("positions", JSONArray(mesh.positions)).put("indices", JSONArray(mesh.indices)).put("normals", JSONArray(mesh.normals)).put("uvs", JSONArray(mesh.uvs)))
@@ -2367,7 +2375,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                      item.optJSONArray("centerOfMass")?.takeIf { it.length() == 3 }?.let { a ->
                          (0..2).map { a.optDouble(it, Double.NaN).toFloat() }.takeIf { values -> values.all { it.isFinite() } }
                      },
-                     item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" }
+                     item.optString("rigDataJson", "").takeIf { it.isNotBlank() && it != "null" },
+                     item.optInt("rigBindingIndex", -1).takeIf { it >= 0 }
                 ))
             }
             sceneObjects.clear()
