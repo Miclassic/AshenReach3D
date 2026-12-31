@@ -8,7 +8,12 @@ internal object MeshFaceSelection {
     data class Result(val selected: MeshData, val remaining: MeshData?)
 
     fun extract(mesh: MeshData, selectedTriangleIndices: Set<Int>): Result {
-        require(mesh.validate().isEmpty()) { "Cannot split an invalid mesh" }
+        val materialCount = maxOf(
+            1,
+            (mesh.triangleMaterialSlots.maxOrNull() ?: -1) + 1,
+            (mesh.submeshes.maxOfOrNull { it.materialSlot } ?: -1) + 1
+        )
+        require(mesh.validate(materialCount).isEmpty()) { "Cannot split an invalid mesh" }
         require(selectedTriangleIndices.isNotEmpty()) { "No surface faces selected" }
         require(selectedTriangleIndices.all { it in 0 until mesh.triangleCount }) {
             "A selected face is outside the mesh"
