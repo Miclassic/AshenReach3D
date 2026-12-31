@@ -14,7 +14,8 @@ internal object HunyuanArtPreview {
     fun render(segments: List<MeshSemanticSegmenter.Segment>): Bitmap {
         require(segments.isNotEmpty())
         val width = 1024
-        val height = 700
+        val legendRows = (segments.size + 3) / 4
+        val height = max(700, 575 + legendRows * 38)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.rgb(20, 25, 32))
