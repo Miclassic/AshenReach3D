@@ -87,4 +87,35 @@ class GlbImporterTest {
             // Parser may reject malformed headers with a bounds/format exception.
         }
     }
+    private fun largeVertexFixture(vertexCount: Int): ByteArray {
+        val binary = ByteBuffer.allocate(vertexCount * 12 + 8).order(ByteOrder.LITTLE_ENDIAN).apply {
+            for (i in 0 until vertexCount) {
+                when (i) {
+                    1 -> { putFloat(1f); putFloat(0f); putFloat(0f) }
+                    2 -> { putFloat(0f); putFloat(1f); putFloat(0f) }
+                    else -> { putFloat(0f); putFloat(0f); putFloat(0f) }
+                }
+            }
+            putShort(0); putShort(1); putShort(2); putShort(0)
+        }.array()
+        val positionBytes = vertexCount * 12
+        val json = """{"asset":{"version":"2.0"},"buffers":[{"byteLength":${binary.size - 2} }],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":$positionBytes},{"buffer":0,"byteOffset":$positionBytes,"byteLength":6}],"accessors":[{"bufferView":0,"componentType":5126,"count":$vertexCount,"type":"VEC3"},{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],"meshes":[{"name":"High resolution mesh","primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}"""
+        val jsonBytes = json.toByteArray(Charsets.UTF_8)
+        val jsonLength = (jsonBytes.size + 3) and -4
+        val out = ByteArrayOutputStream()
+        fun intLE(value: Int) { out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()) }
+        intLE(0x46546C67); intLE(2); intLE(12 + 8 + jsonLength + 8 + binary.size)
+        intLE(jsonLength); intLE(0x4E4F534A); out.write(jsonBytes)
+        repeat(jsonLength - jsonBytes.size) { out.write(0x20) }
+        intLE(binary.size); intLE(0x004E4942); out.write(binary)
+        return out.toByteArray()
+    }
+
+    @Test fun importsMeshWithMoreThanOldAccessorVertexLimit() {
+        val parts = GlbImporter.read(largeVertexFixture(70_000))
+        assertEquals(1, parts.size)
+        assertEquals(70_000, parts.single().mesh.vertexCount)
+        assertEquals(1, parts.single().mesh.triangleCount)
+    }
+
 }
