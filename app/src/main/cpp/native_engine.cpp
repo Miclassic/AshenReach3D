@@ -1220,7 +1220,7 @@ Java_com_ella_ai_NativeEngineBridge_nativeSetObjectMesh(JNIEnv* env, jobject, ji
     if (uvCount != 0 && uvCount != vertexCount * 2) return JNI_FALSE;
     if (positionCount < 9 || positionCount % 3 != 0 ||
         positionCount > 65536 * 3 || indexCount < 3 || indexCount % 3 != 0 ||
-        indexCount > 32768) return JNI_FALSE;
+        indexCount > 1000000) return JNI_FALSE;
     std::vector<jfloat> positions(static_cast<size_t>(positionCount));
     std::vector<jint> indices(static_cast<size_t>(indexCount));
     std::vector<jfloat> normals(static_cast<size_t>(normalCount));
