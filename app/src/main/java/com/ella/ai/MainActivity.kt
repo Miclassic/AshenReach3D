@@ -1232,9 +1232,9 @@ class MainActivity : Activity() {
                 require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище" }
                 runOnUiThread {
                     saveConversationTurn(prompt, "Hunyuan3D создал GLB (\${glb.size / 1024} КБ). Модель передана в Ella Engine Studio для импорта в текущую сцену.")
-                    finishLiveActivity(true, "GLB получен и проверен. Открываю Ella Engine Studio и импортирую модель в текущую сцену.")
+                    finishLiveActivity(true, "GLB получен и проверен; передаю его в Ella Engine Studio. Сам импорт будет подтверждён журналом Studio.", "SENT")
                     appendLiveActivityLog("ИМПОРТ", "Файл проверен и сохранён локально; передаю его в Studio без очистки существующей сцены.")
-                    status.text = "GLB готов · открываю Studio"
+                    status.text = "GLB готов · передаю в Studio"
                     startActivity(Intent(this, EngineStudioActivity::class.java)
                         .putExtra("ella_import_glb_path", target.absolutePath))
                 }
