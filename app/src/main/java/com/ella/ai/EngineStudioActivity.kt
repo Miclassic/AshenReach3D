@@ -1046,8 +1046,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val isElla3d = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()
             val project = if (isElla3d) Ella3dProject.read(bytes) else null
             val glbBytes = project?.sceneGlb ?: bytes
-            val parts = GlbImporter.read(glbBytes)
             val importedRig = GlbRigImporter.read(glbBytes)
+            // Topological island splitting is safe for static meshes. Keep skinned primitives
+            // intact because their vertex influence arrays are indexed against the source mesh.
+            val parts = GlbImporter.read(glbBytes, splitDisconnectedComponents = importedRig.meshSkinBindings.isEmpty())
             val rigDataJson = GlbRigImporter.toJsonString(importedRig)
             require(parts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
             if (project != null) {
