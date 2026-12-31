@@ -1116,8 +1116,8 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     ), segment.id)
                 }
             } else sourceParts.map { ImportablePart(it, null) }
-            val importedRig = if (p3FaceIds == null) GlbRigImporter.read(glbBytes) else GlbRigImporter.RigData.empty()
-            val rigDataJson = GlbRigImporter.toJsonString(importedRig)
+            val importedRig = if (p3FaceIds == null) GlbRigImporter.read(glbBytes) else GlbRigImporter.Rig(emptyList(), emptyList(), emptyList())
+            val rigDataJson = if (p3FaceIds == null) GlbRigImporter.toJsonString(importedRig) else ""
             require(importParts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
             val artStyles = artPlan?.optJSONArray("parts")
             if (semanticSegments != null) {
@@ -1177,7 +1177,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                         centerOfMass = metadata?.centerOfMass,
                         // The imported rig belongs to the whole assembly; store it once
                         // instead of duplicating potentially large animation curves per mesh.
-                        rigDataJson = rigDataJson.takeIf { index == 0 },
+                        rigDataJson = rigDataJson.takeIf { index == 0 && p3FaceIds == null },
                         rigBindingIndex = importedRig.meshSkinBindings.indexOfFirst { binding ->
                             binding.nodeIndex == part.nodeIndex && binding.meshIndex == part.meshIndex &&
                                 binding.primitiveIndex == part.primitiveIndex
