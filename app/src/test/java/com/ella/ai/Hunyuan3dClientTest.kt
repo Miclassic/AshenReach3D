@@ -45,12 +45,12 @@ class Hunyuan3dClientTest {
             listOf("https://tencent-hunyuan3d-2.hf.space/upload"),
             Hunyuan3dClient.uploadEndpoints()
         )
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/info", Hunyuan3dClient.apiInfoEndpoint())
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/call/shape_generation",
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/info", Hunyuan3dClient.apiInfoEndpoint())
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/call/shape_generation",
             Hunyuan3dClient.callEndpoint("shape_generation"))
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/call/shape_generation/event-123",
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/call/shape_generation/event-123",
             Hunyuan3dClient.callResultEndpoint("shape_generation", "event-123"))
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/gradio_api/file=/tmp/ella/output.glb",
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/file=/tmp/ella/output.glb",
             Hunyuan3dClient.fileEndpoint("/tmp/ella/output.glb"))
     }
 
