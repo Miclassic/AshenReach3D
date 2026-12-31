@@ -65,6 +65,10 @@ class GlbRigImporterTest {
         assertEquals(3, clip.samplers.single().componentCount)
         assertEquals("translation", clip.channels.single().path)
         assertEquals(0, clip.channels.single().targetNode)
+        val restored = GlbRigImporter.fromJsonString(
+            GlbRigImporter.toJsonString(GlbRigImporter.read(glb(json, binary)))
+        )
+        assertEquals(clip, restored.animations.single())
     }
 
     private fun skinnedMeshGlb(jointIndex: Int = 1): ByteArray {
