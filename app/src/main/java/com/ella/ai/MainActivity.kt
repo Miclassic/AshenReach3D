@@ -1184,7 +1184,7 @@ class MainActivity : Activity() {
     }
 
     private fun isExplicitHunyuan3dRequest(prompt: String): Boolean {
-        val asksForModel = Regex("(?iu)\\b(?:3d|glb|gltf|тр[её]хмерн\\w*|3д[- ]модел\\w*)\\b").containsMatchIn(prompt)
+        val asksForModel = Regex("(?iu)(?:\\b3d\\b|\\bglb\\b|\\bgltf\\b|тр[её]хмерн\\w*|3д[- ]модел\\w*|\\bмодел\\w*)").containsMatchIn(prompt)
         val asksToCreate = Regex("(?iu)\\b(?:создай|сделай|сгенерируй|построй|смоделируй|преобразуй|получи|generate|create|make|build)\\b").containsMatchIn(prompt)
         return asksForModel && asksToCreate
     }
@@ -1196,57 +1196,115 @@ class MainActivity : Activity() {
             status.text = "Не настроен Hugging Face token"
             return
         }
+        val groqKey = resolvedGroqApiKey()
+        val openRouterKey = resolvedOpenRouterApiKey()
+        if (groqKey.isBlank() && openRouterKey.isBlank()) {
+            addMessage("Ella", "Для распознавания отдельных деталей и художественной отделки добавь Groq или OpenRouter API key в настройки. Сам PNG пока не отправляю, чтобы не расходовать квоту Hunyuan без полного конвейера.")
+            status.text = "Не настроен провайдер визуального анализа"
+            return
+        }
         if (!requestInFlight.compareAndSet(false, true)) return
         input.setText("")
         visualCapture = null
         addMessage("Ты", prompt)
-        startLiveActivity("Элла создаёт 3D-модель", "Передаю прикреплённое изображение в Hunyuan3D.")
-        appendLiveActivityLog("СТАРТ", "Запрошена генерация PNG → GLB через официальный Tencent Hunyuan3D-2 Space.")
-        appendLiveActivityLog("БЕЗОПАСНОСТЬ", "Токен берётся из EncryptedSharedPreferences; секреты не выводятся в журнал.")
-        status.text = "Hunyuan3D · подготовка изображения…"
+        startLiveActivity("Элла создаёт редактируемую 3D-модель", "PNG → Hunyuan3D → P3-SAM → распознавание деталей → художественная отделка.")
+        appendLiveActivityLog("СТАРТ", "Запущен полный конвейер изображения в редактируемую модель.")
+        appendLiveActivityLog("БЕЗОПАСНОСТЬ", "HF token берётся из EncryptedSharedPreferences; секреты не выводятся в журнал.")
+        status.text = "Ella · подготовка PNG"
         worker.execute {
+            var preview: Bitmap? = null
+            var faceFile: java.io.File? = null
             try {
                 val png = ByteArrayOutputStream().use { output ->
                     require(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Не удалось подготовить PNG" }
                     output.toByteArray()
                 }
-                val glb = Hunyuan3dClient.generate(png, token) { progress ->
+                val progress: (Hunyuan3dClient.Progress) -> Unit = { item ->
                     runOnUiThread {
-                        val title = when (progress.stage) {
-                            "UPLOAD" -> "Загружаю изображение в Hugging Face"
+                        val title = when (item.stage) {
+                            "UPLOAD" -> "Загружаю PNG в Hugging Face"
                             "QUEUE" -> "Ожидаю очередь Hunyuan3D"
                             "GENERATING" -> "Hunyuan3D строит геометрию"
-                            "DOWNLOAD" -> "Получаю готовую модель"
-                            "VALIDATED" -> "Проверка GLB завершена"
-                            else -> "Hunyuan3D · \${progress.stage}"
+                            "DOWNLOAD" -> "Получаю исходный GLB"
+                            "VALIDATED" -> "Проверяю исходную геометрию"
+                            "PART_DISCOVERY" -> "Проверяю API P3-SAM"
+                            "PART_UPLOAD" -> "Загружаю GLB в Hunyuan3D-Part"
+                            "P3SAM_QUEUE" -> "Ожидаю очередь P3-SAM"
+                            "P3SAM_RUNNING" -> "P3-SAM выделяет смысловые части"
+                            "P3SAM_DOWNLOAD" -> "Получаю разметку граней"
+                            "P3SAM_READY" -> "Сегментация готова"
+                            "ART" -> "Groq/OpenRouter распознаёт детали"
+                            "STYLE" -> "Ella применяет художественный план"
+                            else -> "Ella · " + item.stage
                         }
-                        updateLiveActivity(title, progress.detail)
-                        appendLiveActivityLog(progress.stage, progress.detail)
+                        updateLiveActivity(title, item.detail)
+                        appendLiveActivityLog(item.stage, item.detail)
                         status.text = title
                     }
                 }
+                val glb = Hunyuan3dClient.generate(png, token, progress)
+                Hunyuan3dClient.validateGlb(glb)
+                val originalParts = GlbImporter.read(glb)
+                val originalTriangles = originalParts.sumOf { it.mesh.triangleCount }
+                runOnUiThread { appendLiveActivityLog("ГЕОМЕТРИЯ", "Исходный GLB: узлов/примитивов=" + originalParts.size + ", треугольников=" + originalTriangles + ".") }
+
+                val segmentation = Hunyuan3dPartClient.segment(glb, token, progress)
+                val segments = MeshSemanticSegmenter.split(originalParts, segmentation.faceIds)
+                require(segments.size <= 256) { "После сегментации количество деталей превышает лимит Studio." }
+                require(segments.sumOf { it.triangleCount } == segmentation.segmentedFaceCount) {
+                    "Не все размеченные P3-SAM треугольники попали в редактируемые детали."
+                }
+                runOnUiThread {
+                    appendLiveActivityLog("СЕГМЕНТАЦИЯ", "Получено самостоятельных деталей=" + segments.size +
+                        "; треугольников в них=" + segments.sumOf { it.triangleCount } + ".")
+                }
+
+                preview = HunyuanArtPreview.render(segments)
+                progress(Hunyuan3dClient.Progress("ART", "Отправляю только цветное многовидовое превью сегментов и их ID; исходный GLB не передаётся внешней vision-модели."))
+                val plan = HunyuanArtDirector.analyze(prompt, preview!!, segments, groqKey, openRouterKey)
+                val manifest = HunyuanArtDirector.toManifest(plan)
+                require(manifest.getJSONArray("parts").length() == segments.size) {
+                    "Художественный план не содержит отдельного назначения для каждой части."
+                }
+                progress(Hunyuan3dClient.Progress("STYLE", "Получен план для " + plan.parts.size + " деталей от " + plan.provider +
+                    "; применяю его к отдельным mesh-объектам Ella Studio."))
+
                 val folder = java.io.File(cacheDir, "hunyuan3d").apply { if (!exists()) mkdirs() }
-                val target = java.io.File(folder, "generated_\${System.currentTimeMillis()}.glb")
+                val stamp = System.currentTimeMillis()
+                val target = java.io.File(folder, "generated_" + stamp + ".glb")
                 val temporary = java.io.File(folder, target.name + ".tmp")
                 temporary.writeBytes(glb)
-                require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище" }
+                require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище." }
+                faceFile = java.io.File(folder, target.name + ".faces")
+                val faceBytes = java.nio.ByteBuffer.allocate(segmentation.faceIds.size * 4)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                segmentation.faceIds.forEach { faceBytes.putInt(it) }
+                faceFile.writeBytes(faceBytes.array())
+                val manifestJson = manifest.toString()
                 runOnUiThread {
-                    saveConversationTurn(prompt, "Hunyuan3D создал GLB (\${glb.size / 1024} КБ). Модель передана в Ella Engine Studio для импорта в текущую сцену.")
-                    finishLiveActivity(true, "GLB получен и проверен; передаю его в Ella Engine Studio. Сам импорт будет подтверждён журналом Studio.", "SENT")
-                    appendLiveActivityLog("ИМПОРТ", "Файл проверен и сохранён локально; передаю его в Studio без очистки существующей сцены.")
-                    status.text = "GLB готов · передаю в Studio"
+                    saveConversationTurn(prompt, "Hunyuan3D создал GLB; P3-SAM выделил " + segments.size +
+                        " редактируемых частей, " + plan.provider + " распознал их и сформировал индивидуальный художественный план. Передаю модель и план в Ella Studio.")
+                    appendLiveActivityLog("ХУДОЖЕСТВЕННЫЙ ПЛАН", "Провайдер=" + plan.provider + " · стиль=" +
+                        HunyuanArtDirector.STYLE_SUFFIX + " · деталей=" + plan.parts.size + ".")
+                    finishLiveActivity(true, "Геометрия создана, сегменты проверены, художественный план готов. Передаю отдельные детали в Studio для применения.", "SENT")
+                    appendLiveActivityLog("ИМПОРТ", "Передаю GLB, face labels и per-part art manifest; существующая сцена не очищается.")
+                    status.text = "Модель готова · передаю детали в Studio"
                     startActivity(Intent(this, EngineStudioActivity::class.java)
-                        .putExtra("ella_import_glb_path", target.absolutePath))
+                        .putExtra("ella_import_glb_path", target.absolutePath)
+                        .putExtra("ella_import_face_ids_path", faceFile?.absolutePath)
+                        .putExtra("ella_import_part_plan_json", manifestJson))
                 }
             } catch (error: Exception) {
                 val reason = error.message ?: error.javaClass.simpleName
                 runOnUiThread {
-                    finishLiveActivity(false, "Генерация не завершена: " + reason)
-                    appendLiveActivityLog("ОШИБКА HUNYUAN3D", reason, true)
-                    addMessage("Ella", "Не удалось получить 3D-модель: " + reason)
-                    status.text = "Hunyuan3D · ошибка"
+                    finishLiveActivity(false, "Полный конвейер не завершён: " + reason)
+                    appendLiveActivityLog("ОШИБКА IMAGE-TO-3D", reason, true)
+                    addMessage("Ella", "Не удалось завершить создание редактируемой модели: " + reason +
+                        ". Если GLB уже был создан, он сохранён в приватном кэше приложения; существующая сцена не изменялась.")
+                    status.text = "Ella · ошибка конвейера"
                 }
             } finally {
+                preview?.takeIf { !it.isRecycled }?.recycle()
                 if (!bitmap.isRecycled) bitmap.recycle()
                 requestInFlight.set(false)
             }
