@@ -26,6 +26,7 @@ internal object MeshSemanticSegmenter {
         require(validIds.size <= 256) { "P3-SAM выделил " + validIds.size + " частей; лимит Ella Studio — 256 объектов." }
         val accumulators = validIds.sorted().associateWith { Accumulator() }.toMutableMap()
         var globalFace = 0
+        var globalVertexOffset = 0
         parts.forEach { part ->
             val mesh = part.mesh
             val computedNormals = if (mesh.normals.size == mesh.positions.size) mesh.normals
@@ -36,7 +37,8 @@ internal object MeshSemanticSegmenter {
                 val accumulator = accumulators[label] ?: continue
                 val tri = mesh.indices.subList(triangle * 3, triangle * 3 + 3)
                 for (sourceIndex in tri) {
-                    val targetIndex = accumulator.sourceVertices.getOrPut(sourceIndex) {
+                    val sourceKey = globalVertexOffset + sourceIndex
+                    val targetIndex = accumulator.sourceVertices.getOrPut(sourceKey) {
                         val target = accumulator.positions.size / 3
                         val p = sourceIndex * 3
                         accumulator.positions.add(mesh.positions[p])
@@ -59,6 +61,7 @@ internal object MeshSemanticSegmenter {
                 accumulator.cz += (mesh.positions[a + 2] + mesh.positions[b + 2] + mesh.positions[c + 2]) / 3.0
                 accumulator.centroidSamples++
             }
+            globalVertexOffset += mesh.vertexCount
         }
         val result = accumulators.mapNotNull { (id, acc) ->
             if (acc.indices.isEmpty()) return@mapNotNull null
