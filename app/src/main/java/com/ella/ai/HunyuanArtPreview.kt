@@ -66,7 +66,6 @@ internal object HunyuanArtPreview {
         val centerY = bounds.centerY() + 8f
         data class Face(val segmentId: Int, val depth: Float, val points: FloatArray)
         val faces = mutableListOf<Face>()
-        val totalFaces = segments.sumOf { it.triangleCount }.coerceAtLeast(1)
         val faceBudgetPerSegment = (60000 / segments.size).coerceAtLeast(80)
         segments.forEach { segment ->
             val mesh = segment.mesh
