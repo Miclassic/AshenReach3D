@@ -374,6 +374,13 @@ with zipfile.ZipFile('ella_bust_study_01.ella3d','w',zipfile.ZIP_DEFLATED) as z:
     z.writestr('parameters.json',json.dumps(parameters,ensure_ascii=False,indent=1))
 
 
+# ---- validation gate: manifest + importer-compatible GLB limits ----
+errs=[]
+z=zipfile.ZipFile('ella_bust_study_01.ella3d'); names=z.namelist()
+if len(names)!=len(set(names)): errs.append('duplicate archive paths')
+if any(n not in {'scene.glb','manifest.json','parameters.json'} and not n.startswith('references/') for n in names): errs.append('unknown path')
+if os.path.getsize('ella_bust_study_01.ella3d')>96*1024*1024: errs.append('archive too big')
+man=json.loads(z.read('manifest.json'))
 # Re-open the bytes just written: validate actual GLB chunks, accessor ranges and node/manifest hierarchy.
 with zipfile.ZipFile('ella_bust_study_01.ella3d') as archive:
     raw=archive.read('scene.glb')
@@ -422,14 +429,6 @@ with zipfile.ZipFile('ella_bust_study_01.ella3d') as archive:
             raise ValueError('unsupported COLOR_0 attribute emitted')
     except Exception as exc:
         errs.append('binary GLB validation: '+str(exc))
-
-# ---- validation gate: manifest + importer-compatible GLB limits ----
-errs=[]
-z=zipfile.ZipFile('ella_bust_study_01.ella3d'); names=z.namelist()
-if len(names)!=len(set(names)): errs.append('duplicate archive paths')
-if any(n not in {'scene.glb','manifest.json','parameters.json'} and not n.startswith('references/') for n in names): errs.append('unknown path')
-if os.path.getsize('ella_bust_study_01.ella3d')>96*1024*1024: errs.append('archive too big')
-man=json.loads(z.read('manifest.json'))
 if man.get('format')!='ella3d' or man.get('schemaVersion')!=1 or not man.get('name','').strip(): errs.append('manifest header')
 ps=man['parts']
 if not (1<=len(ps)<=256): errs.append('parts count')
