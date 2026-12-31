@@ -2251,10 +2251,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 assemblyId=null,semanticPartId=java.util.UUID.randomUUID().toString(),semanticRole="detached_surface",
                 parentPartId=target.semanticPartId,editability=target.editability
             )
-            val uploaded=created && try {
+            val uploaded = created && (try {
                 NativeEngineBridge.nativeSetObjectTransform(id,part.x,part.y,part.z,part.rotationX,part.rotationY,part.rotationZ,part.scale) &&
                     uploadMesh(part) && uploadTexture(part)
-            } catch (_:Throwable) { false }
+            } catch (_:Throwable) { false })
             if (!uploaded) {
                 try { NativeEngineBridge.nativeRemoveObject(id) } catch (_:Throwable) {}
                 target.meshData=previousMesh
