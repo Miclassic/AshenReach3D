@@ -2,6 +2,8 @@ package com.ella.ai
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Test
 
 class GlbSkinningSourceDataTest {
