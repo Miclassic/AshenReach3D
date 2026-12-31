@@ -2940,6 +2940,11 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
         val groqKey = EditText(this).apply { hint = "Groq API Key (gsk_...)"; inputType = 129; setText(resolvedGroqApiKey()) }
         val openRouterKey = EditText(this).apply { hint = "OpenRouter API Key (sk-or-...)"; inputType = 129; setText(resolvedOpenRouterApiKey()) }
+        val huggingFaceToken = EditText(this).apply {
+            hint = "Hugging Face token (hf_...)"
+            inputType = 129
+            setText(prefs.getString("huggingface_token", ""))
+        }
         val modelInfo = TextView(this).apply {
             text = "Groq: GPT-OSS 120B для текста и Qwen 3.8 27B для изображений. OpenRouter: Free Router. Выбор учитывает известный остаток токенов и временную недоступность; при превышении размера запрос не дублируется без изменений."
             textSize = 13f
@@ -2956,17 +2961,25 @@ class MainActivity : Activity() {
             text = "Звуковые события (старт, этапы, ошибки, завершение)"
             isChecked = prefs.getBoolean("event_sounds", true)
         }
-        box.addView(groqKey); box.addView(openRouterKey); box.addView(modelInfo); box.addView(githubToken); box.addView(eventSounds)
+        box.addView(groqKey); box.addView(openRouterKey); box.addView(modelInfo)
+        box.addView(TextView(this).apply {
+            text = "Hugging Face нужен для доступа Эллы к Hunyuan3D Spaces. Токен хранится в зашифрованном хранилище Android. Создай токен с ролью Read; Write не требуется. Не отправляй его в чат."
+            textSize = 12f
+            setTextColor(0xffbdbdbd.toInt())
+            setPadding(0, dp(4), 0, dp(6))
+        })
+        box.addView(huggingFaceToken); box.addView(githubToken); box.addView(eventSounds)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ella").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
                 val groqValue = groqKey.text.toString().trim()
                 val openRouterValue = openRouterKey.text.toString().trim()
-                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
+                val huggingFaceValue = huggingFaceToken.text.toString().trim()
+                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).putString("huggingface_token", huggingFaceValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
                 status.text = when {
                     groqValue.isNotBlank() && openRouterValue.isNotBlank() -> "Groq + OpenRouter сохранены · резервирование включено"
                     groqValue.isNotBlank() -> "Ключ Groq сохранён на устройстве"
                     openRouterValue.isNotBlank() -> "Ключ OpenRouter сохранён на устройстве"
-                    else -> "Добавь ключ Groq или OpenRouter для подключения ИИ"
+                    else -> "Настройки сохранены"
                 }
             }.setNegativeButton("Отмена", null).show()
     }
