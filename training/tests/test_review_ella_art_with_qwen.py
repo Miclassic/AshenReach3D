@@ -1,0 +1,78 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from training.review_ella_art_with_qwen import (
+    SCORE_FIELDS, apply_proposals, normalize_review, parse_json_object,
+)
+
+
+class EllaQwenArtReviewTests(unittest.TestCase):
+    def proposal(self, name="candidate.png", decision="accept"):
+        raw = {
+            "silhouette_readability": 5,
+            "material_readability": 4,
+            "palette_cohesion": 4,
+            "painterly_surface": 4,
+            "originality": 4,
+            "style_match": "yes",
+            "decision": decision,
+            "issues": [],
+            "rationale_ru": "Стилистически цельная работа.",
+        }
+        return normalize_review(raw, name)
+
+    def test_parse_json_from_fenced_response(self):
+        value = parse_json_object('Ответ:\n```json\n{"decision":"accept"}\n```')
+        self.assertEqual(value["decision"], "accept")
+
+    def test_normalize_enforces_style_and_score_thresholds(self):
+        accepted = self.proposal()
+        self.assertEqual(accepted["ai_decision"], "accept")
+        low = normalize_review({
+            "silhouette_readability": 5, "material_readability": 4,
+            "palette_cohesion": 4, "painterly_surface": 2, "originality": 4,
+            "style_match": "yes", "decision": "accept",
+        }, "low.png")
+        self.assertEqual(low["ai_decision"], "manual_review")
+        mismatch = normalize_review({
+            "silhouette_readability": 5, "material_readability": 5,
+            "palette_cohesion": 5, "painterly_surface": 5, "originality": 5,
+            "style_match": "no", "decision": "accept",
+        }, "mismatch.png")
+        self.assertEqual(mismatch["ai_decision"], "reject")
+
+    def test_apply_preserves_existing_human_scores_and_auto_approves_only_accept(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = {"file_name": "human.png", **{key: 5 for key in SCORE_FIELDS},
+                        "approved": False, "reviewer_note": "human decision"}
+            fresh = {"file_name": "ai.png", **{key: 4 for key in SCORE_FIELDS},
+                     "approved": False, "reviewer_note": ""}
+            (root / "quality_review.jsonl").write_text(
+                json.dumps(existing) + "\n" + json.dumps(fresh) + "\n", encoding="utf-8"
+            )
+            accepted = self.proposal("ai.png", "accept")
+            rejected = self.proposal("human.png", "reject")
+            result = apply_proposals(root, [rejected, accepted], auto_approve=True)
+            rows = [json.loads(line) for line in (root / "quality_review.jsonl").read_text().splitlines()]
+            by_name = {row["file_name"]: row for row in rows}
+            self.assertEqual(result["preserved_existing_reviews"], 1)
+            self.assertTrue(by_name["ai.png"]["approved"])
+            self.assertFalse(by_name["human.png"]["approved"])
+            self.assertEqual(by_name["human.png"]["reviewer_note"], "human decision")
+            self.assertEqual(by_name["ai.png"]["ai_review"]["status"], "unverified_model_proposal")
+
+    def test_invalid_model_score_is_rejected(self):
+        raw = {key: 4 for key in SCORE_FIELDS}
+        raw.update({"style_match": "yes", "decision": "accept"})
+        raw["originality"] = 9
+        with self.assertRaisesRegex(ValueError, "invalid score"):
+            normalize_review(raw, "bad.png")
+
+
+if __name__ == "__main__":
+    unittest.main()
