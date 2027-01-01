@@ -35,7 +35,7 @@ MyDrive/EllaAI/dataset/
 
 ## Запуск
 
-1. Открой notebook: [ella_ai_t4_colab.ipynb](ella_ai_t4_colab.ipynb) → Open in Colab.
+1. Открой notebook: [Открыть Ella AI T4 notebook в Google Colab](https://colab.research.google.com/github/Miclassic/EllaEngine/blob/ella/ella-ai-colab-t4/training/ella_ai_t4_colab.ipynb).
 2. В Colab выбери Runtime → Change runtime type → T4 GPU (если доступна).
 3. Положи датасет в Google Drive по структуре выше.
 4. Запусти ячейки сверху вниз. Notebook проверит GPU и данные, подготовит captions, обучит LoRA и сохранит её в `MyDrive/EllaAI/output/`.
