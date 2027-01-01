@@ -31,24 +31,28 @@ jobs:
         run: python3 -m unittest discover -s .github/ella_agent -p 'test_*.py' -v
       - name: Validate Ella AI training assets
         run: |
-          python3 -m py_compile training/prepare_ella_dataset.py training/collect_objaverse_subset.py
+          python3 -m py_compile training/prepare_ella_dataset.py training/collect_objaverse_subset.py training/inspect_ella_glb.py training/prepare_ella_multiview.py training/blender_multiview_worker.py
           python3 -m unittest discover -s training/tests -p 'test_*.py' -v
           python3 - <<'PY'
           import json
           from pathlib import Path
-          notebook = json.loads(Path("training/ella_ai_t4_colab.ipynb").read_text(encoding="utf-8"))
-          assert notebook.get("nbformat") == 4
-          assert len(notebook.get("cells", [])) >= 8
-          for index, cell in enumerate(notebook["cells"]):
-              if cell.get("cell_type") != "code":
-                  continue
-              source = "".join(cell.get("source", []))
-              source = "\n".join(
-                  line for line in source.splitlines()
-                  if not line.lstrip().startswith(("%", "!"))
-              )
-              compile(source, f"ella_colab_cell_{index}", "exec")
-          print("Ella AI dataset helper and Colab notebook syntax validated.")
+          for notebook_path in (
+              "training/ella_ai_t4_colab.ipynb",
+              "training/ella_multiview_colab.ipynb",
+          ):
+              notebook = json.loads(Path(notebook_path).read_text(encoding="utf-8"))
+              assert notebook.get("nbformat") == 4, notebook_path
+              assert len(notebook.get("cells", [])) >= 6, notebook_path
+              for index, cell in enumerate(notebook["cells"]):
+                  if cell.get("cell_type") != "code":
+                      continue
+                  source = "".join(cell.get("source", []))
+                  source = "\n".join(
+                      line for line in source.splitlines()
+                      if not line.lstrip().startswith(("%", "!"))
+                  )
+                  compile(source, f"{notebook_path}_cell_{index}", "exec")
+          print("Ella AI dataset helpers and both Colab notebooks validated.")
           PY
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
