@@ -3,6 +3,10 @@ package com.ella.ai
 import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -117,6 +121,9 @@ class MainActivity : Activity() {
     private var imageAttachmentButton: TextView? = null
     private val imagePickerRequestCode = 9412
     private val learningImportRequestCode = 9413
+    private val legacyStoragePermissionRequestCode = 9414
+    private var pendingHunyuanPrompt: String? = null
+    private var pendingHunyuanBitmap: Bitmap? = null
     private val progressHandler by lazy { android.os.Handler(mainLooper) }
     private var activityResumed = false
     private var lastAutonomousProgress = ""
@@ -1190,7 +1197,85 @@ class MainActivity : Activity() {
         return asksForModel && asksToCreate
     }
 
+
+    /**
+     * Publish the private recovery copy to the user's public Downloads/Ella folder.
+     * Android 10+ uses MediaStore and does not require broad storage permission.
+     */
+    private fun publishGlbToDownloads(source: java.io.File): Uri {
+        require(source.isFile && source.length() > 0L) { "Исходный GLB для экспорта отсутствует или пуст." }
+        val displayName = source.name
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "model/gltf-binary")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Ella")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Android не создал файл в «Загрузки/Ella».")
+            try {
+                contentResolver.openOutputStream(uri, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Не удалось открыть файл GLB для записи.")
+                val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                check(contentResolver.update(uri, published, null, null) == 1) {
+                    "GLB записан, но Android не смог опубликовать его в «Загрузки/Ella»."
+                }
+                return uri
+            } catch (error: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw error
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val folder = java.io.File(downloads, "Ella")
+        check(folder.exists() || folder.mkdirs()) { "Не удалось создать папку «Загрузки/Ella»." }
+        val target = java.io.File(folder, displayName)
+        val temporary = java.io.File(folder, displayName + ".tmp")
+        try {
+            source.inputStream().use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
+            check(temporary.renameTo(target)) { "Не удалось завершить сохранение GLB в «Загрузки/Ella»." }
+            return Uri.fromFile(target)
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        }
+    }
+
+    private fun showGlbExported(uri: Uri, displayName: String) {
+        addMessage("Ella", "Исходная 3D-модель сохранена в «Загрузки/Ella/$displayName». Её можно прикрепить к сообщению или отправить через кнопку ниже.")
+        val share = Button(this).apply {
+            text = "Поделиться исходным GLB"
+            setOnClickListener {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "model/gltf-binary"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try { startActivity(Intent.createChooser(send, "Передать исходную 3D-модель")) }
+                catch (error: Exception) {
+                    Toast.makeText(this@MainActivity, "Не удалось открыть меню отправки: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        log.addView(share, LinearLayout.LayoutParams(-1, -2).apply {
+            leftMargin = dp(42); rightMargin = dp(8); bottomMargin = dp(8)
+        })
+        Toast.makeText(this, "GLB сохранён: Загрузки/Ella/$displayName", Toast.LENGTH_LONG).show()
+    }
+
     private fun startHunyuanImageTo3d(prompt: String, bitmap: Bitmap) {
+        if (android.os.Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            pendingHunyuanPrompt = prompt
+            pendingHunyuanBitmap = bitmap
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), legacyStoragePermissionRequestCode)
+            addMessage("Ella", "Для сохранения GLB в общую папку «Загрузки/Ella» Android запросит разрешение на запись файлов.")
+            return
+        }
         val token = prefs.getString("huggingface_token", "").orEmpty().trim()
         if (token.isBlank()) {
             addMessage("Ella", "Для генерации 3D по изображению добавь Hugging Face token в «Настройки». Нужна роль Read; не отправляй токен в чат.")
@@ -1252,7 +1337,12 @@ class MainActivity : Activity() {
                 temporary.writeBytes(glb)
                 require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище." }
                 generatedGlbFile = target
-                runOnUiThread { appendLiveActivityLog("РЕЗЕРВНАЯ КОПИЯ", "Исходный GLB сохранён локально: " + target.name + ". Он останется доступен, если сегментация или художественный анализ завершатся ошибкой.") }
+                val publicGlbUri = publishGlbToDownloads(target)
+                runOnUiThread {
+                    appendLiveActivityLog("ЭКСПОРТ GLB", "Исходный GLB опубликован в общей папке «Загрузки/Ella/" + target.name + "»; приватная резервная копия сохранена.")
+                    showGlbExported(publicGlbUri, target.name)
+                }
+                runOnUiThread { appendLiveActivityLog("РЕЗЕРВНАЯ КОПИЯ", "Приватная резервная копия исходного GLB сохранена: " + target.name + ".") }
                 val glbAnalysis = GlbImporter.analyze(glb)
                 runOnUiThread { appendLiveActivityLog("GLB ANALYSIS", glbAnalysis.diagnosticText()) }
                 val runtime = Runtime.getRuntime()
@@ -1361,6 +1451,21 @@ class MainActivity : Activity() {
         } catch (error: Exception) {
             val reason = error.message ?: "ошибка"
             Toast.makeText(this, "Не удалось открыть выбор изображений: $reason", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == legacyStoragePermissionRequestCode) {
+            val prompt = pendingHunyuanPrompt
+            val bitmap = pendingHunyuanBitmap
+            pendingHunyuanPrompt = null
+            pendingHunyuanBitmap = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && prompt != null && bitmap != null) {
+                startHunyuanImageTo3d(prompt, bitmap)
+            } else {
+                addMessage("Ella", "Без разрешения Android не может сохранить GLB в общую папку «Загрузки». Генерация не запускалась.")
+            }
         }
     }
 
