@@ -117,10 +117,11 @@ def combine_reference_decision(proposal: dict[str, Any], reference: dict[str, An
           and combined >= 4.0
           and min(proposal.get(field, 0) for field in SCORE_FIELDS) >= 3):
         result["ai_decision"] = "accept"
-    elif combined < 3.2:
-        result["ai_decision"] = "reject"
     else:
-        result["ai_decision"] = "manual_review"
+        # The second pass is the automated tie-breaker. If the evidence is still
+        # insufficient, exclude the candidate rather than sending the user back
+        # to a repetitive manual queue. A future batch can regenerate alternatives. 
+        result["ai_decision"] = "reject"
 
 
 def parse_json_object(text: str) -> dict[str, Any]:
