@@ -87,6 +87,16 @@ class GlbImporterTest {
         assertTrue(part.mesh.validate().isEmpty())
     }
 
+    @Test fun segmentationPreservesDegenerateFaceIndexAlignment() {
+        val part = GlbImporter.read(fixture(degenerate = true), preserveSourceMesh = false).single()
+        val segments = MeshSemanticSegmenter.split(listOf(part), intArrayOf(4))
+        assertEquals(1, segments.size)
+        assertEquals(1, segments.single().triangleCount)
+        assertEquals(listOf(0, 1, 1), segments.single().mesh.indices)
+        assertEquals(1, segments.single().mesh.degenerateTriangleCount())
+        assertTrue(segments.single().mesh.validate().isEmpty())
+    }
+
     @Test fun doesNotClassifyTinyNonZeroTrianglesAsDegenerate() {
         val mesh = GlbImporter.read(fixture(tinyTriangle = true), preserveSourceMesh = false).single().mesh
         assertEquals(0, mesh.degenerateTriangleCount())
