@@ -29,16 +29,16 @@ MyDrive/EllaAI/dataset/
     ...
 ```
 
-В каждом .txt — краткое описание именно изображённого объекта, его материалов, ракурса и деталей. Используй собственные изображения, созданные тобой работы или изображения с лицензией, допускающей обучение. Не скачивай игровые ассеты Dishonored и не используй скриншоты/текстуры игры без соответствующих прав. Нам нужен вдохновлённый художественный язык, а не копирование конкретных ассетов: painterly hand-painted surfaces, expressive silhouettes, muted industrial palette, aged brass, weathered wood, oil-paint brushwork, controlled edge highlights, atmospheric lighting.
+В каждом .txt — краткое описание именно изображённого объекта, его материалов, ракурса и деталей. Дополнительно обязателен rights_manifest.jsonl: по одной JSON-строке на изображение с file_name, source, license, rights_basis (created_by_user или license_allows_ml_training) и rights_verified: true. Для стороннего материала укажи attribution. true ставится только после ручной проверки прав; валидатор не определяет лицензию автоматически. Используй собственные изображения или материалы с лицензией, прямо допускающей обучение. Не скачивай игровые ассеты Dishonored и не используй скриншоты/текстуры игры без соответствующих прав. Нам нужен вдохновлённый художественный язык, а не копирование конкретных ассетов: painterly hand-painted surfaces, expressive silhouettes, muted industrial palette, aged brass, weathered wood, oil-paint brushwork, controlled edge highlights, atmospheric lighting.
 
-Для первого эксперимента рекомендуется 30–50 качественных изображений; лучше 100–300 разнообразных изображений с разными типами объектов и ракурсами. Не клади в датасет дубликаты, водяные знаки, коллажи и изображения с разными объектами без поясняющей подписи. Маленький/грязный датасет даст переобучение, а не универсальный стиль.
+Для первого эксперимента рекомендуется 30–50 качественных изображений; лучше 100–300 разнообразных изображений с разными типами объектов и ракурсами. Начальная конфигурация ограничена 400 optimizer steps, batch 1 и gradient accumulation 4; это пробный режим, а не гарантия качества. Checkpoint сохраняется каждые 100 шагов, повторный запуск пытается продолжить с последнего checkpoint. Не клади в датасет дубликаты, водяные знаки, коллажи и изображения с разными объектами без поясняющей подписи. Маленький/грязный датасет даст переобучение, а не универсальный стиль.
 
 ## Запуск
 
-1. Открой notebook: [Открыть Ella AI T4 notebook в Google Colab](https://colab.research.google.com/github/Miclassic/EllaEngine/blob/ella/ella-ai-colab-t4/training/ella_ai_t4_colab.ipynb).
+1. Открой notebook: [Открыть Ella AI T4 notebook в Google Colab](https://colab.research.google.com/github/Miclassic/EllaEngine/blob/ella/painter-lora-first-training/training/ella_ai_t4_colab.ipynb).
 2. В Colab выбери Runtime → Change runtime type → T4 GPU (если доступна).
 3. Положи датасет в Google Drive по структуре выше.
-4. Запусти ячейки сверху вниз. Notebook проверит GPU и данные, подготовит captions, обучит LoRA и сохранит её в `MyDrive/EllaAI/output/`.
+4. Запусти ячейки сверху вниз. Notebook проверит GPU, изображения, captions и rights manifest, затем реально обучит LoRA и сохранит веса, checkpoint и SHA-256 manifest в `MyDrive/EllaAI/output/`.
 5. Последняя ячейка создаст несколько контрольных изображений для оценки результата.
 
 Не вставляй HF/GitHub токены в ячейки ноутбука и не публикуй их. Для загрузки базовой модели, если Hugging Face запросит принятие условий, авторизуйся в Colab через секрет/переменную окружения и принимай условия только после самостоятельного ознакомления с лицензией.
