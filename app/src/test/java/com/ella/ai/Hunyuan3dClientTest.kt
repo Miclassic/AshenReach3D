@@ -43,6 +43,29 @@ class Hunyuan3dClientTest {
             Hunyuan3dClient.fileEndpoint("/tmp/ella/output.glb"))
     }
 
+    @Test fun prefersCanonicalFileDataPathOverMalformedCallRelativeUrl() {
+        val file = JSONObject()
+            .put("path", "/tmp/gradio/abc/white_mesh.glb")
+            .put("url", "/call/shape/file=/tmp/gradio/abc/white_mesh.glb")
+        assertEquals(
+            "https://tencent-hunyuan3d-2.hf.space/file=/tmp/gradio/abc/white_mesh.glb",
+            Hunyuan3dClient.downloadEndpoint(file)
+        )
+    }
+
+    @Test fun acceptsOnlyGradioFileRouteWhenPathIsUnavailable() {
+        assertEquals(
+            "https://tencent-hunyuan3d-2.hf.space/file=/tmp/model.glb",
+            Hunyuan3dClient.downloadEndpoint(JSONObject().put("url", "/file=/tmp/model.glb"))
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            Hunyuan3dClient.downloadEndpoint(JSONObject().put("url", "/call/shape/file=/tmp/model.glb"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            Hunyuan3dClient.downloadEndpoint(JSONObject().put("url", "https://example.com/file=/tmp/model.glb"))
+        }
+    }
+
     @Test fun uploadWaitTimeoutIsLongerThanPreviousFortyFiveSeconds() {
         assertEquals(180_000, Hunyuan3dClient.UPLOAD_READ_TIMEOUT_MS)
     }
