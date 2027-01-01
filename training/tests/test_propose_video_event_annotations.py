@@ -47,6 +47,25 @@ class VideoEventProposalTests(unittest.TestCase):
         self.assertEqual(candidates[0]["usage"], "train")
         self.assertEqual(candidates[0]["video_sha256"], "a" * 64)
 
+    def test_rejects_evidence_outside_predicted_event_window(self):
+        raw = [{
+            "start_seconds": 4.0, "end_seconds": 5.0,
+            "subject_id": "person_01", "action": "opens",
+            "caption_ru": "Человек открывает дверь",
+            "evidence_frame_ids": ["clip_0001"],
+        }]
+        self.assertEqual(normalize_candidates(raw, "clip", self.frames, "model:test"), [])
+
+    def test_rejects_event_past_exact_video_duration(self):
+        frames = [dict(row, video_duration_seconds=4.5) for row in self.frames]
+        raw = [{
+            "start_seconds": 4.0, "end_seconds": 5.0,
+            "subject_id": "person_01", "action": "opens",
+            "caption_ru": "Человек открывает дверь",
+            "evidence_frame_ids": ["clip_0004", "clip_0005"],
+        }]
+        self.assertEqual(normalize_candidates(raw, "clip", frames, "model:test"), [])
+
     def test_rejects_evidence_ids_not_in_selected_frames(self):
         raw = [{
             "start_seconds": 1.0, "end_seconds": 2.0,
