@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import bpy
+import bmesh
 from mathutils import Vector
 
 
@@ -48,6 +49,91 @@ def safe_id(value):
     return value[:64] or "part"
 
 
+def split_disconnected_meshes(source_objects):
+    """Split each mesh into edge-connected face components without changing the source GLB."""
+    result = []
+    for source_obj in source_objects:
+        bm = bmesh.new()
+        bm.from_mesh(source_obj.data)
+        bm.faces.ensure_lookup_table()
+        bm.faces.index_update()
+        unseen = set(bm.faces)
+        components = []
+        while unseen:
+            seed = unseen.pop()
+            stack = [seed]
+            component = {seed}
+            while stack:
+                face = stack.pop()
+                for edge in face.edges:
+                    for neighbor in edge.link_faces:
+                        if neighbor in unseen:
+                            unseen.remove(neighbor)
+                            component.add(neighbor)
+                            stack.append(neighbor)
+            components.append(sorted(face.index for face in component))
+        components.sort(key=lambda indices: indices[0] if indices else -1)
+
+        if len(components) <= 1:
+            source_obj["ella_source_object_name"] = source_obj.name
+            source_obj["ella_component_index"] = 0
+            source_obj["ella_component_count"] = max(1, len(components))
+            source_obj["ella_segmentation_method"] = (
+                "single_connected_component" if components else "source_mesh_no_faces"
+            )
+            result.append(source_obj)
+            bm.free()
+            continue
+
+        collection = source_obj.users_collection[0] if source_obj.users_collection else bpy.context.scene.collection
+        source_matrix = source_obj.matrix_world.copy()
+        source_parent = source_obj.parent
+        source_name = source_obj.name
+        source_mesh_name = source_obj.data.name
+        source_materials = list(source_obj.data.materials)
+        for component_index, face_indices in enumerate(components):
+            component_bm = bm.copy()
+            component_bm.faces.ensure_lookup_table()
+            keep = set(face_indices)
+            remove_faces = [face for face in component_bm.faces if face.index not in keep]
+            if remove_faces:
+                bmesh.ops.delete(component_bm, geom=remove_faces, context="FACES")
+            loose_edges = [edge for edge in component_bm.edges if not edge.link_faces]
+            if loose_edges:
+                bmesh.ops.delete(component_bm, geom=loose_edges, context="EDGES")
+            loose_vertices = [vertex for vertex in component_bm.verts if not vertex.link_edges]
+            if loose_vertices:
+                bmesh.ops.delete(component_bm, geom=loose_vertices, context="VERTS")
+
+            mesh_data = bpy.data.meshes.new(f"{source_mesh_name}_component_{component_index:03d}")
+            component_bm.to_mesh(mesh_data)
+            component_bm.free()
+            mesh_data.update()
+            for material in source_materials:
+                mesh_data.materials.append(material)
+
+            object_name = f"{source_name}__component_{component_index:03d}"
+            component_obj = bpy.data.objects.new(object_name, mesh_data)
+            collection.objects.link(component_obj)
+            component_obj.parent = source_parent
+            component_obj.matrix_world = source_matrix
+            component_obj["ella_source_object_name"] = source_name
+            component_obj["ella_source_mesh_name"] = source_mesh_name
+            component_obj["ella_component_index"] = component_index
+            component_obj["ella_component_count"] = len(components)
+            component_obj["ella_segmentation_method"] = "connected_face_component"
+            result.append(component_obj)
+
+        bm.free()
+        old_mesh = source_obj.data
+        bpy.data.objects.remove(source_obj, do_unlink=True)
+        if old_mesh.users == 0:
+            bpy.data.meshes.remove(old_mesh)
+
+    return sorted(result, key=lambda obj: (obj.get("ella_source_object_name", obj.name),
+                                           int(obj.get("ella_component_index", 0)), obj.name))
+
+
 def mesh_metadata(obj, index, depsgraph):
     evaluated = obj.evaluated_get(depsgraph)
     mesh = evaluated.to_mesh()
@@ -64,7 +150,11 @@ def mesh_metadata(obj, index, depsgraph):
     return {
         "part_index": index,
         "part_id": f"part_{index:03d}_{safe_id(obj.name)}",
-        "source_object_name": obj.name,
+        "source_object_name": obj.get("ella_source_object_name", obj.name),
+        "source_mesh_name": obj.get("ella_source_mesh_name", obj.data.name),
+        "component_index": int(obj.get("ella_component_index", 0)),
+        "component_count": int(obj.get("ella_component_count", 1)),
+        "segmentation_method": obj.get("ella_segmentation_method", "source_mesh_object"),
         "parent_object_name": obj.parent.name if obj.parent else None,
         "vertex_count": vertex_count,
         "polygon_count": polygon_count,
@@ -102,8 +192,9 @@ def main():
             obj.data = obj.data.copy()
     if not meshes:
         raise RuntimeError("GLB contains no mesh objects")
+    meshes = split_disconnected_meshes(meshes)
     if len(meshes) > args.max_parts:
-        raise RuntimeError(f"GLB has {len(meshes)} mesh objects; limit is {args.max_parts}")
+        raise RuntimeError(f"GLB produced {len(meshes)} mesh components; limit is {args.max_parts}")
     depsgraph = bpy.context.evaluated_depsgraph_get()
     parts = [mesh_metadata(obj, index, depsgraph) for index, obj in enumerate(meshes)]
     points = [obj.matrix_world @ Vector(corner) for obj in meshes for corner in obj.bound_box]
@@ -185,15 +276,16 @@ def main():
         "parts": parts,
         "visible_part_masks": mask_records,
         "limitations": [
-            "Parts correspond only to separate mesh objects already present in the source GLB.",
-            "A single mesh containing multiple semantic parts is not automatically segmented.",
+            "Disconnected face-connected components are split into separate dataset parts.",
+            "Components joined by shared edges remain one part even if they represent different semantic pieces.",
+            "The original GLB is never modified; component objects exist only in the temporary Blender scene.",
             "Semantic labels are intentionally empty and require human review.",
             "Masks preserve occlusion between source mesh objects; they are not amodal masks.",
             "Geometry metadata describes the imported source and does not create or modify meshes.",
         ],
     }
     (output / "parts_geometry.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Ella part dataset complete: {len(parts)} mesh parts, {len(mask_records)} masks")
+    print(f"Ella part dataset complete: {len(parts)} mesh components, {len(mask_records)} masks")
 
 
 if __name__ == "__main__":
