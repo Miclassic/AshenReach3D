@@ -68,7 +68,7 @@ class TemporalEventAnnotationTests(unittest.TestCase):
         return validate_event_annotations(self.frames, self.annotations, **kwargs)
 
     def test_clip_and_event_ids_allow_extractor_safe_slug_hyphens(self):
-        event = dict(self.event, event_id="street-side_event-001", clip_id="street-side")
+        event = dict(self.event, event_id="street-side_event-001", clip_id="street-side",\n                     evidence_frame_ids=["street-side_0000", "street-side_0001", "street-side_0002"])
         frames = [dict(row, **{"id": row["id"].replace("street", "street-side"),
                                "file": row["file"].replace("street/", "street-side/")})
                   for row in self.frame_rows]
