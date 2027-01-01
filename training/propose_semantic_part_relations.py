@@ -10,7 +10,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from propose_semantic_part_annotations import index_assets, load_qwen, parse_json, safe_path
+from propose_semantic_part_annotations import index_assets, load_qwen, parse_json
 
 MODEL_ID = "Qwen/Qwen3-VL-4B-Instruct"
 RELATIONS = {
@@ -60,7 +60,7 @@ def candidate_pairs(asset: dict, annotated_ids: set[str], limit: int = 128) -> l
     for left, right in itertools.combinations(parts, 2):
         same_source = left.get("source_object_name") == right.get("source_object_name")
         distance = pair_gap(left, right)
-        ranked.append((0 if same_source else 1, distance, left["part_id"], right["part_id"], left, right))
+        ranked.append((0 if same_source and left.get("source_object_name") else 1, distance, left["part_id"], right["part_id"], left, right))
     ranked.sort(key=lambda row: row[:4])
     return [(row[4], row[5]) for row in ranked[:limit]]
 
@@ -98,8 +98,6 @@ def make_pair_evidence(row: dict, output_path: Path) -> Path:
         magenta = Image.blend(rgb, Image.new("RGB", rgb.size, (255, 0, 190)), 0.48)
         result = Image.composite(cyan, rgb, a_on)
         result = Image.composite(magenta, result, b_on)
-        overlap = Image.composite(Image.new("RGB", rgb.size, (255, 255, 255)), result,
-                                  Image.eval(Image.new("L", rgb.size, 0), lambda _: 0))
         # Where both masks overlap, use white so the two identities are not conflated.
         from PIL import ImageChops
         both = ImageChops.multiply(a_on, b_on)
