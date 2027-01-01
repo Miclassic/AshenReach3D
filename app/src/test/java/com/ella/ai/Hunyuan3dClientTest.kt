@@ -22,7 +22,23 @@ class Hunyuan3dClientTest {
         assertEquals(256, data.getInt(9))
         assertEquals(true, data.getBoolean(10))
         assertEquals(8000, data.getInt(11))
-        assertEquals(true, data.getBoolean(12))
+        // Keep seed deterministic: upstream Space currently passes MAX_SEED=1e7
+        // (a float) to random.randint when randomize_seed=true, which can fail
+        // before GPU generation on modern Python runtimes.
+        assertEquals(false, data.getBoolean(12))
+    }
+
+    @Test fun formatsEmptyTencentQueueErrorWithTaskIdInsteadOfLiteralNull() {
+        val message = Hunyuan3dClient.formatQueueErrorMessage("null", "event-abc")
+        assertEquals(true, message.contains("data=null"))
+        assertEquals(true, message.contains("event-abc"))
+        assertEquals(false, message.endsWith("null"))
+    }
+
+    @Test fun preservesTencentQueueErrorTextWhenProvided() {
+        val message = Hunyuan3dClient.formatQueueErrorMessage('{"error":"GPU unavailable"}', "event-xyz")
+        assertEquals(true, message.contains("GPU unavailable"))
+        assertEquals(true, message.contains("event-xyz"))
     }
 
     @Test fun usesShapeGenerationApiDeclaredByTencentSpaceSource() {
