@@ -32,6 +32,7 @@ jobs:
         run: python3 -m unittest discover -s .github/ella_agent -p 'test_*.py' -v
       - name: Validate Ella AI training assets
         run: |
+          python3 -m pip install --disable-pip-version-check Pillow
           python3 -m py_compile training/prepare_ella_dataset.py training/collect_objaverse_subset.py training/inspect_ella_glb.py training/prepare_ella_multiview.py training/blender_multiview_worker.py training/mobile_budget.py training/validate_art_references.py training/prepare_video_references.py training/prepare_video_event_annotations.py training/propose_video_event_annotations.py training/propose_image_asset_annotations.py training/prepare_ella_parts.py training/blender_part_dataset_worker.py training/prepare_part_annotations.py training/propose_semantic_part_annotations.py training/propose_semantic_part_relations.py training/tests/test_propose_semantic_part_relations.py training/tests/test_prepare_part_annotations.py training/tests/test_propose_semantic_part_annotations.py training/tests/run_blender_multiview_smoke.py training/tests/run_blender_part_dataset_smoke.py training/tests/run_video_reference_smoke.py
           python3 -m unittest discover -s training/tests -p 'test_*.py' -v
           python3 - <<'PY'

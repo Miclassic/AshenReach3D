@@ -108,6 +108,51 @@ def make_pair_evidence(row: dict, output_path: Path) -> Path:
     return output_path
 
 
+
+def _evidence_slug(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value)).strip("._-")
+    return (cleaned[:64] or "item")
+
+
+def save_review_contact_sheet(evidence: list[dict], output_dir: Path,
+                              asset_id: str, part_a_id: str, part_b_id: str) -> Path:
+    """Persist source RGB and cyan/magenta pair overlays for human review."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError as exc:
+        raise RuntimeError("Pillow is required for visual review evidence") from exc
+    if not evidence:
+        raise ValueError("cannot create a review sheet without shared evidence views")
+    pair_key = "__".join(sorted((part_a_id, part_b_id)))
+    folder = output_dir / _evidence_slug(asset_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    output_path = folder / f"{_evidence_slug(pair_key)}.jpg"
+    thumb_size = (460, 330)
+    header_height, row_height = 54, 370
+    sheet = Image.new("RGB", (960, header_height + row_height * len(evidence)), "white")
+    draw = ImageDraw.Draw(sheet)
+    draw.text((16, 16), f"Asset: {asset_id} | Part A: {part_a_id} (cyan) | Part B: {part_b_id} (magenta)",
+              fill=(20, 20, 20))
+    with tempfile.TemporaryDirectory(prefix="ella-review-sheet-") as temp_dir:
+        for index, row in enumerate(evidence):
+            overlay_path = make_pair_evidence(row, Path(temp_dir) / f"overlay_{row['view']:02d}.png")
+            y = header_height + index * row_height
+            draw.text((16, y + 4), f"View {row['view']} — source RGB (left), highlighted evidence (right)",
+                      fill=(20, 20, 20))
+            with Image.open(row["rgb"]) as source, Image.open(overlay_path) as overlay:
+                source_thumb = source.convert("RGB")
+                overlay_thumb = overlay.convert("RGB")
+                source_thumb.thumbnail(thumb_size)
+                overlay_thumb.thumbnail(thumb_size)
+                left_x = 16 + (thumb_size[0] - source_thumb.width) // 2
+                right_x = 484 + (thumb_size[0] - overlay_thumb.width) // 2
+                image_y = y + 30
+                sheet.paste(source_thumb, (left_x, image_y))
+                sheet.paste(overlay_thumb, (right_x, image_y))
+    sheet.save(output_path, format="JPEG", quality=88, optimize=True)
+    return output_path
+
+
 def normalize_relation(raw: dict, part_a: dict, part_b: dict, evidence: list[dict]) -> dict | None:
     if not isinstance(raw, dict):
         return None
@@ -274,6 +319,7 @@ def main(argv=None):
     parser.add_argument("--geometry-root", type=Path, required=True)
     parser.add_argument("--annotations", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--evidence-dir", type=Path, help="directory for persistent human-review contact sheets")
     parser.add_argument("--model-id", default=MODEL_ID)
     parser.add_argument("--max-views", type=int, default=4)
     parser.add_argument("--max-pairs", type=int, default=128)
@@ -296,6 +342,7 @@ def main(argv=None):
     else:
         relations_by_asset = {row["asset_id"]: [] for row in records}
         report, completed_pairs = [], set()
+    evidence_root = args.evidence_dir or args.output.with_name(args.output.stem + "_evidence")
     model, processor = load_qwen(args.model_id)
     for record in records:
         asset = assets[record["asset_id"]]
@@ -316,25 +363,30 @@ def main(argv=None):
                 write_checkpoint(args.output, records, relations_by_asset, report, args.model_id)
                 completed_pairs.add(pair_key)
                 continue
+            evidence_file = save_review_contact_sheet(evidence, evidence_root, record["asset_id"],
+                                                       part_a["part_id"], part_b["part_id"])
             try:
                 relation, response = infer_relation(model, processor, asset, part_a, part_b,
                     labels[part_a["part_id"]], labels[part_b["part_id"]], evidence)
             except Exception as exc:
                 report.append({"asset_id": record["asset_id"], "part_a": part_a["part_id"],
-                               "part_b": part_b["part_id"], "status": "error", "error": str(exc)[:400]})
+                               "part_b": part_b["part_id"], "status": "error", "error": str(exc)[:400], "evidence_file": str(evidence_file),
+                               "evidence_view_indices": [row["view"] for row in evidence]})
                 write_checkpoint(args.output, records, relations_by_asset, report, args.model_id)
                 continue
             if relation is None:
                 report.append({"asset_id": record["asset_id"], "part_a": part_a["part_id"],
                                "part_b": part_b["part_id"], "status": "no_relation_or_invalid",
-                               "response": response[:700]})
+                               "response": response[:700], "evidence_file": str(evidence_file),
+                               "evidence_view_indices": [row["view"] for row in evidence]})
             else:
                 relations_by_asset[record["asset_id"]].append(relation)
                 report.append({"asset_id": record["asset_id"], "part_a": part_a["part_id"],
                                "part_b": part_b["part_id"], "status": "draft",
                                "predicate": relation["predicate"],
                                "subject_part_id": relation["subject_part_id"],
-                               "object_part_id": relation["object_part_id"]})
+                               "object_part_id": relation["object_part_id"], "evidence_file": str(evidence_file),
+                               "evidence_view_indices": [row["view"] for row in evidence]})
             write_checkpoint(args.output, records, relations_by_asset, report, args.model_id)
             if report[-1]["status"] != "error":
                 completed_pairs.add(pair_key)
