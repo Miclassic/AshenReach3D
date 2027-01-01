@@ -3,6 +3,10 @@ package com.ella.ai
 import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -111,11 +115,15 @@ class MainActivity : Activity() {
     private lateinit var chatScroll: ScrollView
     private var pending = JSONArray()
     private var visualCapture: Bitmap? = null
+    @Volatile private var imageDecodeInProgress = false
     /** One-shot internal routing override: the automatic viewport review is read-only. */
     @Volatile private var nextRequestIsVisualReview = false
     private var imageAttachmentButton: TextView? = null
     private val imagePickerRequestCode = 9412
     private val learningImportRequestCode = 9413
+    private val legacyStoragePermissionRequestCode = 9414
+    private var pendingHunyuanPrompt: String? = null
+    private var pendingHunyuanBitmap: Bitmap? = null
     private val progressHandler by lazy { android.os.Handler(mainLooper) }
     private var activityResumed = false
     private var lastAutonomousProgress = ""
@@ -1183,6 +1191,255 @@ class MainActivity : Activity() {
         throw IllegalStateException("Не удалось открыть файл изображения (${uri.scheme}, $provider). $failureDetails")
     }
 
+    private fun isExplicitHunyuan3dRequest(prompt: String): Boolean {
+        val asksForModel = Regex("(?iu)(?:\\b3d\\b|\\bglb\\b|\\bgltf\\b|тр[её]хмерн\\w*|3д[- ]модел\\w*|\\bмодел\\w*)").containsMatchIn(prompt)
+        val asksToCreate = Regex("(?iu)\\b(?:создай|сделай|сгенерируй|построй|смоделируй|преобразуй|получи|generate|create|make|build)\\b").containsMatchIn(prompt)
+        return asksForModel && asksToCreate
+    }
+
+
+    /**
+     * Publish the private recovery copy to the user's public Downloads/Ella folder.
+     * Android 10+ uses MediaStore and does not require broad storage permission.
+     */
+    private fun publishGlbToDownloads(source: java.io.File): Uri {
+        require(source.isFile && source.length() > 0L) { "Исходный GLB для экспорта отсутствует или пуст." }
+        val displayName = source.name
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "model/gltf-binary")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Ella")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Android не создал файл в «Загрузки/Ella».")
+            try {
+                contentResolver.openOutputStream(uri, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Не удалось открыть файл GLB для записи.")
+                val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                check(contentResolver.update(uri, published, null, null) == 1) {
+                    "GLB записан, но Android не смог опубликовать его в «Загрузки/Ella»."
+                }
+                return uri
+            } catch (error: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw error
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val folder = java.io.File(downloads, "Ella")
+        check(folder.exists() || folder.mkdirs()) { "Не удалось создать папку «Загрузки/Ella»." }
+        val target = java.io.File(folder, displayName)
+        val temporary = java.io.File(folder, displayName + ".tmp")
+        try {
+            source.inputStream().use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
+            check(temporary.renameTo(target)) { "Не удалось завершить сохранение GLB в «Загрузки/Ella»." }
+            return Uri.fromFile(target)
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        }
+    }
+
+    private fun showGlbExported(uri: Uri, displayName: String) {
+        addMessage("Ella", "Исходная 3D-модель сохранена в «Загрузки/Ella/$displayName». Её можно прикрепить к сообщению или отправить через кнопку ниже.")
+        if (uri.scheme == "content") {
+            val share = Button(this).apply {
+                text = "Поделиться исходным GLB"
+                setOnClickListener {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "model/gltf-binary"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try { startActivity(Intent.createChooser(send, "Передать исходную 3D-модель")) }
+                    catch (error: Exception) {
+                        Toast.makeText(this@MainActivity, "Не удалось открыть меню отправки: ${error.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            log.addView(share, LinearLayout.LayoutParams(-1, -2).apply {
+                leftMargin = dp(42); rightMargin = dp(8); bottomMargin = dp(8)
+            })
+        }
+        Toast.makeText(this, "GLB сохранён: Загрузки/Ella/$displayName", Toast.LENGTH_LONG).show()
+    }
+
+    private fun startHunyuanImageTo3d(prompt: String, bitmap: Bitmap) {
+        if (android.os.Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            pendingHunyuanPrompt = prompt
+            pendingHunyuanBitmap = bitmap
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), legacyStoragePermissionRequestCode)
+            addMessage("Ella", "Для сохранения GLB в общую папку «Загрузки/Ella» Android запросит разрешение на запись файлов.")
+            return
+        }
+        val token = prefs.getString("huggingface_token", "").orEmpty().trim()
+        if (token.isBlank()) {
+            addMessage("Ella", "Для генерации 3D по изображению добавь Hugging Face token в «Настройки». Нужна роль Read; не отправляй токен в чат.")
+            status.text = "Не настроен Hugging Face token"
+            return
+        }
+        val groqKey = resolvedGroqApiKey()
+        val openRouterKey = resolvedOpenRouterApiKey()
+        if (groqKey.isBlank() && openRouterKey.isBlank()) {
+            addMessage("Ella", "Для распознавания отдельных деталей и художественной отделки добавь Groq или OpenRouter API key в настройки. Сам PNG пока не отправляю, чтобы не расходовать квоту Hunyuan без полного конвейера.")
+            status.text = "Не настроен провайдер визуального анализа"
+            return
+        }
+        if (!requestInFlight.compareAndSet(false, true)) return
+        input.setText("")
+        visualCapture = null
+        addMessage("Ты", prompt)
+        startLiveActivity("Элла создаёт редактируемую 3D-модель", "PNG → Hunyuan3D → P3-SAM → распознавание деталей → художественная отделка.")
+        appendLiveActivityLog("СТАРТ", "Запущен полный конвейер изображения в редактируемую модель.")
+        appendLiveActivityLog("БЕЗОПАСНОСТЬ", "HF token берётся из EncryptedSharedPreferences; секреты не выводятся в журнал.")
+        status.text = "Ella · подготовка PNG"
+        worker.execute {
+            var preview: Bitmap? = null
+            var faceFile: java.io.File? = null
+            var generatedGlbFile: java.io.File? = null
+            try {
+                val png = ByteArrayOutputStream().use { output ->
+                    require(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Не удалось подготовить PNG" }
+                    output.toByteArray()
+                }
+                val progress: (Hunyuan3dClient.Progress) -> Unit = { item ->
+                    runOnUiThread {
+                        val title = when (item.stage) {
+                            "UPLOAD" -> "Загружаю PNG в Hugging Face"
+                            "QUEUE" -> "Ожидаю очередь Hunyuan3D"
+                            "GENERATING" -> "Hunyuan3D строит геометрию"
+                            "DOWNLOAD" -> "Получаю исходный GLB"
+                            "VALIDATED" -> "Проверяю исходную геометрию"
+                            "PART_DISCOVERY" -> "Проверяю API P3-SAM"
+                            "PART_UPLOAD" -> "Загружаю GLB в Hunyuan3D-Part"
+                            "P3SAM_QUEUE" -> "Ожидаю очередь P3-SAM"
+                            "P3SAM_RUNNING" -> "P3-SAM выделяет смысловые части"
+                            "P3SAM_DOWNLOAD" -> "Получаю разметку граней"
+                            "P3SAM_READY" -> "Сегментация готова"
+                            "ART" -> "Groq/OpenRouter распознаёт детали"
+                            "STYLE" -> "Ella применяет художественный план"
+                            else -> "Ella · " + item.stage
+                        }
+                        updateLiveActivity(title, item.detail)
+                        appendLiveActivityLog(item.stage, item.detail)
+                        status.text = title
+                    }
+                }
+                val glb = Hunyuan3dClient.generate(png, token, progress)
+                Hunyuan3dClient.validateGlb(glb)
+                val folder = java.io.File(cacheDir, "hunyuan3d").apply { if (!exists()) mkdirs() }
+                val target = java.io.File(folder, "generated_" + System.currentTimeMillis() + ".glb")
+                val temporary = java.io.File(folder, target.name + ".tmp")
+                temporary.writeBytes(glb)
+                require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище." }
+                generatedGlbFile = target
+                val publicGlbUri = publishGlbToDownloads(target)
+                runOnUiThread {
+                    appendLiveActivityLog("ЭКСПОРТ GLB", "Исходный GLB опубликован в общей папке «Загрузки/Ella/" + target.name + "»; приватная резервная копия сохранена.")
+                    showGlbExported(publicGlbUri, target.name)
+                }
+                runOnUiThread { appendLiveActivityLog("РЕЗЕРВНАЯ КОПИЯ", "Приватная резервная копия исходного GLB сохранена: " + target.name + ".") }
+                val glbAnalysis = GlbImporter.analyze(glb)
+                runOnUiThread { appendLiveActivityLog("GLB ANALYSIS", glbAnalysis.diagnosticText()) }
+                val runtime = Runtime.getRuntime()
+                val heapBeforeRead = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
+                runOnUiThread {
+                    updateLiveActivity("Разбираю геометрию", "Декодирую вершины, нормали и индексы GLB.")
+                    status.text = "Ella · разбор геометрии"
+                    appendLiveActivityLog("GLB READ START", "Начинаю разбор вершин, нормалей и индексов. Heap=" +
+                        heapBeforeRead + "/" + (runtime.maxMemory() / (1024L * 1024L)) + " МБ.")
+                }
+                var originalParts = GlbImporter.read(glb, preserveSourceMesh = false)
+                val heapAfterRead = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
+                val originalTriangles = originalParts.sumOf { it.mesh.triangleCount }
+                val degenerateTriangles = originalParts.sumOf { it.mesh.degenerateTriangleCount() }
+                runOnUiThread {
+                    updateLiveActivity("Геометрия разобрана", "Примитивов=" + originalParts.size +
+                        ", треугольников=" + originalTriangles + ". Готовлю сегментацию.")
+                    status.text = "Ella · геометрия разобрана"
+                    appendLiveActivityLog("GLB READ COMPLETE", "Разбор завершён: примитивов=" + originalParts.size +
+                        ", треугольников=" + originalTriangles + ", граней с нулевой площадью=" + degenerateTriangles +
+                        " (сохранены без удаления); heap=" + heapAfterRead + "/" +
+                        (runtime.maxMemory() / (1024L * 1024L)) + " МБ.")
+                }
+
+                runOnUiThread {
+                    updateLiveActivity("Запускаю P3-SAM", "Передаю исходный GLB на выделение смысловых частей.")
+                    status.text = "Ella · сегментация модели"
+                    appendLiveActivityLog("P3-SAM START", "Передаю исходный GLB на выделение смысловых частей.")
+                }
+                val segmentation = Hunyuan3dPartClient.segment(glb, token, progress)
+                runOnUiThread { appendLiveActivityLog("P3-SAM COMPLETE", "Разметка получена: граней=" + segmentation.faceIds.size + ".") }
+                runOnUiThread {
+                    updateLiveActivity("Разделяю модель на детали", "Применяю разметку P3-SAM к треугольникам.")
+                    status.text = "Ella · разделение на детали"
+                }
+                val segments = MeshSemanticSegmenter.split(originalParts, segmentation.faceIds)
+                // The segmented meshes now own the geometry needed downstream; release the
+                // original full-resolution part buffers before preview and vision processing.
+                originalParts = emptyList()
+                require(segments.size <= 256) { "После сегментации количество деталей превышает лимит Studio." }
+                require(segments.sumOf { it.triangleCount } == segmentation.segmentedFaceCount) {
+                    "Не все размеченные P3-SAM треугольники попали в редактируемые детали."
+                }
+                runOnUiThread {
+                    appendLiveActivityLog("СЕГМЕНТАЦИЯ", "Получено самостоятельных деталей=" + segments.size +
+                        "; треугольников в них=" + segments.sumOf { it.triangleCount } + ".")
+                }
+
+                preview = HunyuanArtPreview.render(segments)
+                progress(Hunyuan3dClient.Progress("ART", "Отправляю исходный PNG и цветное многовидовое превью сегментов с ID; исходный GLB не передаётся внешней vision-модели."))
+                val plan = HunyuanArtDirector.analyze(prompt, bitmap, preview!!, segments, groqKey, openRouterKey)
+                val manifest = HunyuanArtDirector.toManifest(plan)
+                require(manifest.getJSONArray("parts").length() == segments.size) {
+                    "Художественный план не содержит отдельного назначения для каждой части."
+                }
+                progress(Hunyuan3dClient.Progress("STYLE", "Получен план для " + plan.parts.size + " деталей от " + plan.provider +
+                    "; применяю его к отдельным mesh-объектам Ella Studio."))
+
+                faceFile = java.io.File(folder, target.name + ".faces")
+                val faceBytes = java.nio.ByteBuffer.allocate(segmentation.faceIds.size * 4)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                segmentation.faceIds.forEach { faceBytes.putInt(it) }
+                faceFile.writeBytes(faceBytes.array())
+                val manifestJson = manifest.toString()
+                runOnUiThread {
+                    saveConversationTurn(prompt, "Hunyuan3D создал GLB; P3-SAM выделил " + segments.size +
+                        " редактируемых частей, " + plan.provider + " распознал их и сформировал индивидуальный художественный план. Передаю модель и план в Ella Studio.")
+                    appendLiveActivityLog("ХУДОЖЕСТВЕННЫЙ ПЛАН", "Провайдер=" + plan.provider + " · стиль=" +
+                        HunyuanArtDirector.STYLE_SUFFIX + " · деталей=" + plan.parts.size + ".")
+                    finishLiveActivity(true, "Геометрия создана, сегменты проверены, художественный план готов. Передаю отдельные детали в Studio для применения.", "SENT")
+                    appendLiveActivityLog("ИМПОРТ", "Передаю GLB, face labels и per-part art manifest; существующая сцена не очищается.")
+                    status.text = "Модель готова · передаю детали в Studio"
+                    startActivity(Intent(this, EngineStudioActivity::class.java)
+                        .putExtra("ella_import_glb_path", target.absolutePath)
+                        .putExtra("ella_import_face_ids_path", faceFile?.absolutePath)
+                        .putExtra("ella_import_part_plan_json", manifestJson))
+                }
+            } catch (error: Exception) {
+                val reason = error.message ?: error.javaClass.simpleName
+                runOnUiThread {
+                    finishLiveActivity(false, "Полный конвейер не завершён: " + reason)
+                    appendLiveActivityLog("ОШИБКА IMAGE-TO-3D", reason, true)
+                    addMessage("Ella", "Не удалось завершить создание редактируемой модели: " + reason +
+                        (generatedGlbFile?.let { " Исходный GLB сохранён в приватном кэше: " + it.name + "." } ?: "") +
+                        " Существующая сцена не изменялась.")
+                    status.text = "Ella · ошибка конвейера"
+                }
+            } finally {
+                preview?.takeIf { !it.isRecycled }?.recycle()
+                if (!bitmap.isRecycled) bitmap.recycle()
+                requestInFlight.set(false)
+            }
+        }
+    }
+
     private fun openImagePicker() {
         if (requestInFlight.get()) {
             Toast.makeText(this, "Дождись завершения текущего запроса", Toast.LENGTH_SHORT).show()
@@ -1198,6 +1455,21 @@ class MainActivity : Activity() {
         } catch (error: Exception) {
             val reason = error.message ?: "ошибка"
             Toast.makeText(this, "Не удалось открыть выбор изображений: $reason", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == legacyStoragePermissionRequestCode) {
+            val prompt = pendingHunyuanPrompt
+            val bitmap = pendingHunyuanBitmap
+            pendingHunyuanPrompt = null
+            pendingHunyuanBitmap = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && prompt != null && bitmap != null) {
+                startHunyuanImageTo3d(prompt, bitmap)
+            } else {
+                addMessage("Ella", "Без разрешения Android не может сохранить GLB в общую папку «Загрузки». Генерация не запускалась.")
+            }
         }
     }
 
@@ -1263,6 +1535,7 @@ class MainActivity : Activity() {
             } catch (_: IllegalArgumentException) {
             }
         }
+        imageDecodeInProgress = true
         worker.execute {
             var decoded: Bitmap? = null
             try {
@@ -1300,6 +1573,7 @@ class MainActivity : Activity() {
                 }
             } finally {
                 decoded?.takeIf { !it.isRecycled }?.recycle()
+                runOnUiThread { imageDecodeInProgress = false }
             }
         }
     }
@@ -1313,7 +1587,19 @@ class MainActivity : Activity() {
             appendLiveActivityLog("СИСТЕМА", "Предыдущий запрос ещё выполняется. Дождись его завершения.")
             return
         }
+        if (imageDecodeInProgress) {
+            appendLiveActivityLog("ВЛОЖЕНИЕ", "Изображение ещё загружается и декодируется. Запрос не отправлен.")
+            Toast.makeText(this, "Подожди завершения загрузки изображения", Toast.LENGTH_SHORT).show()
+            return
+        }
         val imageForRequest = visualCapture
+        if (imageForRequest == null && ImageSceneActionPolicy.requiresAttachedImage(prompt)) {
+            val message = "Я не получила изображение вместе с сообщением. Прикрепи его кнопкой изображения и дождись отметки ✓, затем отправь запрос ещё раз. Пока изображение не прикреплено, я не буду отправлять текстовый запрос или делать вид, что вижу референс."
+            appendLiveActivityLog("ОШИБКА ВЛОЖЕНИЯ", "Запрос требует изображение, но visualCapture пуст. Вызов моделей и генерация сцены отменены.", true)
+            addMessage("Ella", message)
+            status.text = "Ожидается изображение"
+            return
+        }
         val isInternalVisualReview = nextRequestIsVisualReview
         nextRequestIsVisualReview = false
         // Keep one authoritative mode for prompt construction, provider instructions,
@@ -1338,6 +1624,11 @@ class MainActivity : Activity() {
             }
             addMessage("Ella", response)
             status.text = if (stored) "Знание сохранено локально" else "Ошибка сохранения памяти"
+            return
+        }
+
+        if (imageForRequest != null && isExplicitHunyuan3dRequest(prompt)) {
+            startHunyuanImageTo3d(prompt, imageForRequest)
             return
         }
 
@@ -2951,22 +3242,29 @@ class MainActivity : Activity() {
             inputType = 129
             setText(prefs.getString("github_token", ""))
         }
-        box.addView(TextView(this).apply { text = "Ключи Groq и OpenRouter хранятся в зашифрованном хранилище Android. Достаточно одного ключа; при наличии обоих диспетчер учитывает доступный остаток токенов и временные ограничения каждого провайдера. GitHub-токен хранится отдельно и зашифрованно. Не отправляй ключи в чат." })
+        val huggingFaceToken = EditText(this).apply {
+            hint = "Hugging Face token (hf_...) · роль Read"
+            inputType = 129
+            setText(prefs.getString("huggingface_token", ""))
+        }
+        box.addView(TextView(this).apply { text = "Ключи Groq, OpenRouter, GitHub и Hugging Face хранятся в зашифрованном хранилище Android. Hugging Face используется для генерации GLB через Tencent Hunyuan3D-2 Space; достаточно роли Read. Перед использованием соблюдай лицензию Hunyuan3D, включая её территориальные и некоммерческие ограничения. Не отправляй ключи в чат." })
         val eventSounds = CheckBox(this).apply {
             text = "Звуковые события (старт, этапы, ошибки, завершение)"
             isChecked = prefs.getBoolean("event_sounds", true)
         }
-        box.addView(groqKey); box.addView(openRouterKey); box.addView(modelInfo); box.addView(githubToken); box.addView(eventSounds)
+        box.addView(groqKey); box.addView(openRouterKey); box.addView(modelInfo); box.addView(githubToken); box.addView(huggingFaceToken); box.addView(eventSounds)
         android.app.AlertDialog.Builder(this).setTitle("Настройки Ella").setView(box)
             .setPositiveButton("Сохранить") { _, _ ->
                 val groqValue = groqKey.text.toString().trim()
                 val openRouterValue = openRouterKey.text.toString().trim()
-                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putBoolean("event_sounds", eventSounds.isChecked).apply()
+                val huggingFaceValue = huggingFaceToken.text.toString().trim()
+                prefs.edit().putString("groq_api_key", groqValue).putString("openrouter_api_key", openRouterValue).remove("api_key").putString("model", "openrouter/free").putString("github_token", githubToken.text.toString().trim()).putString("huggingface_token", huggingFaceValue).putBoolean("event_sounds", eventSounds.isChecked).apply()
                 status.text = when {
                     groqValue.isNotBlank() && openRouterValue.isNotBlank() -> "Groq + OpenRouter сохранены · резервирование включено"
                     groqValue.isNotBlank() -> "Ключ Groq сохранён на устройстве"
                     openRouterValue.isNotBlank() -> "Ключ OpenRouter сохранён на устройстве"
-                    else -> "Добавь ключ Groq или OpenRouter для подключения ИИ"
+                    huggingFaceValue.isNotBlank() -> "Hugging Face token сохранён · для распознавания деталей добавь Groq/OpenRouter"
+                    else -> "Добавь ключ Groq/OpenRouter или Hugging Face для нужных функций"
                 }
             }.setNegativeButton("Отмена", null).show()
     }

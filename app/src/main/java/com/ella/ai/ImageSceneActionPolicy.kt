@@ -11,6 +11,15 @@ object ImageSceneActionPolicy {
 
     fun isModelingPrompt(prompt: String): Boolean = modelingIntent.containsMatchIn(prompt)
 
+    private val attachedImageReferenceIntent = Regex(
+        "(?iu)(?:по\\s+(?:этому\\s+)?(?:изображени[юя]|фото(?:графи[июя])?)|из\\s+(?:этого\\s+)?(?:изображени[яе]|фото(?:графи[и])?)|на\\s+этом\\s+изображени[и]|прикрепл[её]нн[а-яё]*\\s+(?:изображени[ея]|фото)|from\\s+(?:this\\s+)?(?:image|photo)|using\\s+(?:this\\s+)?(?:image|photo))"
+    )
+
+    /** A text-only request must not be sent when it explicitly depends on an image
+     * that is not attached to the current chat request. */
+    fun requiresAttachedImage(prompt: String): Boolean =
+        isModelingPrompt(prompt) && attachedImageReferenceIntent.containsMatchIn(prompt)
+
     private val visualReviewIntent = Regex(
         "(?iu)(визуальн[а-яё]*\\s+провер[а-яё]*\\s+сцен|проверь[а-яё]*\\s+сцен[а-яё]*.*(?:кадр|viewport|изображен)|visual\\s+review|review\\s+(?:the\\s+)?scene)"
     )
