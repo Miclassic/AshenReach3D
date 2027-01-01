@@ -47,8 +47,11 @@ object GlbImporter {
                 "максимальный accessor #" + largest.index + ": count=" + largest.count +
                     ", type=" + largest.type + ", componentType=" + largest.componentType + ", назначение=" + usage
             }
-            val overLimit = accessors.filter { it.count > 1_000_000 }
-            val overText = if (overLimit.isEmpty()) "accessor count выше 1 000 000 нет" else
+            val overLimit = accessors.filter { item ->
+                val isIndexData = item.uses.any { it.endsWith("INDICES") }
+                item.count > if (isIndexData) 2_000_000 else 1_000_000
+            }
+            val overText = if (overLimit.isEmpty()) "accessor count в пределах безопасных лимитов" else
                 overLimit.joinToString("; ") { item ->
                     val usage = item.uses.joinToString().ifBlank { "неизвестное назначение" }
                     "#" + item.index + " count=" + item.count + " (" + usage + ")"
