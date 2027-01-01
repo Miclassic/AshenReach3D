@@ -150,13 +150,17 @@ class ProceduralModelingTest {
         } catch (_: IllegalStateException) { }
     }
 
-    @Test fun meshValidationRejectsZeroAreaTriangles() {
+    @Test fun meshValidationKeepsZeroAreaTrianglesAsNonFatalGeometryDiagnostics() {
         val mesh = MeshData(
-            name = "invalid",
+            name = "zero-area",
             positions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 2f, 0f, 0f),
             indices = listOf(0, 1, 2)
         )
-        assertTrue(mesh.validate().any { it.contains("degenerate") })
+        assertEquals(1, mesh.degenerateTriangleCount())
+        assertTrue(mesh.validate().isEmpty())
+        val quality = MeshQualityAnalyzer.inspect(mesh)
+        assertEquals(1, quality.degenerateTriangles)
+        assertFalse(quality.isUsable)
     }
 
     @Test fun roundedBoxNormalsPointOutwardAndUvsAreComplete() {
