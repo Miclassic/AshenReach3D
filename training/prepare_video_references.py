@@ -151,6 +151,7 @@ def extract_video_references(
             "sha256": sha256_file(frame_path),
             "video_source_file": video.name,
             "video_sha256": video_hash,
+            "video_duration_seconds": round(duration, 3),
             "timestamp_seconds": timestamp,
         }
         if license_url:
