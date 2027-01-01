@@ -72,7 +72,8 @@ def normalize_candidates(raw_events, clip_id, clip_frames, annotator):
     hashes = {str(frame.get("video_sha256", "")).lower() for frame in clip_frames}
     if len(hashes) != 1 or not re.fullmatch(r"[0-9a-f]{64}", video_hash):
         raise ValueError(f"clip {clip_id}: invalid or inconsistent video_sha256 in frame manifest")
-    durations = {float(frame["video_duration_seconds"]) for frame in clip_frames\n                 if frame.get("video_duration_seconds") is not None}
+    durations = {float(frame["video_duration_seconds"]) for frame in clip_frames
+                 if frame.get("video_duration_seconds") is not None}
     if len(durations) > 1 or any(not math.isfinite(value) or value <= 0 for value in durations):
         raise ValueError(f"clip {clip_id}: inconsistent source video duration metadata")
     duration_limit = next(iter(durations)) if durations else math.inf
