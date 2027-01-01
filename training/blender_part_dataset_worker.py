@@ -30,6 +30,25 @@ def look_at(obj, target):
     obj.rotation_euler = (Vector(target) - obj.location).to_track_quat("-Z", "Y").to_euler()
 
 
+def add_rgb_lighting(scene, center, diagonal):
+    """Add broad neutral studio lighting so source materials remain readable."""
+    scene.world.color = (0.18, 0.18, 0.18)
+    positions = (
+        Vector((1.0, -1.5, 1.8)),
+        Vector((-1.5, -0.5, 0.8)),
+        Vector((0.2, 1.6, 1.2)),
+    )
+    for index, direction in enumerate(positions):
+        data = bpy.data.lights.new(f"EllaPartFill{index}", type="AREA")
+        data.energy = 1200.0 * max(diagonal, 0.1)
+        data.shape = "DISK"
+        data.size = max(diagonal * 1.4, 0.5)
+        light = bpy.data.objects.new(f"EllaPartFill{index}", data)
+        scene.collection.objects.link(light)
+        light.location = center + direction.normalized() * diagonal * 1.8
+        look_at(light, center)
+
+
 def emission(name, color):
     material = bpy.data.materials.new(name)
     material.diffuse_color = (*color, 1.0)
@@ -233,7 +252,28 @@ def main():
     original_indices = {obj.name: [poly.material_index for poly in obj.data.polygons] for obj in meshes}
     original_world = scene.world.color[:]
     mask_records = []
+    rgb_records = []
     try:
+        add_rgb_lighting(scene, center, diagonal)
+        # Capture the original textured/material appearance from exactly the same
+        # cameras used for masks. These aligned RGB views let the vision model
+        # identify what each highlighted component actually is.
+        scene.render.image_settings.color_mode = "RGBA"
+        rgb_dir = output / "views_rgb"
+        rgb_dir.mkdir(parents=True, exist_ok=True)
+        for view_index in range(args.views):
+            angle = 2.0 * math.pi * view_index / args.views
+            direction = Vector((math.cos(angle), math.sin(angle), 0.35)).normalized()
+            camera.location = center + direction * diagonal * 2.6
+            look_at(camera, center)
+            scene.render.filepath = str(rgb_dir / f"view_{view_index:02d}.png")
+            bpy.ops.render.render(write_still=True)
+            rgb_records.append({
+                "view_index": view_index,
+                "file": (Path("views_rgb") / f"view_{view_index:02d}.png").as_posix(),
+            })
+
+        scene.render.image_settings.color_mode = "BW"
         for view_index in range(args.views):
             angle = 2.0 * math.pi * view_index / args.views
             direction = Vector((math.cos(angle), math.sin(angle), 0.35)).normalized()
@@ -277,6 +317,7 @@ def main():
         "resolution": args.resolution,
         "part_count": len(parts),
         "parts": parts,
+        "rgb_views": rgb_records,
         "visible_part_masks": mask_records,
         "limitations": [
             "Disconnected face-connected components are split into separate dataset parts.",
