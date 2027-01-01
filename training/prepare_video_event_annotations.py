@@ -52,7 +52,11 @@ def validate_event_annotations(
     frames_by_clip = {}
     for line_no, frame in enumerate(frames, 1):
         frame_id = _required_text(frame, "id", line_no)
-        clip_id = _required_text(frame, "video_source_file", line_no)
+        file_value = _required_text(frame, "file", line_no)
+        file_parts = Path(file_value).parts
+        if len(file_parts) < 2 or Path(file_value).is_absolute() or ".." in file_parts:
+            raise ValueError(f"frame {frame_id}: file must be a relative clip/frame path")
+        clip_id = file_parts[0]
         timestamp = frame.get("timestamp_seconds")
         if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool):
             raise ValueError(f"frame {frame_id}: timestamp_seconds must be numeric")
@@ -71,10 +75,11 @@ def validate_event_annotations(
             raise ValueError(f"line {line_no}: duplicate event_id {event_id}")
         seen_events.add(event_id)
 
-        clip_file = _required_text(event, "video_source_file", line_no)
-        clip_frames = frames_by_clip.get(clip_file, [])
+        clip_id = _required_text(event, "clip_id", line_no)
+        clip_frames = frames_by_clip.get(clip_id, [])
         if not clip_frames:
-            raise ValueError(f"line {line_no}: no extracted frames found for {clip_file}")
+            raise ValueError(f"line {line_no}: no extracted frames found for clip {clip_id}")
+        clip_file = str(clip_frames[0].get("video_source_file", ""))
         video_hash = _required_text(event, "video_sha256", line_no).lower()
         known_hashes = {str(frame.get("video_sha256", "")).lower() for frame in clip_frames}
         if video_hash not in known_hashes or len(video_hash) != 64:
@@ -141,6 +146,7 @@ def validate_event_annotations(
             "format": "ella_temporal_event",
             "version": 1,
             "event_id": event_id,
+            "clip_id": clip_id,
             "video_source_file": clip_file,
             "video_sha256": video_hash,
             "start_seconds": round(float(start), 3),
