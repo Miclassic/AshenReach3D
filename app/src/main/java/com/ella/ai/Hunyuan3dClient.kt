@@ -272,21 +272,30 @@ internal object Hunyuan3dClient {
         return file
     }
 
-    private fun downloadOutput(file: JSONObject, token: String): ByteArray {
-        val suppliedUrl = file.optString("url")
+    internal fun downloadEndpoint(file: JSONObject): String {
         val path = file.optString("path")
-        val target = when {
-            suppliedUrl.startsWith("https://") -> suppliedUrl
-            suppliedUrl.startsWith("/") -> "$BASE_URL$suppliedUrl"
-            path.isNotBlank() -> fileEndpoint(path)
-            else -> throw IllegalStateException("Неизвестный адрес GLB")
+        // FileData.path is the canonical server-side path. Prefer it over url:
+        // some Space responses incorrectly prefix the relative URL with /call/shape/.
+        val target = if (path.isNotBlank()) {
+            fileEndpoint(path)
+        } else {
+            val suppliedUrl = file.optString("url")
+            when {
+                suppliedUrl.startsWith("https://") -> suppliedUrl
+                suppliedUrl.startsWith("/") -> "$BASE_URL$suppliedUrl"
+                else -> throw IllegalStateException("Неизвестный адрес GLB")
+            }
         }
         val parsedTarget = URL(target)
-        require(parsedTarget.protocol == "https" && parsedTarget.host == URL(BASE_URL).host) {
-            "Hugging Face вернул недоверенный адрес файла; загрузка остановлена"
+        require(parsedTarget.protocol == "https" && parsedTarget.host == URL(BASE_URL).host &&
+            parsedTarget.path.startsWith("/file=")) {
+            "Hugging Face вернул недопустимый маршрут файла; ожидается /file=…"
         }
-        return requestBytes(target, token, MAX_GLB_BYTES)
+        return target
     }
+
+    private fun downloadOutput(file: JSONObject, token: String): ByteArray =
+        requestBytes(downloadEndpoint(file), token, MAX_GLB_BYTES)
 
     private fun request(
         url: String,
