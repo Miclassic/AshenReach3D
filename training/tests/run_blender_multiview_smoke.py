@@ -77,7 +77,7 @@ def main() -> int:
         output = root / "rendered"
         write_triangle_glb(source)
         command = [
-            blender, "--background", "--factory-startup", "--python", str(WORKER),
+            blender, "--background", "--factory-startup", "--python-use-system-env", "--python", str(WORKER),
             "--", "--input", str(source), "--output", str(output),
             "--views", "4", "--resolution", "128"
         ]
