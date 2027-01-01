@@ -73,11 +73,11 @@ internal object Hunyuan3dClient {
     internal fun formatQueueErrorMessage(raw: String, eventId: String): String {
         val detail = raw.trim()
         val diagnostic = if (detail.isBlank() || detail == "null") {
-            "Space прислал событие error без текста (data=null); сервер не передал traceback. ID задачи: $eventId."
+            "Space прислал событие error без текста (data=null); сервер не передал traceback."
         } else {
-            detail.take(700)
+            detail.take(600)
         }
-        return "Генерация Tencent завершилась ошибкой: $diagnostic"
+        return "Генерация Tencent завершилась ошибкой: $diagnostic ID задачи: $eventId."
     }
 
     internal fun uploadEndpoint(): String = uploadEndpoints().first()
