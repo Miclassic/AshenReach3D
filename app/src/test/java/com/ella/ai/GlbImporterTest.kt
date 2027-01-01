@@ -110,6 +110,35 @@ class GlbImporterTest {
         assertTrue(part.single().mesh.validate().isEmpty())
     }
 
+
+    @Test fun analyzesGlbAccessorsWithoutDecodingBinaryPayload() {
+        val analysis = GlbImporter.analyze(fixture())
+        assertEquals(1, analysis.meshCount)
+        assertEquals(1, analysis.primitiveCount)
+        assertEquals(1L, analysis.triangleCount)
+        assertEquals(3, analysis.accessors[0].count)
+        assertTrue(analysis.accessors[0].uses.any { it.endsWith("POSITION") })
+        assertTrue(analysis.accessors[1].uses.any { it.endsWith("INDICES") })
+        assertTrue(analysis.diagnosticText().contains("accessor count выше 1 000 000 нет"))
+    }
+
+    @Test fun reportsOversizedAccessorCountAndItsSemantic() {
+        val json = """{"asset":{"version":"2.0"},"accessors":[{"componentType":5126,"count":1000001,"type":"VEC3"},{"componentType":5125,"count":3000003,"type":"SCALAR"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}]}"""
+        val jsonBytes = json.toByteArray(Charsets.UTF_8)
+        val jsonLength = (jsonBytes.size + 3) and -4
+        val out = ByteArrayOutputStream()
+        fun intLE(value: Int) { out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()) }
+        intLE(0x46546C67); intLE(2); intLE(12 + 8 + jsonLength)
+        intLE(jsonLength); intLE(0x4E4F534A); out.write(jsonBytes)
+        repeat(jsonLength - jsonBytes.size) { out.write(0x20) }
+        val analysis = GlbImporter.analyze(out.toByteArray())
+        assertEquals(1000001, analysis.accessors[0].count)
+        assertTrue(analysis.accessors[0].uses.any { it.endsWith("POSITION") })
+        assertTrue(analysis.accessors[1].uses.any { it.endsWith("INDICES") })
+        assertTrue(analysis.diagnosticText().contains("#0 count=1000001"))
+        assertTrue(analysis.diagnosticText().contains("#1 count=3000003"))
+    }
+
     @Test fun rejectsNonGlbInput() {
         try {
             GlbImporter.read(byteArrayOf(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20))
