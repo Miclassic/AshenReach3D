@@ -69,7 +69,7 @@ def write_disconnected_mesh_glb(path: Path) -> None:
     }
     encoded = json.dumps(document, separators=(",", ":")).encode()
     encoded += b" " * ((4 - len(encoded) % 4) % 4)
-    binary += b"\\0" * ((4 - len(binary) % 4) % 4)
+    binary += b"\0" * ((4 - len(binary) % 4) % 4)
     total = 12 + 8 + len(encoded) + 8 + len(binary)
     path.write_bytes(
         struct.pack("<4sII", b"glTF", 2, total)
