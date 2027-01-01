@@ -153,6 +153,7 @@ def load_qwen(model_id=MODEL_ID, load_in_4bit=True):
 def propose_image(model, processor, image_path: Path, reference_id: str, model_id: str):
     try:
         from PIL import Image
+        from qwen_vl_utils import process_vision_info
     except ImportError as exc:
         raise RuntimeError("Install pillow first") from exc
     image_path = image_path.resolve()
