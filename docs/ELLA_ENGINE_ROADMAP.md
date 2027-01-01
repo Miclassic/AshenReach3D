@@ -59,6 +59,21 @@
 
 **Gate:** короткая 10–20-секундная сцена с двумя камерами, анимацией, светом, эффектом и звуком; экспортируемый ролик воспроизводится и соответствует preview.
 
+
+### Stage 5A — Ella Audio Studio (cinematic-quality audio)
+
+Audio is a first-class production subsystem, not a low-priority effect layer. The target is convincing cinematic sound, not merely technically valid generated audio.
+
+- **Russian voice acting:** natural, expressive speech with correct Russian pronunciation, stress, intonation, breathing, pauses, emotional range and believable delivery. Character voices must remain consistent across shots and projects; support dialogue timing and phoneme/viseme alignment for lip sync.
+- **Sound effects and Foley:** high-fidelity, detailed sounds for materials, footsteps, clothing, mechanisms, impacts, weather, water, fire, crowds, creatures and destruction. Preserve realistic transients, spatial depth and material identity; no intentionally retro 8-bit/16-bit or crude synthesized sound as the quality baseline.
+- **Cinematic music:** original score generation/arrangement, stems and adaptive transitions; align musical tension, silence and accents with the edit and dramatic events.
+- **Sound direction and mixing:** scene-aware spotting, layered ambience/Foley/dialogue/music, 3D positioning, distance, occlusion, reverberation, dynamics, loudness management and final mastering. Keep editable tracks and deterministic timeline synchronization.
+- **Model strategy:** benchmark strong pretrained speech, audio-effects and music models separately. Fine-tune/adapt only where it measurably improves Russian naturalness, voice consistency, sound realism or stylistic control. Build curated, provenance-tracked datasets with explicit commercial-use license checks; voice identity data requires documented consent. Keep checkpoints and datasets in cloud storage rather than on the Android device.
+- **Human quality evaluation:** maintain reference scenes and listening tests for Russian dialogue, emotional delivery, Foley realism, ambience, music and full mixes. Compare blind samples and record defects; automated checks supplement, but never replace, listening tests.
+
+**Quality gate:** do not call the audio system production-ready based on a successful API call or CI. Require listening approval on representative Russian dialogue and cinematic scenes, consistent character voices, clean artifact-free effects, balanced mixes, correct sync, and export/re-import verification. Reject robotic delivery, unintelligible/stress-mangled Russian, noisy or repetitive effects, clipped/distorted mixes and placeholder retro-quality audio. A lower-quality fallback must not silently replace the selected high-quality model.
+
+
 ## Stage 6 — ELLA command integration RU/EN
 - Canonical typed command schema.
 - Project context (scene, selection, assets, timeline).
