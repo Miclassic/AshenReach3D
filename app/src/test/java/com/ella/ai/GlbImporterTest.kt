@@ -107,6 +107,8 @@ class GlbImporterTest {
         assertEquals(19934, part.single().mesh.vertexCount)
         assertEquals(40000, part.single().mesh.triangleCount)
         assertEquals(120000, part.single().mesh.indices.size)
+        assertEquals(part.single().mesh.positions.size, part.single().mesh.normals.size)
+        assertEquals(part.single().mesh.vertexCount * 2, part.single().mesh.uvs.size)
         assertTrue(part.single().mesh.validate().isEmpty())
     }
 
