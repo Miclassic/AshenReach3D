@@ -42,6 +42,7 @@ class GlbImporterTest {
 
     @Test fun preservesSourceMeshAndNormalizationForFutureSkinning() {
         val part = GlbImporter.read(fixture()).single()
+        assertNotSame(part.mesh, part.sourceMesh)
         assertEquals(3, part.sourceMesh.vertexCount)
         assertEquals(16, part.sourceNodeWorldMatrix.size)
         assertEquals(16, part.modelNormalizationMatrix.size)
@@ -69,6 +70,13 @@ class GlbImporterTest {
                 assertEquals(part.mesh.positions[vertex * 3 + axis], expected[axis], 0.0001f)
             }
         }
+    }
+
+    @Test fun staticImportCanAliasNormalizedMeshAndAvoidDuplicateSourceBuffers() {
+        val part = GlbImporter.read(fixture(), preserveSourceMesh = false).single()
+        assertSame(part.mesh, part.sourceMesh)
+        assertEquals(3, part.mesh.vertexCount)
+        assertTrue(part.mesh.validate().isEmpty())
     }
 
     @Test fun rotatesZUpModelsIntoEllaYUpCoordinates() {
