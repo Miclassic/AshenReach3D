@@ -1247,23 +1247,25 @@ class MainActivity : Activity() {
 
     private fun showGlbExported(uri: Uri, displayName: String) {
         addMessage("Ella", "Исходная 3D-модель сохранена в «Загрузки/Ella/$displayName». Её можно прикрепить к сообщению или отправить через кнопку ниже.")
-        val share = Button(this).apply {
-            text = "Поделиться исходным GLB"
-            setOnClickListener {
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "model/gltf-binary"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                try { startActivity(Intent.createChooser(send, "Передать исходную 3D-модель")) }
-                catch (error: Exception) {
-                    Toast.makeText(this@MainActivity, "Не удалось открыть меню отправки: ${error.message}", Toast.LENGTH_LONG).show()
+        if (uri.scheme == "content") {
+            val share = Button(this).apply {
+                text = "Поделиться исходным GLB"
+                setOnClickListener {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "model/gltf-binary"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try { startActivity(Intent.createChooser(send, "Передать исходную 3D-модель")) }
+                    catch (error: Exception) {
+                        Toast.makeText(this@MainActivity, "Не удалось открыть меню отправки: ${error.message}", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
+            log.addView(share, LinearLayout.LayoutParams(-1, -2).apply {
+                leftMargin = dp(42); rightMargin = dp(8); bottomMargin = dp(8)
+            })
         }
-        log.addView(share, LinearLayout.LayoutParams(-1, -2).apply {
-            leftMargin = dp(42); rightMargin = dp(8); bottomMargin = dp(8)
-        })
         Toast.makeText(this, "GLB сохранён: Загрузки/Ella/$displayName", Toast.LENGTH_LONG).show()
     }
 
