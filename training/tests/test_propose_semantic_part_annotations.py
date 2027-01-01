@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from propose_semantic_part_annotations import build_record, choose_views, index_assets, normalize, parse_json, safe_path
+from propose_semantic_part_annotations import (build_record, choose_views, index_assets, load_resume_records, normalize, parse_json, safe_path, write_checkpoint)
 from prepare_part_annotations import validate_part_annotations
 
 class SemanticPartProposalTests(unittest.TestCase):
@@ -90,6 +90,72 @@ class SemanticPartProposalTests(unittest.TestCase):
         self.assertEqual(review, [])
         self.assertEqual(len(study_only), 1)
         self.assertEqual(study_only[0]["usage"], "study_only")
+
+    def test_resume_round_trip_keeps_only_validated_draft_labels(self):
+        evidence = choose_views(self.asset, self.part_id, 2)
+        label = normalize({"semantic_label": "chair_seat", "label_ru": "Сиденье",
+            "functional_role": "Опора", "description_ru": "Плоская деталь"},
+            self.part, evidence)
+        record = build_record(self.asset, [label], "Qwen/Qwen3-VL-4B-Instruct")
+        output = self.root / "proposals.jsonl"
+        output.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+        resumed = load_resume_records(output, [self.asset], "Qwen/Qwen3-VL-4B-Instruct")
+        self.assertEqual(list(resumed[self.asset["asset_id"]]), [self.part_id])
+        self.assertEqual(resumed[self.asset["asset_id"]][self.part_id]["label_ru"], "Сиденье")
+
+    def test_resume_rejects_changed_source_hash(self):
+        evidence = choose_views(self.asset, self.part_id)
+        label = normalize({"semantic_label": "chair_seat", "label_ru": "Сиденье",
+            "functional_role": "Опора", "description_ru": "Плоская деталь"},
+            self.part, evidence)
+        record = build_record(self.asset, [label], "Qwen/Qwen3-VL-4B-Instruct")
+        record["source_sha256"] = "b" * 64
+        output = self.root / "proposals.jsonl"
+        output.write_text(json.dumps(record) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "source GLB hash changed"):
+            load_resume_records(output, [self.asset], "Qwen/Qwen3-VL-4B-Instruct")
+
+    def test_resume_rejects_model_change(self):
+        output = self.root / "proposals.jsonl"
+        label = normalize({"semantic_label": "chair_seat", "label_ru": "Сиденье",
+            "functional_role": "Опора", "description_ru": "Плоская деталь"},
+            self.part, choose_views(self.asset, self.part_id))
+        record = build_record(self.asset, [label], "Qwen/Qwen3-VL-4B-Instruct")
+        output.write_text(json.dumps(record) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "model_id differs"):
+            load_resume_records(output, [self.asset], "Qwen/Qwen3-VL-8B-Instruct")
+
+    def test_checkpoint_writes_partial_jsonl_and_progress_report(self):
+        evidence = choose_views(self.asset, self.part_id, 1)
+        label = normalize({"semantic_label": "chair_seat", "label_ru": "Сиденье",
+            "functional_role": "Опора", "description_ru": "Плоская деталь"},
+            self.part, evidence)
+        output = self.root / "checkpoint" / "draft.jsonl"
+        write_checkpoint(output, [self.asset], {self.asset["asset_id"]: {self.part_id: label}},
+                         [{"asset_id": self.asset["asset_id"], "part_id": self.part_id, "status": "draft"}],
+                         "Qwen/Qwen3-VL-4B-Instruct")
+        rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+        report = json.loads(output.with_name("draft_report.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["usage"], "study_only")
+        self.assertEqual(report["parts"][0]["status"], "draft")
+        self.assertFalse(output.with_name("draft.jsonl.tmp").exists())
+
+    def test_non_object_rgb_record_is_rejected(self):
+        manifest_path = self.asset_dir / "parts_geometry.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["rgb_views"][0] = []
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "RGB view record"):
+            index_assets(self.root)
+
+    def test_non_object_mask_record_is_rejected(self):
+        manifest_path = self.asset_dir / "parts_geometry.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["visible_part_masks"][0] = []
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "mask record"):
+            index_assets(self.root)
 
     def test_parser_accepts_json_fenced_in_markdown(self):
         fence = chr(96) * 3
