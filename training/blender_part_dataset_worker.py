@@ -233,7 +233,27 @@ def main():
     original_indices = {obj.name: [poly.material_index for poly in obj.data.polygons] for obj in meshes}
     original_world = scene.world.color[:]
     mask_records = []
+    rgb_records = []
     try:
+        # Capture the original textured/material appearance from exactly the same
+        # cameras used for masks. These aligned RGB views let the vision model
+        # identify what each highlighted component actually is.
+        scene.render.image_settings.color_mode = "RGBA"
+        rgb_dir = output / "views_rgb"
+        rgb_dir.mkdir(parents=True, exist_ok=True)
+        for view_index in range(args.views):
+            angle = 2.0 * math.pi * view_index / args.views
+            direction = Vector((math.cos(angle), math.sin(angle), 0.35)).normalized()
+            camera.location = center + direction * diagonal * 2.6
+            look_at(camera, center)
+            scene.render.filepath = str(rgb_dir / f"view_{view_index:02d}.png")
+            bpy.ops.render.render(write_still=True)
+            rgb_records.append({
+                "view_index": view_index,
+                "file": (Path("views_rgb") / f"view_{view_index:02d}.png").as_posix(),
+            })
+
+        scene.render.image_settings.color_mode = "BW"
         for view_index in range(args.views):
             angle = 2.0 * math.pi * view_index / args.views
             direction = Vector((math.cos(angle), math.sin(angle), 0.35)).normalized()
@@ -277,6 +297,7 @@ def main():
         "resolution": args.resolution,
         "part_count": len(parts),
         "parts": parts,
+        "rgb_views": rgb_records,
         "visible_part_masks": mask_records,
         "limitations": [
             "Disconnected face-connected components are split into separate dataset parts.",
