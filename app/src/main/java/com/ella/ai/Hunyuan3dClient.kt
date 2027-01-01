@@ -163,7 +163,7 @@ internal object Hunyuan3dClient {
 
     private fun submit(payload: JSONObject, token: String, onProgress: (Progress) -> Unit): JSONArray {
         // Tencent publishes shape_generation as the Generate button callback.
-        // Gradio 4.44.1 derives the API name from the callback function. Skip
+        // Gradio 4.44.0 derives the API name from the callback function. Skip
         // /info discovery: the live Space ingress answers HTTP 405 on that route.
         val apiName = SHAPE_GENERATION_API
         onProgress(Progress("QUEUE", "Ставлю генерацию в очередь GPU (API=$apiName)."))
