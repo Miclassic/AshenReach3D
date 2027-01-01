@@ -142,7 +142,8 @@ class GlbImporterTest {
     }
 
     @Test fun importsAndChunksHunyuanScaleIndexAccessor() {
-        val mesh = GlbImporter.read(highTriangleCountFixture(vertexCount = 3, indexCount = 1_620_000)).single().mesh
+        val mesh = GlbImporter.read(highTriangleCountFixture(vertexCount = 40_000, indexCount = 1_620_000)).single().mesh
+        assertEquals(40_000, mesh.vertexCount)
         assertEquals(540_000, mesh.triangleCount)
         assertEquals(1_620_000, mesh.indices.size)
         val chunks = MeshChunker.split(mesh)
