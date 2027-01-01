@@ -7,12 +7,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GlbImporterTest {
-    private fun fixture(zUp: Boolean = false): ByteArray {
+    private fun fixture(zUp: Boolean = false, degenerate: Boolean = false, tinyTriangle: Boolean = false): ByteArray {
         val binary = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
             putFloat(0f); putFloat(0f); putFloat(0f)
             putFloat(1f); putFloat(0f); putFloat(0f)
-            putFloat(0f); putFloat(if (zUp) 0f else 1f); putFloat(if (zUp) 1f else 0f)
-            putShort(0); putShort(1); putShort(2)
+            putFloat(0f); putFloat(if (zUp) 0f else if (tinyTriangle) 1e-10f else 1f); putFloat(if (zUp) 1f else 0f)
+            putShort(0); putShort(1); putShort(if (degenerate) 1 else 2)
             putShort(0)
         }.array()
         val json = """{"asset":{"version":"2.0"},"buffers":[{"byteLength":42}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":6}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],"materials":[{"name":"Walnut","pbrMetallicRoughness":{"baseColorFactor":[0.4,0.2,0.1,1],"roughnessFactor":0.6}}],"meshes":[{"name":"Seat","primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],"nodes":[{"name":"Chair seat","mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}"""
@@ -77,6 +77,20 @@ class GlbImporterTest {
         assertSame(part.mesh, part.sourceMesh)
         assertEquals(3, part.mesh.vertexCount)
         assertTrue(part.mesh.validate().isEmpty())
+    }
+
+    @Test fun importsAndPreservesDegenerateFacesForSegmentation() {
+        val part = GlbImporter.read(fixture(degenerate = true), preserveSourceMesh = false).single()
+        assertEquals(listOf(0, 1, 1), part.mesh.indices)
+        assertEquals(1, part.mesh.degenerateTriangleCount())
+        assertEquals(1, part.mesh.triangleCount)
+        assertTrue(part.mesh.validate().isEmpty())
+    }
+
+    @Test fun doesNotClassifyTinyNonZeroTrianglesAsDegenerate() {
+        val mesh = GlbImporter.read(fixture(tinyTriangle = true), preserveSourceMesh = false).single().mesh
+        assertEquals(0, mesh.degenerateTriangleCount())
+        assertTrue(mesh.validate().isEmpty())
     }
 
     @Test fun rotatesZUpModelsIntoEllaYUpCoordinates() {
