@@ -69,8 +69,13 @@ def normalize_candidates(raw_events, clip_id, clip_frames, annotator):
         return []
     source = clip_frames[0]
     video_hash = str(source.get("video_sha256", "")).lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", video_hash):
-        raise ValueError(f"clip {clip_id}: invalid video_sha256 in frame manifest")
+    hashes = {str(frame.get("video_sha256", "")).lower() for frame in clip_frames}
+    if len(hashes) != 1 or not re.fullmatch(r"[0-9a-f]{64}", video_hash):
+        raise ValueError(f"clip {clip_id}: invalid or inconsistent video_sha256 in frame manifest")
+    durations = {float(frame["video_duration_seconds"]) for frame in clip_frames\n                 if frame.get("video_duration_seconds") is not None}
+    if len(durations) > 1 or any(not math.isfinite(value) or value <= 0 for value in durations):
+        raise ValueError(f"clip {clip_id}: inconsistent source video duration metadata")
+    duration_limit = next(iter(durations)) if durations else math.inf
     usage_values = {frame.get("usage") for frame in clip_frames}
     if len(usage_values) != 1 or next(iter(usage_values)) not in {"train", "study_only"}:
         raise ValueError(f"clip {clip_id}: inconsistent source usage")
@@ -89,12 +94,16 @@ def normalize_candidates(raw_events, clip_id, clip_frames, annotator):
         except (KeyError, TypeError, ValueError):
             continue
         if (not math.isfinite(start) or not math.isfinite(end) or start < 0
-                or end < start or not ID_PATTERN.fullmatch(subject)
+                or end < start or end > duration_limit or not ID_PATTERN.fullmatch(subject)
                 or not ID_PATTERN.fullmatch(action) or not caption):
             continue
         if not isinstance(evidence, list):
             continue
-        evidence = list(dict.fromkeys(str(item) for item in evidence if str(item) in allowed))
+        evidence = list(dict.fromkeys(
+            str(item) for item in evidence if str(item) in allowed
+            and float(allowed[str(item)]["timestamp_seconds"]) >= start - 1.0
+            and float(allowed[str(item)]["timestamp_seconds"]) <= end + 1.0
+        ))
         if not evidence:
             continue
         object_id = event.get("object_id")
