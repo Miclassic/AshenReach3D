@@ -202,7 +202,7 @@ def propose_for_clip(model, processor, clip_id, frames, root: Path, max_frames: 
     text_prompt = processor.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True,
     )
-    image_inputs, video_inputs = process_vision_info(messages, image_patch_size=16 if model_family(MODEL_ID) == "qwen3" else 14)
+    image_inputs, video_inputs = process_vision_info(messages, image_patch_size=16 if model_family(model_id) == "qwen3" else 14)
     inputs = processor(
         text=[text_prompt], images=image_inputs, videos=video_inputs,
         padding=True, return_tensors="pt", do_resize=False,
