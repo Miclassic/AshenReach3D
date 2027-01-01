@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 
 from training.review_ella_dataset import prepare, finalize, verify_finalized
 from training.generate_ella_dataset import PROMPTS, build_style
+from training.review_ella_art_with_qwen import select_reference_anchors, combine_reference_decision
 
 class EllaDatasetReviewTests(unittest.TestCase):
     def test_prompt_catalog_covers_five_art_categories(self):
@@ -55,6 +56,43 @@ class EllaDatasetReviewTests(unittest.TestCase):
         (candidates / "quality_review.jsonl").write_text(
             "".join(json.dumps(row) + "\n" for row in reviews), encoding="utf-8")
         return candidates
+
+    def test_reference_anchor_selection_prefers_diverse_categories(self):
+        proposals = [
+            {"file_name": "001_prop_lamp.png", "style_match": "yes", "mean_score": 4.8, "painterly_surface": 5, "originality": 5},
+            {"file_name": "002_prop_bottle.png", "style_match": "yes", "mean_score": 4.7, "painterly_surface": 5, "originality": 4},
+            {"file_name": "003_furniture_chair.png", "style_match": "yes", "mean_score": 4.5, "painterly_surface": 4, "originality": 4},
+            {"file_name": "004_environment_dock.png", "style_match": "yes", "mean_score": 4.4, "painterly_surface": 4, "originality": 4},
+        ]
+        self.assertEqual(
+            select_reference_anchors(proposals, max_refs=3),
+            ["001_prop_lamp.png", "003_furniture_chair.png", "004_environment_dock.png"],
+        )
+
+    def test_reference_pass_can_resolve_borderline_candidate(self):
+        proposal = {
+            "file_name": "candidate.png", "mean_score": 4.0, "style_match": "yes",
+            "silhouette_readability": 4, "material_readability": 4,
+            "palette_cohesion": 4, "painterly_surface": 4, "originality": 4,
+            "ai_decision": "manual_review",
+        }
+        result = combine_reference_decision(
+            proposal, {"reference_match": "yes", "reference_score": 5, "reason_ru": "Согласованный стиль."}
+        )
+        self.assertEqual(result["ai_decision"], "accept")
+        self.assertEqual(result["combined_score"], 4.35)
+
+    def test_reference_mismatch_rejects_candidate(self):
+        proposal = {
+            "file_name": "candidate.png", "mean_score": 4.2, "style_match": "yes",
+            "silhouette_readability": 4, "material_readability": 4,
+            "palette_cohesion": 4, "painterly_surface": 4, "originality": 5,
+            "ai_decision": "manual_review",
+        }
+        result = combine_reference_decision(
+            proposal, {"reference_match": "no", "reference_score": 1, "reason_ru": "Чуждый стиль."}
+        )
+        self.assertEqual(result["ai_decision"], "reject")
 
     def test_prepare_creates_contact_sheet_and_review_template(self):
         with tempfile.TemporaryDirectory() as temp:
