@@ -375,12 +375,24 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
                 row["model_id"] = MODEL_ID
                 row["image_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
                 proposals_by_name[path.name] = row
-                print(f"[{index}/{len(pending)}] {path.name}: {row['ai_decision']} ({row['mean_score']})")
+                print(f"[{index}/{len(pending)}] {path.name}: {row['ai_decision']} ({row['mean_score']})", flush=True)
             except Exception as exc:
                 errors.append({"file_name": path.name, "error": str(exc)[:500]})
-                print(f"[{index}/{len(pending)}] {path.name}: manual_review — {exc}")
+                print(f"[{index}/{len(pending)}] {path.name}: manual_review — {exc}", flush=True)
             # Atomic checkpoint after every candidate; reruns skip completed files.
             write_proposals(output, images, proposals_by_name)
+    # Release the first-pass model before loading it again for the visual-reference pass.
+    # Keeping two 4-bit model instances alive can exhaust a Colab T4's VRAM.
+    if pending:
+        import gc
+        del model, processor, process_vision_info
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
     proposals = [proposals_by_name[path.name] for path in images if path.name in proposals_by_name]
     # Provisional visual anchors are selected from this batch's strongest first-pass examples.
     reference_names = select_reference_anchors(proposals, max_refs=3)
@@ -437,7 +449,7 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
                                                   for key in sorted(existing_reference)), encoding="utf-8")
                 temporary_ref.replace(reference_output)
             reference_rows.append(ref_row)
-            print(f"[reference {index}/{len(images)}] {path.name}: {ref_row['reference_match']} ({ref_row['reference_score']}/5)")
+            print(f"[reference {index}/{len(images)}] {path.name}: {ref_row['reference_match']} ({ref_row['reference_score']}/5)", flush=True)
         reference_by_name = {row["file_name"]: row for row in reference_rows}
         proposals = [combine_reference_decision(row, reference_by_name[row["file_name"]]) for row in proposals]
     applied = apply_proposals(candidates, proposals, auto_approve) if apply else None
