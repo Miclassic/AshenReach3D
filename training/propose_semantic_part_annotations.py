@@ -43,8 +43,10 @@ def index_assets(root):
             raise ValueError("invalid or duplicate part IDs")
         rgb_by_view = {}
         for row in rgb:
+            if not isinstance(row, dict):
+                raise ValueError("RGB view record must be an object")
             view = row.get("view_index")
-            if not isinstance(view, int) or isinstance(view, bool) or view in rgb_by_view:
+            if not isinstance(view, int) or isinstance(view, bool) or view < 0 or view in rgb_by_view:
                 raise ValueError("invalid RGB view index")
             rel = safe_path(row.get("file"), str(manifest_path))
             full = (folder / rel).resolve()
@@ -53,8 +55,10 @@ def index_assets(root):
             rgb_by_view[view] = full
         masks_by_part = {}
         for row in masks:
+            if not isinstance(row, dict):
+                raise ValueError("visible part mask record must be an object")
             part_id, view = row.get("part_id"), row.get("view_index")
-            if part_id not in ids or not isinstance(view, int) or isinstance(view, bool):
+            if part_id not in ids or not isinstance(view, int) or isinstance(view, bool) or view < 0:
                 raise ValueError("invalid mask reference")
             rel = safe_path(row.get("file"), str(manifest_path))
             full = (folder / rel).resolve()
@@ -149,6 +153,80 @@ def build_record(asset, labels, model_id):
                             "Relations are not inferred in this pass.",
                             "License is unverified; usage remains study_only."]}
 
+def load_resume_records(output_path, assets, model_id):
+    """Load and validate prior draft records before resuming an interrupted run."""
+    if not output_path.is_file():
+        return {}
+    assets_by_id = {asset["asset_id"]: asset for asset in assets}
+    resumed = {}
+    for line_no, raw_line in enumerate(output_path.read_text(encoding="utf-8").splitlines(), 1):
+        if not raw_line.strip():
+            continue
+        try:
+            record = json.loads(raw_line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"resume file line {line_no}: invalid JSON") from exc
+        if not isinstance(record, dict) or record.get("format") != "ella_semantic_part_annotation_proposal" or record.get("version") != 1:
+            raise ValueError(f"resume file line {line_no}: unsupported proposal record")
+        asset_id = record.get("asset_id")
+        if asset_id not in assets_by_id or asset_id in resumed:
+            raise ValueError(f"resume file line {line_no}: unknown or duplicate asset_id")
+        asset = assets_by_id[asset_id]
+        if record.get("source_sha256") != asset["manifest"]["source_sha256"]:
+            raise ValueError(f"resume file line {line_no}: source GLB hash changed")
+        if record.get("model_id") != model_id:
+            raise ValueError(f"resume file line {line_no}: model_id differs; use the original model or start a fresh output")
+        if (record.get("review_status") != "draft" or record.get("usage") != "study_only"
+                or record.get("license") != "UNVERIFIED" or record.get("license_verified") is not False):
+            raise ValueError(f"resume file line {line_no}: unsafe proposal state")
+        raw_parts = record.get("parts")
+        if not isinstance(raw_parts, list):
+            raise ValueError(f"resume file line {line_no}: parts must be an array")
+        parts_by_id = {part["part_id"]: part for part in asset["parts"]}
+        labels = {}
+        for part_row in raw_parts:
+            if not isinstance(part_row, dict):
+                raise ValueError(f"resume file line {line_no}: part must be an object")
+            part_id = part_row.get("part_id")
+            part = parts_by_id.get(part_id)
+            evidence_paths = part_row.get("evidence_mask_files")
+            allowed = set(asset["masks"].get(part_id, {}).values())
+            if part is None or part_id in labels or not isinstance(evidence_paths, list) or not evidence_paths:
+                raise ValueError(f"resume file line {line_no}: invalid or duplicate part proposal")
+            if any(not isinstance(path, str) or path not in allowed for path in evidence_paths):
+                raise ValueError(f"resume file line {line_no}: evidence mask does not belong to the part")
+            evidence = [{"mask_relative": path} for path in evidence_paths]
+            normalized = normalize(part_row, part, evidence)
+            if normalized is None:
+                raise ValueError(f"resume file line {line_no}: incomplete part proposal")
+            labels[part_id] = normalized
+        resumed[asset_id] = labels
+    return resumed
+
+
+def write_checkpoint(output_path, assets, labels_by_asset, report_rows, model_id):
+    """Atomically persist all completed draft proposals and the progress report."""
+    records = []
+    for asset in assets:
+        labels = list(labels_by_asset.get(asset["asset_id"], {}).values())
+        record = build_record(asset, labels, model_id)
+        if record:
+            records.append(record)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path = output_path.with_name(output_path.stem + "_report.json")
+    output_tmp = output_path.with_name(output_path.name + ".tmp")
+    report_tmp = report_path.with_name(report_path.name + ".tmp")
+    output_tmp.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in records), encoding="utf-8")
+    output_tmp.replace(output_path)
+    report_tmp.write_text(json.dumps({
+        "format": "ella_semantic_part_proposal_report", "version": 1,
+        "model_id": model_id, "records": len(records), "review_status": "draft",
+        "usage": "study_only", "parts": report_rows,
+        "note": "Inference only. Human review and license verification are mandatory."
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report_tmp.replace(report_path)
+
+
 def load_qwen(model_id):
     try:
         import torch
@@ -201,45 +279,56 @@ def main(argv=None):
     parser.add_argument("--max-views", type=int, default=4)
     parser.add_argument("--max-parts", type=int, default=128)
     parser.add_argument("--limit-assets", type=int, default=20)
+    parser.add_argument("--resume", action="store_true", help="resume from validated checkpoint files")
     args = parser.parse_args(argv)
     if not 1 <= args.max_views <= 8 or args.max_parts < 1 or args.limit_assets < 1:
         parser.error("max-views must be 1..8; other limits must be positive")
     assets = index_assets(args.geometry_root)[:args.limit_assets]
-    model, processor = load_qwen(args.model_id)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    records, report = [], []
+    labels_by_asset = load_resume_records(args.output, assets, args.model_id) if args.resume else {}
+    report = []
+    for asset_id, labels in labels_by_asset.items():
+        for label in labels.values():
+            report.append({"asset_id": asset_id, "part_id": label["part_id"], "status": "resumed",
+                           "label_ru": label["label_ru"], "uncertainty_ru": label["uncertainty_ru"]})
+    pending = any(
+        part["part_id"] not in labels_by_asset.get(asset["asset_id"], {})
+        for asset in assets for part in asset["parts"][:args.max_parts]
+    )
+    if pending:
+        model, processor = load_qwen(args.model_id)
+    else:
+        model = processor = None
     for asset in assets:
-        labels = []
+        labels = labels_by_asset.setdefault(asset["asset_id"], {})
         for part in asset["parts"][:args.max_parts]:
+            if part["part_id"] in labels:
+                continue
             evidence = choose_views(asset, part["part_id"], args.max_views)
             if not evidence:
                 report.append({"asset_id": asset["asset_id"], "part_id": part["part_id"], "status": "no_evidence"})
+                write_checkpoint(args.output, assets, labels_by_asset, report, args.model_id)
                 continue
             try:
                 label, response = infer_part(model, processor, asset, part, evidence)
             except Exception as exc:
                 report.append({"asset_id": asset["asset_id"], "part_id": part["part_id"],
                                "status": "error", "error": str(exc)[:400]})
+                write_checkpoint(args.output, assets, labels_by_asset, report, args.model_id)
                 continue
             if label is None:
                 report.append({"asset_id": asset["asset_id"], "part_id": part["part_id"],
                                "status": "invalid_output", "response": response[:800]})
+                write_checkpoint(args.output, assets, labels_by_asset, report, args.model_id)
                 continue
-            labels.append(label)
+            labels[label["part_id"]] = label
             report.append({"asset_id": asset["asset_id"], "part_id": part["part_id"],
                            "status": "draft", "label_ru": label["label_ru"],
                            "uncertainty_ru": label["uncertainty_ru"]})
-        record = build_record(asset, labels, args.model_id)
-        if record:
-            records.append(record)
-    args.output.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in records), encoding="utf-8")
+            write_checkpoint(args.output, assets, labels_by_asset, report, args.model_id)
+    write_checkpoint(args.output, assets, labels_by_asset, report, args.model_id)
     report_path = args.output.with_name(args.output.stem + "_report.json")
-    report_path.write_text(json.dumps({"format": "ella_semantic_part_proposal_report", "version": 1,
-        "model_id": args.model_id, "records": len(records), "review_status": "draft",
-        "usage": "study_only", "parts": report,
-        "note": "Inference only. Human review and license verification are mandatory."},
-        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"records": len(records), "report": str(report_path)}, ensure_ascii=False))
+    print(json.dumps({"records": sum(bool(x) for x in labels_by_asset.values()),
+                      "report": str(report_path)}, ensure_ascii=False))
     return 0
 
 if __name__ == "__main__":
