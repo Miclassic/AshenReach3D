@@ -51,20 +51,37 @@ data class MeshData(
     val vertexCount: Int get() = positions.size / 3
     val triangleCount: Int get() = indices.size / 3
 
-    fun validate(materialCount: Int = 1): List<String> = buildList {
-        if (id.isBlank()) add("Mesh id must not be blank")
-        if (name.isBlank()) add("Mesh name must not be blank")
-        if (positions.isEmpty() || positions.size % 3 != 0) add("Positions must contain xyz triples")
-        if (positions.any { !it.isFinite() }) add("Positions contain a non-finite value")
-        if (this@MeshData.indices.isEmpty() || this@MeshData.indices.size % 3 != 0) add("Indices must contain complete triangles")
-        val indicesValid = this@MeshData.indices.all { it >= 0 && it < vertexCount }
-        if (!indicesValid) add("An index is outside the vertex range")
-        if (indicesValid && positions.size % 3 == 0 && this@MeshData.indices.size % 3 == 0) {
-            for (triangleIndex in 0 until this@MeshData.triangleCount) {
+    fun validate(materialCount: Int = 1): List<String> {
+        val errors = mutableListOf<String>()
+        if (id.isBlank()) errors.add("Mesh id must not be blank")
+        if (name.isBlank()) errors.add("Mesh name must not be blank")
+
+        val positionsValid = positions.isNotEmpty() && positions.size % 3 == 0
+        if (!positionsValid) errors.add("Positions must contain xyz triples")
+        var nonFinitePositions = false
+        for (value in positions) if (!value.isFinite()) { nonFinitePositions = true; break }
+        if (nonFinitePositions) errors.add("Positions contain a non-finite value")
+
+        val triangleIndices = indices
+        if (triangleIndices.isEmpty() || triangleIndices.size % 3 != 0) {
+            errors.add("Indices must contain complete triangles")
+        }
+        var indicesValid = positionsValid
+        if (indicesValid) {
+            for (index in triangleIndices) {
+                if (index < 0 || index >= vertexCount) { indicesValid = false; break }
+            }
+        } else indicesValid = false
+        if (!indicesValid && triangleIndices.isNotEmpty()) errors.add("An index is outside the vertex range")
+
+        if (indicesValid && triangleIndices.size % 3 == 0) {
+            var degenerateCount = 0
+            var firstDegenerate = -1
+            for (triangleIndex in 0 until triangleCount) {
                 val base = triangleIndex * 3
-                val i0 = this@MeshData.indices[base]
-                val i1 = this@MeshData.indices[base + 1]
-                val i2 = this@MeshData.indices[base + 2]
+                val i0 = triangleIndices[base]
+                val i1 = triangleIndices[base + 1]
+                val i2 = triangleIndices[base + 2]
                 val ia = i0 * 3
                 val ib = i1 * 3
                 val ic = i2 * 3
@@ -79,27 +96,61 @@ data class MeshData(
                 val ny = abz * acx - abx * acz
                 val nz = abx * acy - aby * acx
                 if (duplicateVertex || nx * nx + ny * ny + nz * nz <= 1e-16f) {
-                    add("Triangle $triangleIndex is degenerate (duplicate or zero-area vertices)")
+                    if (degenerateCount == 0) firstDegenerate = triangleIndex
+                    degenerateCount++
                 }
             }
+            if (degenerateCount > 0) {
+                errors.add("Mesh contains $degenerateCount degenerate triangles (first: $firstDegenerate)")
+            }
         }
-        if (normals.isNotEmpty() && normals.size != positions.size) add("Normals must be empty or contain one xyz normal per vertex")
-        if (normals.any { !it.isFinite() }) add("Normals contain a non-finite value")
-        if (normals.size == positions.size && normals.chunked(3).any { n -> n[0] * n[0] + n[1] * n[1] + n[2] * n[2] <= 1e-12f }) add("Normals must not contain a zero-length vector")
-        if (uvs.isNotEmpty() && uvs.size != vertexCount * 2) add("UVs must be empty or contain one uv pair per vertex")
-        if (uvs.any { !it.isFinite() }) add("UVs contain a non-finite value")
-        if (materialCount < 1) add("At least one material slot is required")
+
+        if (normals.isNotEmpty() && normals.size != positions.size) {
+            errors.add("Normals must be empty or contain one xyz normal per vertex")
+        }
+        var nonFiniteNormals = false
+        for (value in normals) if (!value.isFinite()) { nonFiniteNormals = true; break }
+        if (nonFiniteNormals) errors.add("Normals contain a non-finite value")
+        if (normals.size == positions.size && normals.isNotEmpty()) {
+            var zeroNormalCount = 0
+            var offset = 0
+            while (offset + 2 < normals.size) {
+                val x = normals[offset]
+                val y = normals[offset + 1]
+                val z = normals[offset + 2]
+                if (x * x + y * y + z * z <= 1e-12f) zeroNormalCount++
+                offset += 3
+            }
+            if (zeroNormalCount > 0) errors.add("Normals contain $zeroNormalCount zero-length vectors")
+        }
+
+        if (uvs.isNotEmpty() && uvs.size != vertexCount * 2) {
+            errors.add("UVs must be empty or contain one uv pair per vertex")
+        }
+        var nonFiniteUvs = false
+        for (value in uvs) if (!value.isFinite()) { nonFiniteUvs = true; break }
+        if (nonFiniteUvs) errors.add("UVs contain a non-finite value")
+
+        if (materialCount < 1) errors.add("At least one material slot is required")
         if (triangleMaterialSlots.isNotEmpty() && triangleMaterialSlots.size != triangleCount) {
-            add("Triangle material slots must contain one entry per triangle")
+            errors.add("Triangle material slots must contain one entry per triangle")
         }
-        if (triangleMaterialSlots.any { it !in 0 until materialCount }) add("A triangle references an unknown material slot")
+        for (slot in triangleMaterialSlots) {
+            if (slot !in 0 until materialCount) {
+                errors.add("A triangle references an unknown material slot")
+                break
+            }
+        }
         submeshes.forEachIndexed { index, submesh ->
             if (submesh.firstIndex < 0 || submesh.indexCount <= 0 ||
-                submesh.firstIndex + submesh.indexCount > this@MeshData.indices.size || submesh.indexCount % 3 != 0) {
-                add("Submesh $index has an invalid index range")
+                submesh.firstIndex + submesh.indexCount > triangleIndices.size || submesh.indexCount % 3 != 0) {
+                errors.add("Submesh $index has an invalid index range")
             }
-            if (submesh.materialSlot !in 0 until materialCount) add("Submesh $index references an unknown material slot")
+            if (submesh.materialSlot !in 0 until materialCount) {
+                errors.add("Submesh $index references an unknown material slot")
+            }
         }
+        return errors
     }
 }
 
