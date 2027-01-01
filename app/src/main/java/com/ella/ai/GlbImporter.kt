@@ -136,15 +136,24 @@ object GlbImporter {
         val declaredLength = buffer.int
         require(declaredLength in 20..bytes.size) { "Повреждён заголовок GLB" }
         var json: JSONObject? = null
-        var binary: ByteArray? = null
+        var binary: ByteBuffer? = null
         while (buffer.position() + 8 <= declaredLength) {
             val length = buffer.int
             val type = buffer.int
             require(length >= 0 && buffer.position().toLong() + length <= declaredLength) { "Повреждён chunk GLB" }
-            val chunk = ByteArray(length); buffer.get(chunk)
             when (type) {
-                0x4E4F534A -> json = JSONObject(String(chunk, Charsets.UTF_8).trimEnd('\u0000', ' ', '\n', '\r', '\t'))
-                0x004E4942 -> binary = chunk
+                0x4E4F534A -> {
+                    val chunk = ByteArray(length)
+                    buffer.get(chunk)
+                    json = JSONObject(String(chunk, Charsets.UTF_8).trimEnd('\u0000', ' ', '\n', '\r', '\t'))
+                }
+                0x004E4942 -> {
+                    val chunk = buffer.slice().order(ByteOrder.LITTLE_ENDIAN)
+                    chunk.limit(length)
+                    binary = chunk
+                    buffer.position(buffer.position() + length)
+                }
+                else -> buffer.position(buffer.position() + length)
             }
         }
         val root = json ?: error("В GLB отсутствует JSON chunk")
@@ -152,7 +161,7 @@ object GlbImporter {
         val buffers = root.optJSONArray("buffers") ?: error("В GLB отсутствует buffers")
         require(buffers.length() == 1) { "Поддерживается один встроенный GLB buffer" }
         val declaredBufferLength = buffers.getJSONObject(0).optInt("byteLength", -1)
-        require(declaredBufferLength in 0..bin.size) { "Некорректная длина BIN buffer" }
+        require(declaredBufferLength in 0..bin.limit()) { "Некорректная длина BIN buffer" }
         val views = root.optJSONArray("bufferViews") ?: JSONArray()
         val accessors = root.optJSONArray("accessors") ?: JSONArray()
         fun accessor(index: Int): JSONObject {
@@ -162,12 +171,12 @@ object GlbImporter {
         fun componentSize(type: Int) = when(type) { 5120,5121 -> 1; 5122,5123 -> 2; 5125,5126 -> 4; else -> error("Unsupported accessor componentType $type") }
         fun componentValue(at: Int, type: Int, normalized: Boolean): Float {
             val v: Float = when(type) {
-                5120 -> bin[at].toInt().toFloat()
-                5121 -> (bin[at].toInt() and 255).toFloat()
-                5122 -> bin.let { ByteBuffer.wrap(it,at,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt().toFloat() }
-                5123 -> bin.let { (ByteBuffer.wrap(it,at,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 65535).toFloat() }
-                5125 -> bin.let { ByteBuffer.wrap(it,at,4).order(ByteOrder.LITTLE_ENDIAN).int.toLong().and(0xffffffffL).toFloat() }
-                5126 -> bin.let { ByteBuffer.wrap(it,at,4).order(ByteOrder.LITTLE_ENDIAN).float }
+                5120 -> bin.get(at).toFloat()
+                5121 -> (bin.get(at).toInt() and 255).toFloat()
+                5122 -> bin.getShort(at).toInt().toFloat()
+                5123 -> (bin.getShort(at).toInt() and 65535).toFloat()
+                5125 -> (bin.getInt(at).toLong() and 0xffffffffL).toFloat()
+                5126 -> bin.getFloat(at)
                 else -> error("Unsupported component type")
             }
             if (!normalized) return v
@@ -241,15 +250,14 @@ object GlbImporter {
                 accessorOffset >= 0 && end <= viewLength) { "Index accessor exceeds its GLB bufferView" }
             val start = viewOffset.toLong() + accessorOffset
             require(start + (count - 1L) * stride + size <= declaredBufferLength) { "Index accessor exceeds BIN buffer" }
-            val data = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
             val result = ArrayList<Int>(count)
             for (i in 0 until count) {
                 val at = (start + i.toLong() * stride).toInt()
                 val value = when (componentType) {
                     5121 -> bin[at].toInt() and 0xff
-                    5123 -> data.getShort(at).toInt() and 0xffff
+                    5123 -> bin.getShort(at).toInt() and 0xffff
                     5125 -> {
-                        val unsigned = data.getInt(at).toLong() and 0xffffffffL
+                        val unsigned = bin.getInt(at).toLong() and 0xffffffffL
                         require(unsigned <= Int.MAX_VALUE) { "Index value exceeds supported signed integer range" }
                         unsigned.toInt()
                     }
