@@ -56,3 +56,45 @@ python training/prepare_video_references.py \
 ## Следующий этап
 
 Отдельный модуль визуального понимания должен будет анализировать последовательности кадров, выделять объекты и действия и создавать проверяемые временные аннотации. Текущий скрипт только извлекает кадры и сохраняет временные метки; семантического понимания видео в нём пока нет.
+
+
+## Временные события и состояния объектов (v0.1)
+
+`prepare_video_event_annotations.py` проверяет ручные временные аннотации относительно кадров, извлечённых предыдущим этапом. Он не распознаёт действия автоматически и не заменяет видеомодель.
+
+Файл аннотаций — JSONL, одна запись на событие:
+
+```json
+{
+  "event_id": "door_open_001",
+  "clip_id": "old_street",
+  "video_sha256": "<sha256 исходного видео>",
+  "start_seconds": 4.2,
+  "end_seconds": 5.8,
+  "subject_id": "person_01",
+  "action": "opens",
+  "object_id": "door_01",
+  "relation": "interacts_with",
+  "state_before": "closed",
+  "state_after": "open",
+  "caption_ru": "Человек открывает дверь",
+  "annotator": "reviewer_01",
+  "review_status": "reviewed",
+  "evidence_frame_ids": ["old_street_0004", "old_street_0005"]
+}
+```
+
+`clip_id` — имя каталога клипа, созданного экстрактором кадров (например, `old_street`). `evidence_frame_ids` обязаны ссылаться на реальные кадры этого же клипа и попадать во временной интервал события с допустимым временным допуском.
+
+Для обучающей выборки исходный набор кадров должен уже иметь `usage=train`, проверенную лицензию, а событие — `review_status=reviewed`. Источники `study_only` остаются только в исследовательском наборе, даже если аннотация помечена как reviewed.
+
+Запуск:
+
+```bash
+python training/prepare_video_event_annotations.py \
+  --frame-manifest /content/EllaAI/video_frames/video_frames_train.jsonl \
+  --annotations /content/EllaAI/video_events.jsonl \
+  --output-dir /content/EllaAI/video_events_validated
+```
+
+Результат разделяется на `video_events_train.jsonl`, `video_events_study_only.jsonl` и отчёт. Временные границы, ID участников, переходы состояния, ссылки на кадры, хэш видео и происхождение лицензии проверяются до включения события. Это подготовка проверяемых меток для будущего обучения, а не само обучение и не автоматическое понимание видео.
