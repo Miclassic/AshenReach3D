@@ -1101,7 +1101,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val isElla3d = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()
             val project = if (isElla3d) Ella3dProject.read(bytes) else null
             val glbBytes = project?.sceneGlb ?: bytes
-            var sourceParts = GlbImporter.read(glbBytes)
+            var sourceParts = GlbImporter.read(glbBytes, preserveSourceMesh = p3FaceIds == null)
             val semanticSegments = p3FaceIds?.let { MeshSemanticSegmenter.split(sourceParts, it) }
             data class ImportablePart(
                 val part: GlbImporter.Part,
