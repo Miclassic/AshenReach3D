@@ -94,6 +94,11 @@ def main():
     bpy.ops.object.delete(use_global=False)
     bpy.ops.import_scene.gltf(filepath=str(source))
     meshes = sorted((obj for obj in bpy.context.scene.objects if obj.type == "MESH"), key=lambda item: item.name)
+    # glTF nodes may share one mesh datablock; give each object its own material slots
+    # so the per-object mask override cannot unintentionally recolor sibling instances.
+    for obj in meshes:
+        if obj.data.users > 1:
+            obj.data = obj.data.copy()
     if not meshes:
         raise RuntimeError("GLB contains no mesh objects")
     if len(meshes) > args.max_parts:
