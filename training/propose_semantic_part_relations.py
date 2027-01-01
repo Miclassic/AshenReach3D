@@ -120,7 +120,9 @@ def normalize_relation(raw: dict, part_a: dict, part_b: dict, evidence: list[dic
     object_id = relation.get("object_part_id")
     predicate = relation.get("predicate")
     ids = {part_a["part_id"], part_b["part_id"]}
-    if subject not in ids or object_id not in ids or subject == object_id or predicate not in RELATIONS:
+    if (not isinstance(subject, str) or not isinstance(object_id, str)
+            or not isinstance(predicate, str) or subject not in ids or object_id not in ids
+            or subject == object_id or predicate not in RELATIONS):
         return None
     confidence = relation.get("confidence")
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
@@ -209,6 +211,64 @@ def write_checkpoint(output_path: Path, source_records: list[dict], relations_by
     report_tmp.replace(report_path)
 
 
+
+def load_resume_state(output_path: Path, source_records: list[dict], assets: dict, model_id: str):
+    report_path = output_path.with_name(output_path.stem + "_report.json")
+    if not output_path.exists() and not report_path.exists():
+        return {row["asset_id"]: [] for row in source_records}, [], set()
+    if not output_path.is_file() or not report_path.is_file():
+        raise ValueError("resume requires both relation JSONL and its report")
+    sources = {row["asset_id"]: row for row in source_records}
+    relations_by_asset = {asset_id: [] for asset_id in sources}
+    for line_no, raw in enumerate(output_path.read_text(encoding="utf-8").splitlines(), 1):
+        if not raw.strip():
+            continue
+        row = json.loads(raw)
+        asset_id = row.get("asset_id") if isinstance(row, dict) else None
+        if asset_id not in sources or row.get("source_sha256") != sources[asset_id].get("source_sha256"):
+            raise ValueError(f"resume line {line_no}: unknown asset or changed source hash")
+        if row.get("relation_model_id") != model_id:
+            raise ValueError(f"resume line {line_no}: model_id differs")
+        if row.get("review_status") != "draft" or row.get("usage") != "study_only" or row.get("license_verified") is not False:
+            raise ValueError(f"resume line {line_no}: unsafe proposal state")
+        part_ids = {part.get("part_id") for part in row.get("parts", []) if isinstance(part, dict)}
+        relations = row.get("relations")
+        if not isinstance(relations, list):
+            raise ValueError(f"resume line {line_no}: relations must be an array")
+        asset = assets[asset_id]
+        for relation in relations:
+            if not isinstance(relation, dict):
+                raise ValueError(f"resume line {line_no}: invalid relation record")
+            subject, object_id, predicate = (relation.get("subject_part_id"),
+                relation.get("object_part_id"), relation.get("predicate"))
+            views = relation.get("evidence_view_indices")
+            if (not isinstance(subject, str) or not isinstance(object_id, str) or subject == object_id
+                    or subject not in part_ids or object_id not in part_ids
+                    or not isinstance(predicate, str) or predicate not in RELATIONS
+                    or not isinstance(views, list) or not views):
+                raise ValueError(f"resume line {line_no}: invalid relation endpoints or predicate")
+            valid_views = set(asset["masks"].get(subject, {})) & set(asset["masks"].get(object_id, {})) & set(asset["rgb"])
+            if any(not isinstance(view, int) or isinstance(view, bool) or view not in valid_views for view in views):
+                raise ValueError(f"resume line {line_no}: invalid relation evidence view")
+            relations_by_asset[asset_id].append(relation)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    if not isinstance(report, dict) or report.get("format") != "ella_semantic_relation_proposal_report" or report.get("model_id") != model_id:
+        raise ValueError("resume report is incompatible with this model or format")
+    report_rows = report.get("pairs")
+    if not isinstance(report_rows, list):
+        raise ValueError("resume report pairs must be an array")
+    completed = set()
+    for item in report_rows:
+        if not isinstance(item, dict):
+            continue
+        if item.get("status") in {"draft", "no_relation_or_invalid", "no_shared_evidence"}:
+            a, b = item.get("part_a"), item.get("part_b")
+            asset_id = item.get("asset_id")
+            if isinstance(a, str) and isinstance(b, str) and isinstance(asset_id, str):
+                completed.add((asset_id, *sorted((a, b))))
+    return relations_by_asset, report_rows, completed
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--geometry-root", type=Path, required=True)
@@ -218,6 +278,7 @@ def main(argv=None):
     parser.add_argument("--max-views", type=int, default=4)
     parser.add_argument("--max-pairs", type=int, default=128)
     parser.add_argument("--limit-assets", type=int, default=20)
+    parser.add_argument("--resume", action="store_true", help="resume from validated relation checkpoints")
     args = parser.parse_args(argv)
     if not 1 <= args.max_views <= 8 or args.max_pairs < 1 or args.limit_assets < 1:
         parser.error("max-views must be 1..8; other limits must be positive")
@@ -230,9 +291,12 @@ def main(argv=None):
     for row in records:
         if row.get("source_sha256") != assets[row["asset_id"]]["manifest"]["source_sha256"]:
             raise ValueError(f"{row['asset_id']}: source GLB hash changed")
+    if args.resume:
+        relations_by_asset, report, completed_pairs = load_resume_state(args.output, records, assets, args.model_id)
+    else:
+        relations_by_asset = {row["asset_id"]: [] for row in records}
+        report, completed_pairs = [], set()
     model, processor = load_qwen(args.model_id)
-    relations_by_asset = {row["asset_id"]: [] for row in records}
-    report = []
     for record in records:
         asset = assets[record["asset_id"]]
         labels = {part.get("part_id"): part for part in record.get("parts", []) if isinstance(part, dict)}
@@ -242,11 +306,15 @@ def main(argv=None):
             continue
         pairs = candidate_pairs(asset, set(labels), args.max_pairs)
         for part_a, part_b in pairs:
+            pair_key = (record["asset_id"], *sorted((part_a["part_id"], part_b["part_id"])))
+            if pair_key in completed_pairs:
+                continue
             evidence = choose_pair_views(asset, part_a["part_id"], part_b["part_id"], args.max_views)
             if not evidence:
                 report.append({"asset_id": record["asset_id"], "part_a": part_a["part_id"],
                                "part_b": part_b["part_id"], "status": "no_shared_evidence"})
                 write_checkpoint(args.output, records, relations_by_asset, report, args.model_id)
+                completed_pairs.add(pair_key)
                 continue
             try:
                 relation, response = infer_relation(model, processor, asset, part_a, part_b,
@@ -268,6 +336,8 @@ def main(argv=None):
                                "subject_part_id": relation["subject_part_id"],
                                "object_part_id": relation["object_part_id"]})
             write_checkpoint(args.output, records, relations_by_asset, report, args.model_id)
+            if report[-1]["status"] != "error":
+                completed_pairs.add(pair_key)
     write_checkpoint(args.output, records, relations_by_asset, report, args.model_id)
     report_path = args.output.with_name(args.output.stem + "_report.json")
     print(json.dumps({"assets": len(records),
