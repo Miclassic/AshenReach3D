@@ -148,3 +148,99 @@ def build_record(asset, labels, model_id):
                             "Confidence is uncalibrated model self-assessment.",
                             "Relations are not inferred in this pass.",
                             "License is unverified; usage remains study_only."]}
+
+def load_qwen(model_id):
+    try:
+        import torch
+        from transformers import AutoProcessor, BitsAndBytesConfig, Qwen3VLForConditionalGeneration
+        import qwen_vl_utils
+    except ImportError as exc:
+        raise RuntimeError("Install transformers, accelerate, bitsandbytes, qwen-vl-utils and pillow") from exc
+    if "qwen3-vl" not in model_id.lower():
+        raise ValueError("Only Qwen3-VL is supported")
+    quant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+        bnb_4bit_compute_dtype=torch.float16, bnb_4bit_use_double_quant=True)
+    model = Qwen3VLForConditionalGeneration.from_pretrained(
+        model_id, device_map="auto", dtype=torch.float16, quantization_config=quant, low_cpu_mem_usage=True)
+    processor = AutoProcessor.from_pretrained(model_id, min_pixels=224*16*16, max_pixels=672*16*16)
+    model.eval()
+    return model, processor
+
+def infer_part(model, processor, asset, part, evidence):
+    from qwen_vl_utils import process_vision_info
+    with tempfile.TemporaryDirectory(prefix="ella-part-evidence-") as directory:
+        images = [make_evidence(x["rgb"], x["mask"], Path(directory) / f"view_{x['view']:02d}.png") for x in evidence]
+        content = []
+        for i, path in enumerate(images):
+            content.extend([{"type": "image", "image": path.as_uri()},
+                            {"type": "text", "text": f"View {evidence[i]['view']}: cyan highlight identifies the target component."}])
+        meta = {k: part.get(k) for k in ("source_object_name", "source_mesh_name", "component_index",
+            "component_count", "material_names", "world_dimensions", "triangle_count")}
+        prompt = ("Identify only the cyan-highlighted mesh component using all views and surrounding context. "
+            "The cyan overlay is not its material. Return JSON only with semantic_label (short English ID), "
+            "label_ru, functional_role and description_ru (Russian), uncertainty_ru (Russian or null), "
+            "confidence (0..1, uncalibrated). If uncertain use semantic_label='unknown' and explain why. "
+            "Do not invent hidden geometry, exact dimensions or unsupported function. Metadata: "
+            + json.dumps(meta, ensure_ascii=False))
+        content.append({"type": "text", "text": prompt})
+        messages = [{"role": "user", "content": content}]
+        prompt_text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        image_inputs, video_inputs = process_vision_info(messages, image_patch_size=16)
+        inputs = processor(text=[prompt_text], images=image_inputs, videos=video_inputs,
+            padding=True, return_tensors="pt", do_resize=False).to(model.device)
+        output = model.generate(**inputs, max_new_tokens=420, do_sample=False)
+        output = output[0][inputs["input_ids"].shape[-1]:]
+        response = processor.decode(output, skip_special_tokens=True)
+        return normalize(parse_json(response), part, evidence), response
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--geometry-root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--model-id", default=MODEL_ID)
+    parser.add_argument("--max-views", type=int, default=4)
+    parser.add_argument("--max-parts", type=int, default=128)
+    parser.add_argument("--limit-assets", type=int, default=20)
+    args = parser.parse_args(argv)
+    if not 1 <= args.max_views <= 8 or args.max_parts < 1 or args.limit_assets < 1:
+        parser.error("max-views must be 1..8; other limits must be positive")
+    assets = index_assets(args.geometry_root)[:args.limit_assets]
+    model, processor = load_qwen(args.model_id)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    records, report = [], []
+    for asset in assets:
+        labels = []
+        for part in asset["parts"][:args.max_parts]:
+            evidence = choose_views(asset, part["part_id"], args.max_views)
+            if not evidence:
+                report.append({"asset_id": asset["asset_id"], "part_id": part["part_id"], "status": "no_evidence"})
+                continue
+            try:
+                label, response = infer_part(model, processor, asset, part, evidence)
+            except Exception as exc:
+                report.append({"asset_id": asset["asset_id"], "part_id": part["part_id"],
+                               "status": "error", "error": str(exc)[:400]})
+                continue
+            if label is None:
+                report.append({"asset_id": asset["asset_id"], "part_id": part["part_id"],
+                               "status": "invalid_output", "response": response[:800]})
+                continue
+            labels.append(label)
+            report.append({"asset_id": asset["asset_id"], "part_id": part["part_id"],
+                           "status": "draft", "label_ru": label["label_ru"],
+                           "uncertainty_ru": label["uncertainty_ru"]})
+        record = build_record(asset, labels, args.model_id)
+        if record:
+            records.append(record)
+    args.output.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in records), encoding="utf-8")
+    report_path = args.output.with_name(args.output.stem + "_report.json")
+    report_path.write_text(json.dumps({"format": "ella_semantic_part_proposal_report", "version": 1,
+        "model_id": args.model_id, "records": len(records), "review_status": "draft",
+        "usage": "study_only", "parts": report,
+        "note": "Inference only. Human review and license verification are mandatory."},
+        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"records": len(records), "report": str(report_path)}, ensure_ascii=False))
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
