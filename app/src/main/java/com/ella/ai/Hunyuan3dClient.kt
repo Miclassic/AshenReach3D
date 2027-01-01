@@ -68,7 +68,17 @@ internal object Hunyuan3dClient {
         .put(JSONObject.NULL)
         .put(fileData)
         .put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL).put(JSONObject.NULL)
-        .put(30).put(5.0).put(1234).put(256).put(true).put(8000).put(true))
+        .put(30).put(5.0).put(1234).put(256).put(true).put(8000).put(false))
+
+    internal fun formatQueueErrorMessage(raw: String, eventId: String): String {
+        val detail = raw.trim()
+        val diagnostic = if (detail.isBlank() || detail == "null") {
+            "Space прислал событие error без текста (data=null); сервер не передал traceback. ID задачи: $eventId."
+        } else {
+            detail.take(700)
+        }
+        return "Генерация Tencent завершилась ошибкой: $diagnostic"
+    }
 
     internal fun uploadEndpoint(): String = uploadEndpoints().first()
     // The deployed Space README pins Gradio 4.44.0 and gradio_app.py.
@@ -205,7 +215,7 @@ internal object Hunyuan3dClient {
                             else -> null
                         } ?: throw IllegalStateException("Tencent вернул неизвестный формат результата shape_generation")
                     }
-                    "error" -> throw IllegalStateException("Генерация Tencent завершилась ошибкой: " + raw.take(700))
+                    "error" -> throw IllegalStateException(formatQueueErrorMessage(raw, eventId))
                     "generating" -> onProgress(Progress("GENERATING", "Tencent выполняет генерацию 3D-геометрии."))
                     "heartbeat" -> Unit
                 }
