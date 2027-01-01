@@ -4,11 +4,6 @@ package com.ella.ai
 internal object MeshSemanticSegmenter {
     data class Segment(val id: Int, val mesh: MeshData, val triangleCount: Int, val centroid: List<Float>)
 
-    private fun triVertex(mesh: MeshData, triangle: Int, corner: Int): DoubleArray {
-        val offset = mesh.indices[triangle * 3 + corner] * 3
-        return doubleArrayOf(mesh.positions[offset].toDouble(), mesh.positions[offset + 1].toDouble(), mesh.positions[offset + 2].toDouble())
-    }
-
     private data class Accumulator(
         val positions: MutableList<Float> = mutableListOf(),
         val normals: MutableList<Float> = mutableListOf(),
@@ -26,7 +21,8 @@ internal object MeshSemanticSegmenter {
             "P3-SAM разметил " + faceIds.size + " граней, а импортёр GLB видит " + totalTriangles +
                 ". Порядок/число граней не совпадает; безопасное разделение остановлено."
         }
-        val validIds = faceIds.filter { it >= 0 }.toSet()
+        val validIds = HashSet<Int>()
+        for (label in faceIds) if (label >= 0) validIds.add(label)
         require(validIds.isNotEmpty()) { "P3-SAM не вернул ни одной размеченной части." }
         require(validIds.size <= 256) { "P3-SAM выделил " + validIds.size + " частей; лимит Ella Studio — 256 объектов." }
         val labelCenters = validIds.associateWith { doubleArrayOf(0.0, 0.0, 0.0, 0.0) }.toMutableMap()
@@ -36,8 +32,10 @@ internal object MeshSemanticSegmenter {
             for (triangle in 0 until mesh.triangleCount) {
                 val label = faceIds[centerFace++]
                 if (label < 0) continue
-                val tri = mesh.indices.subList(triangle * 3, triangle * 3 + 3)
-                val a = tri[0] * 3; val b = tri[1] * 3; val c = tri[2] * 3
+                val base = triangle * 3
+                val a = mesh.indices[base] * 3
+                val b = mesh.indices[base + 1] * 3
+                val c = mesh.indices[base + 2] * 3
                 val center = labelCenters.getValue(label)
                 center[0] += (mesh.positions[a] + mesh.positions[b] + mesh.positions[c]) / 3.0
                 center[1] += (mesh.positions[a + 1] + mesh.positions[b + 1] + mesh.positions[c + 1]) / 3.0
@@ -57,21 +55,22 @@ internal object MeshSemanticSegmenter {
                 else ProceduralMeshFactory.withComputedNormals(mesh, smooth = true).normals
             for (triangle in 0 until mesh.triangleCount) {
                 val originalLabel = faceIds[globalFace++]
+                val base = triangle * 3
+                val firstVertex = mesh.indices[base] * 3
+                val secondVertex = mesh.indices[base + 1] * 3
+                val thirdVertex = mesh.indices[base + 2] * 3
                 val label = if (originalLabel >= 0) originalLabel else {
-                    val a = triVertex(mesh, triangle, 0)
-                    val b = triVertex(mesh, triangle, 1)
-                    val c = triVertex(mesh, triangle, 2)
-                    val x = (a[0] + b[0] + c[0]) / 3.0
-                    val y = (a[1] + b[1] + c[1]) / 3.0
-                    val z = (a[2] + b[2] + c[2]) / 3.0
+                    val x = (mesh.positions[firstVertex] + mesh.positions[secondVertex] + mesh.positions[thirdVertex]) / 3.0
+                    val y = (mesh.positions[firstVertex + 1] + mesh.positions[secondVertex + 1] + mesh.positions[thirdVertex + 1]) / 3.0
+                    val z = (mesh.positions[firstVertex + 2] + mesh.positions[secondVertex + 2] + mesh.positions[thirdVertex + 2]) / 3.0
                     labelCenters.minBy { (_, center) ->
                         val dx = x - center[0]; val dy = y - center[1]; val dz = z - center[2]
                         dx * dx + dy * dy + dz * dz
                     }.key
                 }
                 val accumulator = accumulators[label] ?: continue
-                val tri = mesh.indices.subList(triangle * 3, triangle * 3 + 3)
-                for (sourceIndex in tri) {
+                for (corner in 0..2) {
+                    val sourceIndex = mesh.indices[base + corner]
                     val sourceKey = globalVertexOffset + sourceIndex
                     val targetIndex = accumulator.sourceVertices.getOrPut(sourceKey) {
                         val target = accumulator.positions.size / 3
@@ -90,10 +89,9 @@ internal object MeshSemanticSegmenter {
                     }
                     accumulator.indices.add(targetIndex)
                 }
-                val a = tri[0] * 3; val b = tri[1] * 3; val c = tri[2] * 3
-                accumulator.cx += (mesh.positions[a] + mesh.positions[b] + mesh.positions[c]) / 3.0
-                accumulator.cy += (mesh.positions[a + 1] + mesh.positions[b + 1] + mesh.positions[c + 1]) / 3.0
-                accumulator.cz += (mesh.positions[a + 2] + mesh.positions[b + 2] + mesh.positions[c + 2]) / 3.0
+                accumulator.cx += (mesh.positions[firstVertex] + mesh.positions[secondVertex] + mesh.positions[thirdVertex]) / 3.0
+                accumulator.cy += (mesh.positions[firstVertex + 1] + mesh.positions[secondVertex + 1] + mesh.positions[thirdVertex + 1]) / 3.0
+                accumulator.cz += (mesh.positions[firstVertex + 2] + mesh.positions[secondVertex + 2] + mesh.positions[thirdVertex + 2]) / 3.0
                 accumulator.centroidSamples++
             }
             globalVertexOffset += mesh.vertexCount
