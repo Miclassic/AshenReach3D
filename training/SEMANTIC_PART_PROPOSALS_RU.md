@@ -27,7 +27,9 @@ RGB и маски используют одинаковые камеры, раз
 Параметры командного запуска:
 
     python training/prepare_ella_parts.py --input assets --output parts_semantic_v01 --views 8 --resolution 256 --limit 2
-    python training/propose_semantic_part_annotations.py --geometry-root parts_semantic_v01 --output semantic_parts_draft.jsonl --max-views 4 --max-parts 64 --limit-assets 2
+    python training/propose_semantic_part_annotations.py --geometry-root parts_semantic_v01 --output semantic_parts_draft.jsonl --max-views 4 --max-parts 64 --limit-assets 2 --resume
+
+Генератор атомарно сохраняет JSONL и отчёт после каждой части. Если Colab прервётся, повторный запуск с тем же каталогом, GLB и `--resume` проверит хеш исходника, идентификатор модели и принадлежность evidence-масок, затем пропустит уже готовые части. Не меняйте исходные GLB или модель при продолжении; для нового запуска без старых результатов используйте новый файл `--output` либо запускайте без `--resume`.
 
 Бесплатный T4 в Colab не гарантирован. Модель загружается в 4-bit NF4 с FP16 compute; фактическое потребление VRAM и скорость должны быть проверены на реальном запуске.
 
