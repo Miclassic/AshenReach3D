@@ -173,7 +173,7 @@ def extract_video_references(
                 preserved.append(existing)
     with manifest_path.open("w", encoding="utf-8") as stream:
         for record in preserved + records:
-            stream.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     report = {
         "format": "ella_video_frame_extraction",
