@@ -20,7 +20,7 @@ class TemporalEventAnnotationTests(unittest.TestCase):
             {
                 "id": "street_0000", "file": "street/frame_0000.jpg",
                 "video_source_file": "street.mp4", "video_sha256": self.video_hash,
-                "timestamp_seconds": 0.0, "usage": "train",
+                "timestamp_seconds": 0.0, "video_duration_seconds": 2.2, "usage": "train",
                 "source_url": "https://example.org/street", "author": "Author",
                 "license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
                 "license_verified": True,
@@ -28,7 +28,7 @@ class TemporalEventAnnotationTests(unittest.TestCase):
             {
                 "id": "street_0001", "file": "street/frame_0001.jpg",
                 "video_source_file": "street.mp4", "video_sha256": self.video_hash,
-                "timestamp_seconds": 1.0, "usage": "train",
+                "timestamp_seconds": 1.0, "video_duration_seconds": 2.2, "usage": "train",
                 "source_url": "https://example.org/street", "author": "Author",
                 "license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
                 "license_verified": True,
@@ -36,7 +36,7 @@ class TemporalEventAnnotationTests(unittest.TestCase):
             {
                 "id": "street_0002", "file": "street/frame_0002.jpg",
                 "video_source_file": "street.mp4", "video_sha256": self.video_hash,
-                "timestamp_seconds": 2.0, "usage": "train",
+                "timestamp_seconds": 2.0, "video_duration_seconds": 2.2, "usage": "train",
                 "source_url": "https://example.org/street", "author": "Author",
                 "license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
                 "license_verified": True,
@@ -103,6 +103,11 @@ class TemporalEventAnnotationTests(unittest.TestCase):
         event = dict(self.event, evidence_frame_ids=["street_0000"])
         with self.assertRaisesRegex(ValueError, "outside event interval"):
             self.validate(event, evidence_tolerance_seconds=0.1)
+
+    def test_exact_video_duration_rejects_event_after_last_frame_tolerance(self):
+        event = dict(self.event, end_seconds=2.3)
+        with self.assertRaisesRegex(ValueError, "beyond available clip evidence"):
+            self.validate(event)
 
     def test_training_requires_reviewed_annotation(self):
         event = dict(self.event, review_status="draft")
