@@ -21,7 +21,7 @@ object GlbImporter {
         val nodeIndex: Int = -1,
         val meshIndex: Int = -1,
         val primitiveIndex: Int = -1,
-        /** Original primitive vertices in mesh-local glTF coordinates, before node transforms. */
+        /** Original primitive vertices when preserved; otherwise aliases the normalized static mesh to save memory. */
         val sourceMesh: MeshData = mesh,
         /** Column-major source-node local-to-world matrix from the glTF scene graph. */
         val sourceNodeWorldMatrix: List<Float> = listOf(
@@ -128,7 +128,7 @@ object GlbImporter {
     private data class PrimitiveData(val mesh: MeshData, val materialIndex: Int)
     private data class NodeData(val mesh: Int, val matrix: FloatArray, val children: List<Int>, val name: String)
 
-    fun read(bytes: ByteArray): List<Part> {
+    fun read(bytes: ByteArray, preserveSourceMesh: Boolean = true): List<Part> {
         require(bytes.size in 20..(64 * 1024 * 1024)) { "GLB size must be between 20 bytes and 64 MB" }
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         require(buffer.int == 0x46546C67) { "Файл не является GLB (glTF 2.0)" }
@@ -373,6 +373,7 @@ object GlbImporter {
             }
         }
         require(instances.size in 1..256) { "GLB must contain 1–256 renderable parts" }
+        val instanceCounts = instances.groupingBy { it.meshIndex to it.primitiveIndex }.eachCount()
         var minX=Float.POSITIVE_INFINITY;var minY=minX;var minZ=minX
         var maxX=Float.NEGATIVE_INFINITY;var maxY=maxX;var maxZ=maxX
         val transformed=instances.map { instance ->
@@ -380,7 +381,11 @@ object GlbImporter {
             val nodeName = instance.nodeName
             val matrix = instance.matrix
             val mesh = primitive.mesh
-            val pos = ArrayList<Float>(mesh.positions.size)
+            val canTransformInPlace = !preserveSourceMesh &&
+                instanceCounts[instance.meshIndex to instance.primitiveIndex] == 1
+            @Suppress("UNCHECKED_CAST")
+            val pos = if (canTransformInPlace) mesh.positions as MutableList<Float>
+                else ArrayList<Float>(mesh.positions.size)
             var offset = 0
             while (offset + 2 < mesh.positions.size) {
                 val x = mesh.positions[offset]
@@ -393,25 +398,38 @@ object GlbImporter {
                 val pz = (matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14]) * d
                 minX = minOf(minX, px); minY = minOf(minY, py); minZ = minOf(minZ, pz)
                 maxX = maxOf(maxX, px); maxY = maxOf(maxY, py); maxZ = maxOf(maxZ, pz)
-                pos.add(px); pos.add(py); pos.add(pz)
+                if (canTransformInPlace) {
+                    pos[offset] = px; pos[offset + 1] = py; pos[offset + 2] = pz
+                } else {
+                    pos.add(px); pos.add(py); pos.add(pz)
+                }
                 offset += 3
             }
-            val normals = if (mesh.normals.isEmpty()) emptyList() else ArrayList<Float>(mesh.normals.size).also { output ->
-                var normalOffset = 0
-                while (normalOffset + 2 < mesh.normals.size) {
-                    val x = matrix[0] * mesh.normals[normalOffset] +
-                        matrix[4] * mesh.normals[normalOffset + 1] +
-                        matrix[8] * mesh.normals[normalOffset + 2]
-                    val y = matrix[1] * mesh.normals[normalOffset] +
-                        matrix[5] * mesh.normals[normalOffset + 1] +
-                        matrix[9] * mesh.normals[normalOffset + 2]
-                    val z = matrix[2] * mesh.normals[normalOffset] +
-                        matrix[6] * mesh.normals[normalOffset + 1] +
-                        matrix[10] * mesh.normals[normalOffset + 2]
-                    val len = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-8f)
-                    output.add(x / len); output.add(y / len); output.add(z / len)
-                    normalOffset += 3
+            @Suppress("UNCHECKED_CAST")
+            val normals = if (mesh.normals.isEmpty()) emptyList() else if (canTransformInPlace) {
+                mesh.normals as MutableList<Float>
+            } else ArrayList<Float>(mesh.normals.size)
+            var normalOffset = 0
+            while (normalOffset + 2 < mesh.normals.size) {
+                val x = matrix[0] * mesh.normals[normalOffset] +
+                    matrix[4] * mesh.normals[normalOffset + 1] +
+                    matrix[8] * mesh.normals[normalOffset + 2]
+                val y = matrix[1] * mesh.normals[normalOffset] +
+                    matrix[5] * mesh.normals[normalOffset + 1] +
+                    matrix[9] * mesh.normals[normalOffset + 2]
+                val z = matrix[2] * mesh.normals[normalOffset] +
+                    matrix[6] * mesh.normals[normalOffset + 1] +
+                    matrix[10] * mesh.normals[normalOffset + 2]
+                val len = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-8f)
+                val nx = x / len; val ny = y / len; val nz = z / len
+                if (canTransformInPlace) {
+                    normals[normalOffset] = nx; normals[normalOffset + 1] = ny; normals[normalOffset + 2] = nz
+                } else {
+                    (normals as MutableList<Float>).add(nx)
+                    (normals as MutableList<Float>).add(ny)
+                    (normals as MutableList<Float>).add(nz)
                 }
+                normalOffset += 3
             }
             Triple(mesh.copy(name = (nodeName + " · " + mesh.name).take(80), positions = pos, normals = normals),
                 primitive.materialIndex, instance)
@@ -480,7 +498,7 @@ object GlbImporter {
                 nodeIndex = instance.nodeIndex,
                 meshIndex = instance.meshIndex,
                 primitiveIndex = instance.primitiveIndex,
-                sourceMesh = instance.primitive.mesh,
+                sourceMesh = if (preserveSourceMesh) instance.primitive.mesh else withUvs,
                 sourceNodeWorldMatrix = instance.matrix.toList(),
                 modelNormalizationMatrix = normalizationMatrix.toList()
             )
