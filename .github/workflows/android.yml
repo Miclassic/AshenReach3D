@@ -57,8 +57,9 @@ jobs:
       - name: Smoke-test Blender multi-view passes
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender
+          sudo apt-get install -y blender python3-numpy
           blender --version
+          blender --background --factory-startup --python-use-system-env --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
           python3 training/tests/run_blender_multiview_smoke.py
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
