@@ -101,6 +101,12 @@ def main():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if manifest["part_count"] != 2 or len(manifest["visible_part_masks"]) != 8:
             raise AssertionError("Expected two mesh parts and eight masks")
+        if len(manifest.get("rgb_views", [])) != 4:
+            raise AssertionError("Expected four aligned RGB reference views")
+        for record in manifest["rgb_views"]:
+            path = output / record["file"]
+            if not path.is_file() or path.stat().st_size <= 32:
+                raise AssertionError(f"Missing RGB reference view: {path}")
         import hashlib
         if manifest["source_sha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
             raise AssertionError("Source GLB SHA-256 was not recorded correctly")
@@ -130,6 +136,8 @@ def main():
         )
         if disconnected["part_count"] != 2 or len(disconnected["visible_part_masks"]) != 8:
             raise AssertionError("One mesh with two disconnected islands must produce two parts and eight masks")
+        if len(disconnected.get("rgb_views", [])) != 4:
+            raise AssertionError("Disconnected component dataset must retain aligned RGB views")
         if {part["source_object_name"] for part in disconnected["parts"]} != {"joined_panels"}:
             raise AssertionError("Disconnected components must retain their source object identity")
         if {part["segmentation_method"] for part in disconnected["parts"]} != {"connected_face_component"}:
