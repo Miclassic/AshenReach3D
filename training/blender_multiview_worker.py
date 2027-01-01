@@ -57,11 +57,67 @@ def look_at(obj, target):
 
 
 def configure_compositor(scene, mode, depth_far):
-    """Route Blender's Z or camera-space normal pass to an 8-bit PNG composite."""
-    scene.use_nodes = True
+    """Route Blender's Z or normal pass to an 8-bit PNG composite (Blender 4.5/5.x)."""
     layer = scene.view_layers[0]
     layer.use_pass_z = True
     layer.use_pass_normal = True
+
+    if bpy.app.version >= (5, 0, 0):
+        # Blender 5.0 moved compositor trees to a standalone node-group datablock
+        # and removed the legacy Combine/Separate/MapRange compositor nodes.
+        previous = scene.compositing_node_group
+        if previous is not None:
+            scene.compositing_node_group = None
+            if previous.users == 0:
+                bpy.data.node_groups.remove(previous)
+
+        tree = bpy.data.node_groups.new("EllaCompositor", "CompositorNodeTree")
+        scene.compositing_node_group = tree
+        tree.interface.new_socket(
+            name="Image", in_out="OUTPUT", socket_type="NodeSocketColor"
+        )
+        render = tree.nodes.new("CompositorNodeRLayers")
+        output = tree.nodes.new("NodeGroupOutput")
+        output.is_active_output = True
+        combine = tree.nodes.new("CompositorNodeCombineColor")
+        combine.mode = "RGB"
+
+        def remap(source, low, high, output_low=0.0, output_high=1.0):
+            node = tree.nodes.new("ShaderNodeMapRange")
+            node.clamp = True
+            node.inputs["From Min"].default_value = low
+            node.inputs["From Max"].default_value = high
+            node.inputs["To Min"].default_value = output_low
+            node.inputs["To Max"].default_value = output_high
+            tree.links.new(source, node.inputs["Value"])
+            return node.outputs["Result"]
+
+        if mode == "depth":
+            depth = render.outputs.get("Depth") or render.outputs.get("Z")
+            if depth is None:
+                raise RuntimeError("Blender Render Layers node exposes no Depth/Z output")
+            value = remap(depth, 0.0, depth_far, 1.0, 0.0)
+            for channel in ("Red", "Green", "Blue"):
+                tree.links.new(value, combine.inputs[channel])
+        elif mode == "normal":
+            normal = render.outputs.get("Normal")
+            if normal is None:
+                raise RuntimeError("Blender Render Layers node exposes no Normal output")
+            separate = tree.nodes.new("ShaderNodeSeparateXYZ")
+            tree.links.new(normal, separate.inputs["Vector"])
+            for channel, socket in zip(
+                ("Red", "Green", "Blue"), ("X", "Y", "Z")
+            ):
+                value = remap(separate.outputs[socket], -1.0, 1.0)
+                tree.links.new(value, combine.inputs[channel])
+        else:
+            raise ValueError("unsupported compositor mode: " + mode)
+
+        tree.links.new(combine.outputs["Image"], output.inputs["Image"])
+        return
+
+    # Blender 4.x compatibility path.
+    scene.use_nodes = True
     tree = scene.node_tree
     tree.nodes.clear()
     render = tree.nodes.new("CompositorNodeRLayers")
@@ -98,7 +154,6 @@ def configure_compositor(scene, mode, depth_far):
     else:
         raise ValueError("unsupported compositor mode: " + mode)
     tree.links.new(combine.outputs["Image"], composite.inputs["Image"])
-
 
 def render_pass(scene, output_path, mode, depth_far):
     configure_compositor(scene, mode, depth_far)
@@ -190,7 +245,13 @@ def main():
 
             render_pass(scene, output / (stem + "_depth.png"), "depth", diagonal * 5.0)
             render_pass(scene, output / (stem + "_normal.png"), "normal", diagonal * 5.0)
-            scene.use_nodes = False
+            if bpy.app.version < (5, 0, 0):
+                scene.use_nodes = False
+            else:
+                group = scene.compositing_node_group
+                scene.compositing_node_group = None
+                if group is not None and group.users == 0:
+                    bpy.data.node_groups.remove(group)
 
             scene.view_layers[0].material_override = mask_material
             scene.world.color = (0.0, 0.0, 0.0)
@@ -214,7 +275,13 @@ def main():
         scene.view_layers[0].material_override = None
         scene.view_layers[0].use_pass_z = False
         scene.view_layers[0].use_pass_normal = False
-        scene.use_nodes = False
+        if bpy.app.version < (5, 0, 0):
+            scene.use_nodes = False
+        else:
+            group = scene.compositing_node_group
+            scene.compositing_node_group = None
+            if group is not None and group.users == 0:
+                bpy.data.node_groups.remove(group)
         scene.world.color = original_world
         scene.view_settings.view_transform = original_transform
     (output / "multiview.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
