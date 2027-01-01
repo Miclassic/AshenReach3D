@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 
@@ -90,10 +91,21 @@ def validate_event_annotations(
         if (not isinstance(start, (int, float)) or isinstance(start, bool)
                 or not isinstance(end, (int, float)) or isinstance(end, bool)):
             raise ValueError(f"line {line_no}: start_seconds and end_seconds must be numeric")
-        duration = max(float(frame.get("timestamp_seconds", 0)) for frame in clip_frames)
-        if start < 0 or end < start:
+        duration_values = {
+            float(frame["video_duration_seconds"])
+            for frame in clip_frames if frame.get("video_duration_seconds") is not None
+        }
+        if len(duration_values) > 1 or any(not math.isfinite(value) or value <= 0 for value in duration_values):
+            raise ValueError(f"line {line_no}: inconsistent source video duration metadata")
+        if duration_values:
+            duration_limit = next(iter(duration_values))
+        else:
+            # Backward compatibility for frame manifests created before duration metadata existed.
+            duration = max(float(frame.get("timestamp_seconds", 0)) for frame in clip_frames)
+            duration_limit = duration + evidence_tolerance_seconds
+        if not math.isfinite(float(start)) or not math.isfinite(float(end)) or start < 0 or end < start:
             raise ValueError(f"line {line_no}: invalid event time interval")
-        if end > duration + evidence_tolerance_seconds:
+        if end > duration_limit:
             raise ValueError(f"line {line_no}: event ends beyond available clip evidence")
 
         subject_id = _required_text(event, "subject_id", line_no)
