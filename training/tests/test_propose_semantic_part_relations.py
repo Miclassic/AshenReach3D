@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from propose_semantic_part_relations import (
-    candidate_pairs, choose_pair_views, normalize_relation, read_annotations, write_checkpoint,
+    candidate_pairs, choose_pair_views, load_resume_state, normalize_relation, read_annotations, write_checkpoint,
 )
 
 
@@ -86,6 +86,49 @@ class SemanticRelationProposalTests(unittest.TestCase):
             "subject_part_id": "wall", "predicate": "supports", "object_part_id": "seat"}},
             self.parts[0], self.parts[1], evidence)
         self.assertIsNone(invalid)
+
+    def test_unhashable_model_predicate_is_rejected(self):
+        evidence = choose_pair_views(self.asset, "seat", "leg", 1)
+        result = normalize_relation({"relation": {
+            "subject_part_id": "leg", "predicate": ["supports"], "object_part_id": "seat"}},
+            self.parts[0], self.parts[1], evidence)
+        self.assertIsNone(result)
+
+    def test_resume_restores_relations_and_skips_completed_pairs(self):
+        relation = {
+            "subject_part_id": "leg", "predicate": "supports", "object_part_id": "seat",
+            "evidence_view_indices": [0, 2], "model_confidence_unverified": 0.82,
+            "uncertainty_ru": "Соединение не видно",
+        }
+        output = self.root / "output" / "relations.jsonl"
+        report_rows = [{"asset_id": "chair", "part_a": "seat", "part_b": "leg", "status": "draft"}]
+        write_checkpoint(output, [self.record], {"chair": [relation]}, report_rows,
+                         "Qwen/Qwen3-VL-4B-Instruct")
+        restored, report, completed = load_resume_state(
+            output, [self.record], {"chair": self.asset}, "Qwen/Qwen3-VL-4B-Instruct")
+        self.assertEqual(restored["chair"][0]["predicate"], "supports")
+        self.assertEqual(report, report_rows)
+        self.assertIn(("chair", "leg", "seat"), completed)
+
+    def test_resume_rejects_changed_model_id(self):
+        output = self.root / "output" / "relations.jsonl"
+        write_checkpoint(output, [self.record], {"chair": []}, [],
+                         "Qwen/Qwen3-VL-4B-Instruct")
+        with self.assertRaisesRegex(ValueError, "model_id differs"):
+            load_resume_state(output, [self.record], {"chair": self.asset},
+                              "Qwen/Qwen3-VL-8B-Instruct")
+
+    def test_resume_rejects_relation_evidence_without_both_masks(self):
+        relation = {
+            "subject_part_id": "leg", "predicate": "supports", "object_part_id": "seat",
+            "evidence_view_indices": [99],
+        }
+        output = self.root / "output" / "relations.jsonl"
+        write_checkpoint(output, [self.record], {"chair": [relation]}, [],
+                         "Qwen/Qwen3-VL-4B-Instruct")
+        with self.assertRaisesRegex(ValueError, "invalid relation evidence view"):
+            load_resume_state(output, [self.record], {"chair": self.asset},
+                              "Qwen/Qwen3-VL-4B-Instruct")
 
     def test_null_relation_is_not_forced(self):
         self.assertIsNone(normalize_relation({"relation": None}, self.parts[0], self.parts[1], []))
