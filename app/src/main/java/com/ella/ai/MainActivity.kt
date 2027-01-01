@@ -1263,7 +1263,7 @@ class MainActivity : Activity() {
                     appendLiveActivityLog("GLB READ START", "Начинаю разбор вершин, нормалей и индексов. Heap=" +
                         heapBeforeRead + "/" + (runtime.maxMemory() / (1024L * 1024L)) + " МБ.")
                 }
-                val originalParts = GlbImporter.read(glb)
+                val originalParts = GlbImporter.read(glb, preserveSourceMesh = false)
                 val heapAfterRead = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
                 val originalTriangles = originalParts.sumOf { it.mesh.triangleCount }
                 runOnUiThread {
