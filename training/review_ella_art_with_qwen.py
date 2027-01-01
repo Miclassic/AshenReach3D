@@ -107,18 +107,37 @@ def normalize_review(raw: dict[str, Any], file_name: str) -> dict[str, Any]:
     }
 
 
+def load_json_objects(path: Path) -> list[dict[str, Any]]:
+    """Read JSONL or adjacent JSON objects without dropping existing reviews."""
+    raw = path.read_text(encoding="utf-8")
+    decoder = json.JSONDecoder()
+    rows: list[dict[str, Any]] = []
+    pos = 0
+    while pos < len(raw):
+        while pos < len(raw) and raw[pos].isspace():
+            pos += 1
+        if pos >= len(raw):
+            break
+        try:
+            value, end = decoder.raw_decode(raw, pos)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}: invalid JSON near character {exc.pos}: {exc}") from exc
+        if not isinstance(value, dict):
+            raise ValueError(f"{path}: each review row must be a JSON object")
+        rows.append(value)
+        pos = end
+    names = [row.get("file_name") for row in rows]
+    if any(not isinstance(name, str) or not name for name in names):
+        raise ValueError(f"{path}: a review row has a missing/invalid file_name")
+    if len(names) != len(set(names)):
+        raise ValueError(f"{path}: duplicate file_name values; refusing to rewrite")
+    return rows
+
 def apply_proposals(candidates: Path, proposals: list[dict[str, Any]], auto_approve: bool) -> dict[str, int]:
     review_path = candidates / "quality_review.jsonl"
     if not review_path.is_file():
         raise ValueError(f"Missing human review file: {review_path}")
-    rows = []
-    for line_no, line in enumerate(review_path.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        if not isinstance(row, dict) or not isinstance(row.get("file_name"), str):
-            raise ValueError(f"Invalid review row at line {line_no}")
-        rows.append(row)
+    rows = load_json_objects(review_path)
     by_name = {row["file_name"]: row for row in rows}
     if len(by_name) != len(rows):
         raise ValueError("Duplicate file_name in quality_review.jsonl")
@@ -152,10 +171,12 @@ def apply_proposals(candidates: Path, proposals: list[dict[str, Any]], auto_appr
         else:
             row["approved"] = False
         applied += 1
-    review_path.write_text(
+    temporary = review_path.with_name(review_path.name + ".tmp")
+    temporary.write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
         encoding="utf-8",
     )
+    temporary.replace(review_path)
     return {"applied": applied, "preserved_existing_reviews": preserved, "ai_accepted": accepted}
 
 
