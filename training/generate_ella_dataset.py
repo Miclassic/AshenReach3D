@@ -170,6 +170,7 @@ def main() -> None:
     metadata = {
         "generator": "Ella original candidate generator",
         "model": args.model,
+        "model_card_url": f"https://huggingface.co/{args.model}",
         "seed": args.seed,
         "steps": args.steps,
         "guidance": args.guidance,

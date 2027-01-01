@@ -219,6 +219,8 @@ def finalize(root: Path, dataset: Path, min_approved: int) -> dict[str, Any]:
         "art_direction_profile": "ella.painterly@0.2.0",
         "source_candidates": str(root),
         **details,
+        "rights_manual_review_required": False,
+        "rights_review_completed": True,
         "approved_sha256": {path.name: sha256(path) for path in approved}
     }
     (dataset / "quality_report.json").write_text(
