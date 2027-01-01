@@ -52,11 +52,11 @@ RGB и маски используют одинаковые камеры, раз
 
 Пример:
 
-    python training/propose_semantic_part_relations.py --geometry-root parts_semantic_v01 --annotations semantic_parts_draft.jsonl --output semantic_relations_draft.jsonl --max-views 4 --max-pairs 32
+    python training/propose_semantic_part_relations.py --geometry-root parts_semantic_v01 --annotations semantic_parts_draft.jsonl --output semantic_relations_draft.jsonl --max-views 4 --max-pairs 32 --resume
 
 Модель может предложить только предикаты из словаря валидатора `prepare_part_annotations.py`: `attached_to`, `supports`, `covers`, `inside`, `above`, `below`, `left_of`, `right_of`, `front_of`, `behind`, `hinged_to`, `rotates_around`, `connects_to`, `contains`, `part_of`, `adjacent_to`. Если визуальных доказательств недостаточно, связь не создаётся. В отчёте сохраняются ошибки, пары без общих ракурсов и ответы без надёжной связи.
 
-Выходной JSONL сохраняет исходные части и добавляет черновые `relations[]` с `subject_part_id`, `predicate`, `object_part_id`, `evidence_view_indices`, некалиброванной confidence и пояснением неопределённости. Формат совместим по ключевым полям с валидатором аннотаций; evidence проверяется по наличию масок обеих частей в указанных ракурсах. Результат всё равно остаётся `draft`, `study_only`, с непроверенной лицензией. Это предложения, не ground truth.
+Выходной JSONL сохраняет исходные части и добавляет черновые `relations[]` с `subject_part_id`, `predicate`, `object_part_id`, `evidence_view_indices`, некалиброванной confidence и пояснением неопределённости. Формат совместим по ключевым полям с валидатором аннотаций; evidence проверяется по наличию масок обеих частей в указанных ракурсах. Результат атомарно сохраняется после каждой пары. `--resume` проверяет исходный SHA-256, model_id, draft/license gate, endpoints и наличие обеих масок для каждого evidence view, затем пропускает уже обработанные пары; ошибки повторяются. Для нового независимого прогона используйте новый `--output`. Результат всё равно остаётся `draft`, `study_only`, с непроверенной лицензией. Это предложения, не ground truth.
 
 ## Ограничения
 
