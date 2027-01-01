@@ -13,7 +13,7 @@ import math
 import re
 from pathlib import Path
 
-MODEL_ID = "Qwen/Qwen2.5-VL-7B-Instruct"
+MODEL_ID = "Qwen/Qwen3-VL-4B-Instruct"
 CATEGORIES = {"architecture", "environment", "prop", "furniture", "material",
               "lighting", "composition", "character", "surface_detail", "unknown"}
 DETAIL_LEVELS = {"low", "medium", "high", "unknown"}
@@ -119,22 +119,33 @@ def normalize_proposals(raw_assets, reference_id, image_sha256, model_id):
     return result
 
 
+def model_family(model_id):
+    normalized = model_id.lower()
+    if "qwen3-vl" in normalized:
+        return "qwen3"
+    if "qwen2.5-vl" in normalized or "qwen2_5_vl" in normalized:
+        return "qwen2.5"
+    raise ValueError(f"Unsupported Qwen vision model family: {model_id}")
+
+
 def load_qwen(model_id=MODEL_ID, load_in_4bit=True):
     try:
         import torch
-        from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration, BitsAndBytesConfig
+        from transformers import AutoProcessor, BitsAndBytesConfig, Qwen2_5_VLForConditionalGeneration, Qwen3VLForConditionalGeneration
         from qwen_vl_utils import process_vision_info
     except ImportError as exc:
-        raise RuntimeError("Install transformers, accelerate, bitsandbytes, qwen-vl-utils and pillow first") from exc
+        raise RuntimeError("Install recent transformers, accelerate, bitsandbytes, qwen-vl-utils and pillow first") from exc
+    family = model_family(model_id)
+    model_class = Qwen3VLForConditionalGeneration if family == "qwen3" else Qwen2_5_VLForConditionalGeneration
     quantization = None
     if load_in_4bit:
         quantization = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
             bnb_4bit_compute_dtype=torch.float16, bnb_4bit_use_double_quant=True)
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        model_id, device_map="auto", torch_dtype=torch.float16,
+    model = model_class.from_pretrained(model_id, device_map="auto", dtype=torch.float16,
         quantization_config=quantization, low_cpu_mem_usage=True)
-    processor = AutoProcessor.from_pretrained(model_id, min_pixels=224 * 28 * 28,
-                                               max_pixels=672 * 28 * 28)
+    pixel_multiple = 32 if family == "qwen3" else 28
+    processor = AutoProcessor.from_pretrained(model_id, min_pixels=224 * pixel_multiple * pixel_multiple,
+        max_pixels=672 * pixel_multiple * pixel_multiple)
     model.eval()
     return model, processor
 
@@ -172,10 +183,10 @@ def propose_image(model, processor, image_path: Path, reference_id: str, model_i
     text_prompt = processor.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True
     )
-    image_inputs, video_inputs = process_vision_info(messages)
+    image_inputs, video_inputs = process_vision_info(messages, image_patch_size=16 if model_family(model_id) == "qwen3" else 14)
     inputs = processor(
         text=[text_prompt], images=image_inputs, videos=video_inputs,
-        padding=True, return_tensors="pt",
+        padding=True, return_tensors="pt", do_resize=False,
     ).to(model.device)
     generated = model.generate(**inputs, max_new_tokens=1100, do_sample=False)
     generated = generated[0][inputs["input_ids"].shape[-1]:]
