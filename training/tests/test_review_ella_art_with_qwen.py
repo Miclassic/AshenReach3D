@@ -51,7 +51,7 @@ class EllaQwenArtReviewTests(unittest.TestCase):
             root = Path(temp)
             existing = {"file_name": "human.png", **{key: 5 for key in SCORE_FIELDS},
                         "approved": False, "reviewer_note": "human decision"}
-            fresh = {"file_name": "ai.png", **{key: 4 for key in SCORE_FIELDS},
+            fresh = {"file_name": "ai.png", **{key: None for key in SCORE_FIELDS},
                      "approved": False, "reviewer_note": ""}
             (root / "quality_review.jsonl").write_text(
                 json.dumps(existing) + "\n" + json.dumps(fresh) + "\n", encoding="utf-8"
