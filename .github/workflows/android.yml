@@ -177,7 +177,7 @@ jobs:
             echo 'Stable keystore signing verified.'
             grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/apk-signature.txt"
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: steps.signing.outputs.stable_signing == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
           name: EllaEngine-debug
