@@ -82,6 +82,18 @@ class EllaDatasetReviewTests(unittest.TestCase):
         self.assertEqual(result["ai_decision"], "accept")
         self.assertEqual(result["combined_score"], 4.35)
 
+    def test_uncertain_reference_is_excluded_automatically(self):
+        proposal = {
+            "file_name": "candidate.png", "mean_score": 4.1, "style_match": "uncertain",
+            "silhouette_readability": 4, "material_readability": 4,
+            "palette_cohesion": 4, "painterly_surface": 4, "originality": 4,
+            "ai_decision": "manual_review",
+        }
+        result = combine_reference_decision(
+            proposal, {"reference_match": "uncertain", "reference_score": 3, "reason_ru": "Недостаточно уверенности."}
+        )
+        self.assertEqual(result["ai_decision"], "reject")
+
     def test_reference_mismatch_rejects_candidate(self):
         proposal = {
             "file_name": "candidate.png", "mean_score": 4.2, "style_match": "yes",
