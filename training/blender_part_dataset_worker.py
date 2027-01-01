@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -135,6 +136,7 @@ def main():
     white = emission("EllaPartMaskWhite", (1.0, 1.0, 1.0))
     black = emission("EllaPartMaskBlack", (0.0, 0.0, 0.0))
     originals = {obj.name: list(obj.data.materials) for obj in meshes}
+    original_indices = {obj.name: [poly.material_index for poly in obj.data.polygons] for obj in meshes}
     original_world = scene.world.color[:]
     mask_records = []
     try:
@@ -147,6 +149,10 @@ def main():
                 for obj in meshes:
                     obj.data.materials.clear()
                     obj.data.materials.append(white if obj == target else black)
+                    # A GLB may contain polygons assigned to material slots > 0.
+                    # Collapse indices while rendering a single-color part mask.
+                    for polygon in obj.data.polygons:
+                        polygon.material_index = 0
                 relative = Path("parts") / parts[target_index]["part_id"]
                 target_dir = output / relative
                 target_dir.mkdir(parents=True, exist_ok=True)
@@ -163,12 +169,15 @@ def main():
             obj.data.materials.clear()
             for material in originals[obj.name]:
                 obj.data.materials.append(material)
+            for polygon, material_index in zip(obj.data.polygons, original_indices[obj.name]):
+                polygon.material_index = material_index
         scene.world.color = original_world
 
     manifest = {
         "format": "ella_part_geometry_dataset",
         "version": 1,
         "source_file": source.name,
+        "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "blender_version": bpy.app.version_string,
         "views": args.views,
         "resolution": args.resolution,
