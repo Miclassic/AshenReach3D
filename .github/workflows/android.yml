@@ -42,7 +42,7 @@ jobs:
               if cell.get("cell_type") != "code":
                   continue
               source = "".join(cell.get("source", []))
-              source = "\\n".join(
+              source = "\n".join(
                   line for line in source.splitlines()
                   if not line.lstrip().startswith(("%", "!"))
               )
