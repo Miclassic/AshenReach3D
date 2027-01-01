@@ -54,7 +54,7 @@ object GlbImporter {
                     "#" + item.index + " count=" + item.count + " (" + usage + ")"
                 }
             return "GLB JSON: meshes=$meshCount, primitives=$primitiveCount, triangles=$triangleCount; " +
-                "$largestText; $overText; нижняя оценка числовых данных=${estimatedNumericBytes / (1024 * 1024)} МБ (без boxed-объектов Kotlin и временных копий)."
+                "$largestText; $overText; оценка 32-битного представления числовых данных=${estimatedNumericBytes / (1024 * 1024)} МБ (без boxed-объектов Kotlin и временных копий)."
         }
     }
 
@@ -213,10 +213,48 @@ object GlbImporter {
             return values to a
         }
         fun readIndices(index: Int, vertexCount: Int): List<Int> {
-            val (values, a) = readAccessor(index, "SCALAR")
-            require(a.optInt("componentType") in listOf(5121,5123,5125)) { "Indices must be unsigned integers" }
-            val result = values.map { it.toLong().toInt() }
-            require(result.size % 3 == 0 && result.all { it in 0 until vertexCount }) { "Invalid triangle indices" }
+            val a = accessor(index)
+            require(a.optString("type") == "SCALAR") { "Index accessor must be SCALAR" }
+            require(!a.has("sparse")) { "Sparse GLB index accessors are not supported" }
+            val viewIndex = a.optInt("bufferView", -1)
+            require(viewIndex in 0 until views.length()) { "Index accessor has no valid bufferView" }
+            val view = views.getJSONObject(viewIndex)
+            require(view.optInt("buffer", 0) == 0) { "Only embedded buffer 0 is supported" }
+            val componentType = a.optInt("componentType", -1)
+            require(componentType in listOf(5121, 5123, 5125)) { "Indices must be unsigned integers" }
+            val size = componentSize(componentType)
+            val count = a.optInt("count", -1)
+            require(count in 3..2_000_000 && count % 3 == 0) {
+                "Index accessor #$index count=$count is outside the safe import range (3..2,000,000) or is not triangles."
+            }
+            val stride = view.optInt("byteStride", size)
+            require(stride >= size && stride <= 252) { "Invalid index accessor stride" }
+            val viewOffset = view.optInt("byteOffset", 0)
+            val viewLength = view.optInt("byteLength", -1)
+            val accessorOffset = a.optInt("byteOffset", 0)
+            val end = accessorOffset.toLong() + (count - 1L) * stride + size
+            require(viewOffset >= 0 && viewLength >= 0 &&
+                viewOffset.toLong() + viewLength <= declaredBufferLength &&
+                accessorOffset >= 0 && end <= viewLength) { "Index accessor exceeds its GLB bufferView" }
+            val start = viewOffset.toLong() + accessorOffset
+            require(start + (count - 1L) * stride + size <= declaredBufferLength) { "Index accessor exceeds BIN buffer" }
+            val data = ByteBuffer.wrap(bin).order(ByteOrder.LITTLE_ENDIAN)
+            val result = ArrayList<Int>(count)
+            for (i in 0 until count) {
+                val at = (start + i.toLong() * stride).toInt()
+                val value = when (componentType) {
+                    5121 -> bin[at].toInt() and 0xff
+                    5123 -> data.getShort(at).toInt() and 0xffff
+                    5125 -> {
+                        val unsigned = data.getInt(at).toLong() and 0xffffffffL
+                        require(unsigned <= Int.MAX_VALUE) { "Index value exceeds supported signed integer range" }
+                        unsigned.toInt()
+                    }
+                    else -> error("Unsupported index component type")
+                }
+                require(value in 0 until vertexCount) { "Index $i references vertex $value outside 0 until $vertexCount" }
+                result.add(value)
+            }
             return result
         }
         val materialJson = root.optJSONArray("materials") ?: JSONArray()
