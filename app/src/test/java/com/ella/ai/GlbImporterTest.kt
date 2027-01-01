@@ -119,7 +119,7 @@ class GlbImporterTest {
         assertEquals(3, analysis.accessors[0].count)
         assertTrue(analysis.accessors[0].uses.any { it.endsWith("POSITION") })
         assertTrue(analysis.accessors[1].uses.any { it.endsWith("INDICES") })
-        assertTrue(analysis.diagnosticText().contains("accessor count выше 1 000 000 нет"))
+        assertTrue(analysis.diagnosticText().contains("accessor count в пределах безопасных лимитов"))
     }
 
     @Test fun reportsOversizedAccessorCountAndItsSemantic() {
