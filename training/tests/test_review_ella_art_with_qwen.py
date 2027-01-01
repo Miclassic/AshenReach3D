@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -6,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from training.review_ella_art_with_qwen import (
-    SCORE_FIELDS, apply_proposals, normalize_review, parse_json_object,
+    MODEL_ID, SCORE_FIELDS, apply_proposals, load_existing_proposals, normalize_review, parse_json_object,
 )
 
 
@@ -65,6 +66,23 @@ class EllaQwenArtReviewTests(unittest.TestCase):
             self.assertFalse(by_name["human.png"]["approved"])
             self.assertEqual(by_name["human.png"]["reviewer_note"], "human decision")
             self.assertEqual(by_name["ai.png"]["ai_review"]["status"], "unverified_model_proposal")
+
+    def test_resume_uses_only_matching_image_hash_and_model(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            image_path = root / 'candidate.png'
+            Image.new('RGB', (32, 32), (40, 90, 120)).save(image_path)
+            row = self.proposal(image_path.name)
+            row['model_id'] = MODEL_ID
+            row['image_sha256'] = hashlib.sha256(image_path.read_bytes()).hexdigest()
+            output = root / 'ai_art_review.jsonl'
+            output.write_text(json.dumps(row) + '\n', encoding='utf-8')
+            resumed = load_existing_proposals(output, [image_path])
+            self.assertIn(image_path.name, resumed)
+            row['image_sha256'] = '0' * 64
+            output.write_text(json.dumps(row) + '\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'image changed'):
+                load_existing_proposals(output, [image_path])
 
     def test_invalid_model_score_is_rejected(self):
         raw = {key: 4 for key in SCORE_FIELDS}
