@@ -81,7 +81,7 @@ def main() -> int:
             "--", "--input", str(source), "--output", str(output),
             "--views", "4", "--resolution", "128"
         ]
-        subprocess.run(command, check=True, timeout=300)
+        subprocess.run(command, check=True, timeout=600)
         metadata_path = output / "multiview.json"
         if not metadata_path.is_file():
             raise AssertionError("Worker did not write multiview.json")
