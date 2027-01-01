@@ -60,6 +60,9 @@ def main():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if manifest["part_count"] != 2 or len(manifest["visible_part_masks"]) != 8:
             raise AssertionError("Expected two mesh parts and eight masks")
+        import hashlib
+        if manifest["source_sha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
+            raise AssertionError("Source GLB SHA-256 was not recorded correctly")
         if {p["source_object_name"] for p in manifest["parts"]} != {"left_panel", "right_panel"}:
             raise AssertionError("Imported mesh object names were not preserved")
         for record in manifest["visible_part_masks"]:
