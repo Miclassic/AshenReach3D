@@ -149,6 +149,10 @@ def validate_reviews(root: Path, min_approved: int) -> tuple[list[Path], dict[st
                 raise ValueError(f"{name}: rights_verified must be true after manual license review.")
             if not str(rights.get("license", "")).strip() or rights.get("license") == "pending_manual_review":
                 raise ValueError(f"{name}: replace pending_manual_review with the reviewed license/terms label.")
+            if rights.get("rights_basis") != "license_allows_ml_training":
+                raise ValueError(f"{name}: generated output requires rights_basis=license_allows_ml_training.")
+            if not str(rights.get("source", "")).strip():
+                raise ValueError(f"{name}: generated image must retain its model/source provenance.")
             if not str(rights.get("attribution", "")).strip():
                 raise ValueError(f"{name}: generated image must retain model/source attribution.")
             approved.append(by_name[name])
@@ -196,14 +200,15 @@ def finalize(root: Path, dataset: Path, min_approved: int) -> dict[str, Any]:
     approved, details = validate_reviews(root, min_approved)
     if dataset.exists() and any(dataset.iterdir()):
         raise ValueError(f"Refusing to overwrite non-empty final dataset: {dataset}")
+    for path in approved:
+        if not path.with_suffix(".txt").is_file():
+            raise ValueError(f"Missing caption for approved image: {path.name}")
+    rights_rows = {row["file_name"]: row for row in load_jsonl(root / "rights_manifest.jsonl")}
     images_out = dataset / "images"
     images_out.mkdir(parents=True, exist_ok=True)
-    rights_rows = {row["file_name"]: row for row in load_jsonl(root / "rights_manifest.jsonl")}
     for path in approved:
         shutil.copy2(path, images_out / path.name)
         caption = path.with_suffix(".txt")
-        if not caption.is_file():
-            raise ValueError(f"Missing caption for approved image: {path.name}")
         shutil.copy2(caption, images_out / caption.name)
     (dataset / "rights_manifest.jsonl").write_text(
         "".join(json.dumps(rights_rows[path.name], ensure_ascii=False) + "\n" for path in approved),

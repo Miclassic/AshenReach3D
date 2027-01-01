@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -62,9 +63,45 @@ STYLE = (
 def slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
 
+def build_style(profile: dict) -> str:
+    if profile.get("profile_id") != "ella.painterly" or profile.get("version") != "0.2.0":
+        raise ValueError("Expected docs/profiles/ella.painterly.v0.2.0.json")
+    core = profile.get("core", {})
+    palette_name = core.get("palette", "muted_warm_cold")
+    palettes = {
+        "muted_warm_cold": "muted teal, slate, warm ochre and restrained rust palette, warm practical light against cool shadows",
+        "earth_muted": "muted earth, umber, moss, slate and restrained warm highlights",
+        "custom": "a restrained coherent custom palette with warm-cool contrast"
+    }
+    if palette_name not in palettes:
+        raise ValueError(f"Unsupported palette in Ella art profile: {palette_name}")
+    wear = float(core.get("wear_intensity", 0.35))
+    if not 0.0 <= wear <= 1.0:
+        raise ValueError("Ella profile wear_intensity must be between 0 and 1")
+    wear_phrase = "very restrained localized wear" if wear < 0.25 else (
+        "localized wear on exposed edges" if wear < 0.65 else "pronounced but purposeful wear on exposed edges"
+    )
+    edge = core.get("edge_policy", "chamfer_soft")
+    edge_phrase = {
+        "hard": "crisp controlled edges",
+        "chamfer_soft": "softly chamfered readable edges",
+        "chamfer_broad": "broad sculptural chamfers"
+    }.get(edge)
+    if edge_phrase is None:
+        raise ValueError(f"Unsupported edge_policy in Ella art profile: {edge}")
+    return (
+        "Original painterly stylized realism for a fictional atmospheric industrial-fantasy world; "
+        "hand-painted concept-art finish, expressive but functional silhouette, large readable color planes, "
+        f"{palettes[palette_name]}, {wear_phrase}, {edge_phrase}, "
+        "material-specific surface response, subtle brushwork integrated into forms, controlled detail density, "
+        "coherent composition, believable construction, premium game environment art. "
+        "Not a photograph, not glossy plastic, not generic cartoon, no text, no letters, no watermark, no logo."
+    )
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="Candidate dataset directory")
+    parser.add_argument("--profile", type=Path, required=True, help="Ella art-direction profile JSON")
     parser.add_argument("--count", type=int, default=40)
     parser.add_argument("--model", default="stable-diffusion-v1-5/stable-diffusion-v1-5")
     parser.add_argument("--seed", type=int, default=730142)
@@ -84,6 +121,10 @@ def main() -> None:
     if not torch.cuda.is_available():
         raise SystemExit("A CUDA GPU is required. Run this notebook on a Colab GPU runtime.")
 
+    profile_bytes = args.profile.read_bytes()
+    profile = json.loads(profile_bytes.decode("utf-8"))
+    style = build_style(profile)
+
     output = args.output
     images_dir = output / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
@@ -99,7 +140,7 @@ def main() -> None:
     rights_rows = []
     for index, (category, name, description) in enumerate(PROMPTS[:args.count], 1):
         filename = f"{index:03d}_{category}_{slug(name)}.png"
-        prompt = f"{description} {STYLE}"
+        prompt = f"{description} {style}"
         image_seed = args.seed + index * 997
         generator = torch.Generator(device="cuda").manual_seed(image_seed)
         image = pipe(
@@ -134,7 +175,8 @@ def main() -> None:
         "guidance": args.guidance,
         "resolution": 512,
         "candidate_count": args.count,
-        "art_direction_profile": "ella.painterly@0.2.0",
+        "art_direction_profile": f"{profile['profile_id']}@{profile['version']}",
+        "art_direction_profile_sha256": hashlib.sha256(profile_bytes).hexdigest(),
         "rights_status": "manual_review_required",
         "training_status": "not_approved"
     }

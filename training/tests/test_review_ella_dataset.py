@@ -6,8 +6,24 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from training.review_ella_dataset import prepare, finalize, verify_finalized
+from training.generate_ella_dataset import PROMPTS, build_style
 
 class EllaDatasetReviewTests(unittest.TestCase):
+    def test_prompt_catalog_covers_five_art_categories(self):
+        self.assertEqual(len(PROMPTS), 40)
+        self.assertEqual({row[0] for row in PROMPTS}, {"prop", "furniture", "architecture", "material", "environment"})
+
+    def test_generator_uses_the_versioned_ella_profile(self):
+        profile = {
+            "profile_id": "ella.painterly", "version": "0.2.0",
+            "core": {"palette": "muted_warm_cold", "wear_intensity": 0.35, "edge_policy": "chamfer_soft"}
+        }
+        style = build_style(profile)
+        self.assertIn("muted teal", style)
+        self.assertIn("softly chamfered", style)
+        with self.assertRaisesRegex(ValueError, "Expected docs/profiles"):
+            build_style({"profile_id": "other", "version": "0.1.0", "core": {}})
+
     def make_candidates(self, root: Path, count: int = 20) -> Path:
         candidates = root / "candidates"
         images = candidates / "images"
