@@ -1253,6 +1253,8 @@ class MainActivity : Activity() {
                 require(temporary.renameTo(target)) { "Не удалось сохранить полученный GLB во временное хранилище." }
                 generatedGlbFile = target
                 runOnUiThread { appendLiveActivityLog("РЕЗЕРВНАЯ КОПИЯ", "Исходный GLB сохранён локально: " + target.name + ". Он останется доступен, если сегментация или художественный анализ завершатся ошибкой.") }
+                val glbAnalysis = GlbImporter.analyze(glb)
+                runOnUiThread { appendLiveActivityLog("GLB ANALYSIS", glbAnalysis.diagnosticText()) }
                 val originalParts = GlbImporter.read(glb)
                 val originalTriangles = originalParts.sumOf { it.mesh.triangleCount }
                 runOnUiThread { appendLiveActivityLog("ГЕОМЕТРИЯ", "Исходный GLB: узлов/примитивов=" + originalParts.size + ", треугольников=" + originalTriangles + ".") }
