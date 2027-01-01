@@ -36,7 +36,7 @@ class Hunyuan3dClientTest {
     }
 
     @Test fun preservesTencentQueueErrorTextWhenProvided() {
-        val message = Hunyuan3dClient.formatQueueErrorMessage('{"error":"GPU unavailable"}', "event-xyz")
+        val message = Hunyuan3dClient.formatQueueErrorMessage("{\"error\":\"GPU unavailable\"}", "event-xyz")
         assertEquals(true, message.contains("GPU unavailable"))
         assertEquals(true, message.contains("event-xyz"))
     }
