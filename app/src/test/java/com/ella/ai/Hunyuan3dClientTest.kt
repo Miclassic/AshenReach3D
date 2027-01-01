@@ -25,18 +25,8 @@ class Hunyuan3dClientTest {
         assertEquals(true, data.getBoolean(12))
     }
 
-    @Test fun discoversShapeGenerationApiFromGradioInfo() {
-        val info = JSONObject().put("named_endpoints", JSONObject()
-            .put("/other", JSONObject())
-            .put("/shape_generation", JSONObject()))
-        assertEquals("shape_generation", Hunyuan3dClient.findShapeGenerationApi(info))
-    }
-
-    @Test fun rejectsGradioInfoWithoutShapeGenerationEndpoint() {
-        val info = JSONObject().put("named_endpoints", JSONObject().put("/other", JSONObject()))
-        assertThrows(IllegalStateException::class.java) {
-            Hunyuan3dClient.findShapeGenerationApi(info)
-        }
+    @Test fun usesShapeGenerationApiDeclaredByTencentSpaceSource() {
+        assertEquals("shape_generation", Hunyuan3dClient.SHAPE_GENERATION_API)
     }
 
     @Test fun usesCurrentGradioApiRoutes() {
@@ -45,7 +35,6 @@ class Hunyuan3dClientTest {
             listOf("https://tencent-hunyuan3d-2.hf.space/upload"),
             Hunyuan3dClient.uploadEndpoints()
         )
-        assertEquals("https://tencent-hunyuan3d-2.hf.space/info", Hunyuan3dClient.apiInfoEndpoint())
         assertEquals("https://tencent-hunyuan3d-2.hf.space/call/shape_generation",
             Hunyuan3dClient.callEndpoint("shape_generation"))
         assertEquals("https://tencent-hunyuan3d-2.hf.space/call/shape_generation/event-123",
