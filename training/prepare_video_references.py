@@ -123,8 +123,6 @@ def extract_video_references(
     clip_id = safe_slug(video.stem)
     clip_dir = output_dir / clip_id
     clip_dir.mkdir(parents=True, exist_ok=True)
-    for stale_frame in clip_dir.glob("frame_*.jpg"):
-        stale_frame.unlink()
     video_hash = sha256_file(video)
     timestamps = sample_timestamps(duration, sample_fps, max_frames)
     records = []
@@ -160,6 +158,11 @@ def extract_video_references(
         if license_verified:
             record["license_verified"] = True
         records.append(record)
+
+    expected_frames = {record["file"].split("/", 1)[1] for record in records}
+    for stale_frame in clip_dir.glob("frame_*.jpg"):
+        if stale_frame.name not in expected_frames:
+            stale_frame.unlink()
 
     manifest_name = "video_frames_train.jsonl" if usage == "train" else "video_frames_study_only.jsonl"
     manifest_path = output_dir / manifest_name
