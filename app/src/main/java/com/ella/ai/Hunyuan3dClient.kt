@@ -21,6 +21,7 @@ internal object Hunyuan3dClient {
     private const val MAX_GLB_BYTES = 64 * 1024 * 1024
     internal const val UPLOAD_READ_TIMEOUT_MS = 180_000
     internal const val HF_AUTH_HEADER = "X-HF-Authorization"
+    internal const val SHAPE_GENERATION_API = "shape_generation"
 
     data class Progress(val stage: String, val detail: String)
 
@@ -77,7 +78,6 @@ internal object Hunyuan3dClient {
     internal fun fileEndpoint(path: String): String = "$BASE_URL/file=" + path.split('/').joinToString("/") {
         URLEncoder.encode(it, "UTF-8").replace("+", "%20")
     }
-    internal fun apiInfoEndpoint(): String = "$BASE_URL/info"
     internal fun callEndpoint(apiName: String): String = "$BASE_URL/call/" + apiName.trim('/')
     internal fun callResultEndpoint(apiName: String, eventId: String): String =
         callEndpoint(apiName) + "/" + URLEncoder.encode(eventId, "UTF-8")
@@ -151,24 +151,11 @@ internal object Hunyuan3dClient {
         )
     }
 
-    internal fun findShapeGenerationApi(info: JSONObject): String {
-        val endpoints = info.optJSONObject("named_endpoints")
-            ?: throw IllegalStateException("Hugging Face /gradio_api/info не содержит named_endpoints")
-        val key = endpoints.keys().asSequence().firstOrNull {
-            it.trim('/').substringAfterLast('/').equals("shape_generation", ignoreCase = true)
-        }
-        if (key.isNullOrBlank()) {
-            throw IllegalStateException("В конфигурации Tencent Space не найден API shape_generation")
-        }
-        return key.trim('/')
-    }
-
     private fun submit(payload: JSONObject, token: String, onProgress: (Progress) -> Unit): JSONArray {
-        val info = JSONObject(request(
-            apiInfoEndpoint(), "GET", token,
-            "application/json", ByteArray(0), 30_000
-        ))
-        val apiName = findShapeGenerationApi(info)
+        // Tencent publishes shape_generation as the Generate button callback.
+        // Gradio 4.44.1 derives the API name from the callback function. Skip
+        // /info discovery: the live Space ingress answers HTTP 405 on that route.
+        val apiName = SHAPE_GENERATION_API
         onProgress(Progress("QUEUE", "Ставлю генерацию в очередь GPU (API=$apiName)."))
         val joined = JSONObject(request(
             callEndpoint(apiName), "POST", token,
