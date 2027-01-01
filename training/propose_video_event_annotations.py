@@ -11,7 +11,7 @@ import math
 import re
 from pathlib import Path
 
-MODEL_ID = "Qwen/Qwen2.5-VL-7B-Instruct"
+MODEL_ID = "Qwen/Qwen3-VL-4B-Instruct"
 MAX_SAFE_FRAMES = 8
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 
@@ -136,36 +136,39 @@ def normalize_candidates(raw_events, clip_id, clip_frames, annotator):
     return candidates
 
 
+def model_family(model_id):
+    normalized = model_id.lower()
+    if "qwen3-vl" in normalized:
+        return "qwen3"
+    if "qwen2.5-vl" in normalized or "qwen2_5_vl" in normalized:
+        return "qwen2.5"
+    raise ValueError(f"Unsupported Qwen vision model family: {model_id}")
+
+
 def load_qwen(model_id=MODEL_ID, load_in_4bit=True):
     try:
         import torch
-        from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
-        from transformers import BitsAndBytesConfig
+        from transformers import AutoProcessor, BitsAndBytesConfig, Qwen2_5_VLForConditionalGeneration, Qwen3VLForConditionalGeneration
         from qwen_vl_utils import process_vision_info
     except ImportError as exc:
-        raise RuntimeError(
-            "Install the notebook dependencies first: transformers, accelerate, bitsandbytes, qwen-vl-utils"
-        ) from exc
+        raise RuntimeError("Install recent transformers, accelerate, bitsandbytes and qwen-vl-utils first") from exc
+    family = model_family(model_id)
+    model_class = Qwen3VLForConditionalGeneration if family == "qwen3" else Qwen2_5_VLForConditionalGeneration
     quantization = None
     if load_in_4bit:
-        quantization = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=torch.float16,
-            bnb_4bit_use_double_quant=True,
-        )
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        model_id, device_map="auto", torch_dtype=torch.float16,
-        quantization_config=quantization, low_cpu_mem_usage=True,
-    )
-    processor = AutoProcessor.from_pretrained(
-        model_id, min_pixels=224 * 28 * 28, max_pixels=448 * 28 * 28,
-    )
+        quantization = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16, bnb_4bit_use_double_quant=True)
+    model = model_class.from_pretrained(model_id, device_map="auto", dtype=torch.float16,
+        quantization_config=quantization, low_cpu_mem_usage=True)
+    pixel_multiple = 32 if family == "qwen3" else 28
+    processor = AutoProcessor.from_pretrained(model_id, min_pixels=224 * pixel_multiple * pixel_multiple,
+        max_pixels=448 * pixel_multiple * pixel_multiple)
     model.eval()
     return model, processor
 
 
-def propose_for_clip(model, processor, clip_id, frames, root: Path, max_frames: int):
+def propose_for_clip(model, processor, clip_id, frames, root: Path, max_frames: int, model_id: str):
+    from qwen_vl_utils import process_vision_info
     selected = choose_frames(frames, max_frames)
     content = []
     evidence_lines = []
@@ -199,16 +202,16 @@ def propose_for_clip(model, processor, clip_id, frames, root: Path, max_frames: 
     text_prompt = processor.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True,
     )
-    image_inputs, video_inputs = process_vision_info(messages)
+    image_inputs, video_inputs = process_vision_info(messages, image_patch_size=16 if model_family(model_id) == "qwen3" else 14)
     inputs = processor(
         text=[text_prompt], images=image_inputs, videos=video_inputs,
-        padding=True, return_tensors="pt",
+        padding=True, return_tensors="pt", do_resize=False,
     ).to(model.device)
     generated = model.generate(**inputs, max_new_tokens=768, do_sample=False)
     generated = generated[0][inputs["input_ids"].shape[-1]:]
     response = processor.decode(generated, skip_special_tokens=True)
     raw_events = extract_json_payload(response)
-    annotator = f"model:{MODEL_ID}"
+    annotator = f"model:{model_id}"
     return normalize_candidates(raw_events, clip_id, selected, annotator), response
 
 
@@ -240,7 +243,7 @@ def main(argv=None):
     for clip_id in clips:
         candidates, response = propose_for_clip(
             model, processor, clip_id, grouped[clip_id], args.frames_root,
-            args.max_frames_per_clip,
+            args.max_frames_per_clip, args.model_id,
         )
         all_candidates.extend(candidates)
         report_clips.append({

@@ -1,8 +1,12 @@
 # Ella — визуальный разбор 3D-референса (эксперимент v0.1)
 
+## Модель и совместимость
+
+По умолчанию используется Qwen3-VL-4B-Instruct. Для сравнительных экспериментов можно передать `--model-id Qwen/Qwen2.5-VL-7B-Instruct`; загрузчик выбирает соответствующий класс Transformers. Для Qwen3 используется image patch size 16, для Qwen2.5 — 14. Конфигурация 4-bit NF4/FP16 снижает расход памяти, но запуск на бесплатной T4 не гарантирован и ещё не проверен в реальном Colab-сеансе.
+
 ## Что делает модуль
 
-`propose_image_asset_annotations.py` передаёт одно локальное изображение готовой vision-language модели Qwen2.5-VL-7B-Instruct и сохраняет черновое структурированное описание:
+`propose_image_asset_annotations.py` передаёт одно локальное изображение готовой vision-language модели Qwen3-VL-4B-Instruct и сохраняет черновое структурированное описание:
 - общий силуэт, форма и пропорции;
 - видимые материалы и признаки поверхности;
 - различимые части предмета;
@@ -29,7 +33,7 @@ Colab блокнот: `ella_image_asset_colab.ipynb`.
 
 ## Локальный запуск
 
-После установки зависимостей `transformers`, `accelerate`, `bitsandbytes` и `pillow`:
+После установки актуального `transformers`, `accelerate`, `bitsandbytes`, `qwen-vl-utils==0.0.14` и `pillow`:
 
 ```bash
 python training/propose_image_asset_annotations.py \

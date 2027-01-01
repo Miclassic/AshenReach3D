@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from propose_video_event_annotations import (
-    choose_frames, extract_json_payload, normalize_candidates,
+    choose_frames, extract_json_payload, normalize_candidates, model_family,
 )
 
 
@@ -16,6 +16,12 @@ class VideoEventProposalTests(unittest.TestCase):
              "file": f"clip/frame_{i:04d}.jpg"}
             for i in range(6)
         ]
+
+    def test_model_family_dispatch(self):
+        self.assertEqual(model_family("Qwen/Qwen3-VL-4B-Instruct"), "qwen3")
+        self.assertEqual(model_family("Qwen/Qwen2.5-VL-7B-Instruct"), "qwen2.5")
+        with self.assertRaises(ValueError):
+            model_family("some/unknown-model")
 
     def test_extracts_json_from_markdown_fence(self):
         self.assertEqual(extract_json_payload('before ```json\n[{"action":"walk"}]\n```'),
