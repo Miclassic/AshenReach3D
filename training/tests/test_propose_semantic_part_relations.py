@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from propose_semantic_part_relations import (
-    candidate_pairs, choose_pair_views, load_resume_state, normalize_relation, read_annotations,\n    save_review_contact_sheet, write_checkpoint,
+    candidate_pairs, choose_pair_views, load_resume_state, normalize_relation, read_annotations,
+    save_review_contact_sheet, write_checkpoint,
 )
 
 
