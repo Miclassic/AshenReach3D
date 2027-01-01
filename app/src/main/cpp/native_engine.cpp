@@ -159,6 +159,9 @@ struct SceneObject {
     std::shared_ptr<const std::vector<uint8_t>> textureRgba;
     std::array<float,3> emissionColor{0.0f,0.0f,0.0f};
     float emissionStrength=0.0f;
+
+    SceneObject(int objectId, const ObjectTransform& objectTransform, int type = 0)
+        : id(objectId), transform(objectTransform), meshType(type) {}
 };
 std::mutex g_sceneMutex;
 std::vector<SceneObject> g_sceneObjects = {
@@ -204,25 +207,6 @@ void transformObjectDirectionCached(const float direction[3], const CachedObject
     if(length>1e-8f){x/=length;y/=length;z/=length;}
 }
 
-void transformObjectDirection(const float direction[3], const ObjectTransform& transform,
-                              float& x, float& y, float& z) {
-    const float cx=std::cos(transform.rotationX),sx=std::sin(transform.rotationX);
-    const float cy=std::cos(transform.rotationY),sy=std::sin(transform.rotationY);
-    const float cz=std::cos(transform.rotationZ),sz=std::sin(transform.rotationZ);
-    const float y1=direction[1]*cx-direction[2]*sx,z1=direction[1]*sx+direction[2]*cx;
-    const float x2=direction[0]*cy+z1*sy,z2=-direction[0]*sy+z1*cy;
-    x=x2*cz-y1*sz; y=x2*sz+y1*cz; z=z2;
-    const float length=std::sqrt(x*x+y*y+z*z);
-    if(length>1e-8f){x/=length;y/=length;z/=length;}
-}
-void transformObjectPoint(const float point[3], const ObjectTransform& transform,
-                          float& x, float& y, float& z) {
-    float px=point[0]*transform.scale,py=point[1]*transform.scale,pz=point[2]*transform.scale;
-    const float cx=std::cos(transform.rotationX),sx=std::sin(transform.rotationX),cy=std::cos(transform.rotationY),sy=std::sin(transform.rotationY),cz=std::cos(transform.rotationZ),sz=std::sin(transform.rotationZ);
-    const float y1=py*cx-pz*sx,z1=py*sx+pz*cx;
-    const float x2=px*cy+z1*sy,z2=-px*sy+z1*cy;
-    x=x2*cz-y1*sz+transform.x;y=x2*sz+y1*cz+transform.y;z=z2+transform.z;
-}
 std::vector<MeshTriangle> buildPrimitiveMesh(int meshType) {
     std::vector<MeshTriangle> triangles;
     auto addUv=[&](std::array<float,3> a,std::array<float,3> b,std::array<float,3> c,
@@ -406,7 +390,7 @@ bool createTriangleResources(Renderer& r) {
     const float viewportAspect = static_cast<float>(r.extent.width) / static_cast<float>(std::max(1u, r.extent.height));
     { std::lock_guard<std::mutex> lock(g_cameraMutex); g_viewportAspect = viewportAspect; }
     const auto vertices = cubeVertices(viewportAspect);
-    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    VkBufferCreateInfo bufferInfo{}; bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.size = sizeof(Vertex) * (256u * 2048u);
     bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -425,7 +409,7 @@ bool createTriangleResources(Renderer& r) {
         }
     }
     if (memoryType == UINT32_MAX) return false;
-    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    VkMemoryAllocateInfo allocation{}; allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocation.allocationSize = requirements.size;
     allocation.memoryTypeIndex = memoryType;
     if (!ok(vkAllocateMemory(r.device, &allocation, nullptr, &r.vertexMemory))) return false;
@@ -435,7 +419,7 @@ bool createTriangleResources(Renderer& r) {
     std::copy(vertices.begin(), vertices.end(), static_cast<Vertex*>(mapped));
     vkUnmapMemory(r.device, r.vertexMemory);
 
-    VkShaderModuleCreateInfo vertexInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    VkShaderModuleCreateInfo vertexInfo{}; vertexInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
     vertexInfo.codeSize = sizeof(ella::shaders::kVertex);
     vertexInfo.pCode = ella::shaders::kVertex;
     VkShaderModule vertexShader = VK_NULL_HANDLE;
@@ -444,7 +428,7 @@ bool createTriangleResources(Renderer& r) {
         __android_log_print(ANDROID_LOG_ERROR, "EllaVulkan", "Vertex shader module creation failed: %d", vertexModuleResult);
         return false;
     }
-    VkShaderModuleCreateInfo fragmentInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    VkShaderModuleCreateInfo fragmentInfo{}; fragmentInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
     fragmentInfo.codeSize = sizeof(ella::shaders::kFragment);
     fragmentInfo.pCode = ella::shaders::kFragment;
     VkShaderModule fragmentShader = VK_NULL_HANDLE;
@@ -467,47 +451,47 @@ bool createTriangleResources(Renderer& r) {
 
     VkVertexInputBindingDescription binding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attributes[3] = {{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32G32B32_SFLOAT,static_cast<uint32_t>(offsetof(Vertex,color))},{2,0,VK_FORMAT_R32G32B32_SFLOAT,static_cast<uint32_t>(offsetof(Vertex,uvData))}};
-    VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineVertexInputStateCreateInfo vertexInput{}; vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
     vertexInput.vertexAttributeDescriptionCount = 3;
     vertexInput.pVertexAttributeDescriptions = attributes;
-    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo assembly{}; assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkViewport viewport{0.0f, 0.0f, static_cast<float>(r.extent.width), static_cast<float>(r.extent.height), 0.0f, 1.0f};
     VkRect2D scissor{{0, 0}, r.extent};
-    VkPipelineViewportStateCreateInfo viewportState{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    VkPipelineViewportStateCreateInfo viewportState{}; viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
     viewportState.viewportCount = 1; viewportState.pViewports = &viewport;
     viewportState.scissorCount = 1; viewportState.pScissors = &scissor;
-    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    VkPipelineRasterizationStateCreateInfo raster{}; raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     raster.polygonMode = VK_POLYGON_MODE_FILL;
     raster.cullMode = VK_CULL_MODE_NONE;
     raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    VkPipelineMultisampleStateCreateInfo multisample{}; multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-    VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    VkPipelineDepthStencilStateCreateInfo depthState{}; depthState.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depthState.depthTestEnable=VK_TRUE; depthState.depthWriteEnable=VK_TRUE; depthState.depthCompareOp=VK_COMPARE_OP_LESS;
     depthState.minDepthBounds=0.0f; depthState.maxDepthBounds=1.0f;
     VkPipelineColorBlendAttachmentState blendAttachment{};
     blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    VkPipelineColorBlendStateCreateInfo blend{}; blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     blend.attachmentCount = 1; blend.pAttachments = &blendAttachment;
     VkDescriptorSetLayoutBinding textureBinding{};
     textureBinding.binding = 0;
     textureBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     textureBinding.descriptorCount = 1;
     textureBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    VkDescriptorSetLayoutCreateInfo textureLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    VkDescriptorSetLayoutCreateInfo textureLayoutInfo{}; textureLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     textureLayoutInfo.bindingCount = 1;
     textureLayoutInfo.pBindings = &textureBinding;
     if (!ok(vkCreateDescriptorSetLayout(r.device, &textureLayoutInfo, nullptr, &r.textureSetLayout))) return false;
-    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    VkPipelineLayoutCreateInfo layoutInfo{}; layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     layoutInfo.setLayoutCount = 1;
     layoutInfo.pSetLayouts = &r.textureSetLayout;
     const bool layoutOk = ok(vkCreatePipelineLayout(r.device, &layoutInfo, nullptr, &r.pipelineLayout));
-    VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    VkGraphicsPipelineCreateInfo pipelineInfo{}; pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     pipelineInfo.stageCount = 2; pipelineInfo.pStages = stages;
     pipelineInfo.pVertexInputState = &vertexInput;
     pipelineInfo.pInputAssemblyState = &assembly;
@@ -560,7 +544,7 @@ bool createSwapchain(Renderer& r) {
     }
     uint32_t imageCount = std::max(caps.minImageCount + 1, 2u);
     if (caps.maxImageCount) imageCount = std::min(imageCount, caps.maxImageCount);
-    VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    VkSwapchainCreateInfoKHR ci{}; ci.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     ci.surface = r.surface; ci.minImageCount = imageCount; ci.imageFormat = chosen.format;
     ci.imageColorSpace = chosen.colorSpace; ci.imageExtent = r.extent; ci.imageArrayLayers = 1;
     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT; ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -583,7 +567,7 @@ bool createSwapchain(Renderer& r) {
     std::vector<VkImage> images(count);
     vkGetSwapchainImagesKHR(r.device, r.swapchain, &count, images.data());
     for (auto image : images) {
-        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        VkImageViewCreateInfo vi{}; vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vi.image = image; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = r.format;
         vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         vi.subresourceRange.levelCount = 1; vi.subresourceRange.layerCount = 1;
@@ -610,14 +594,14 @@ bool createSwapchain(Renderer& r) {
     VkAttachmentReference depthRef{1,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription subpass{}; subpass.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount=1; subpass.pColorAttachments=&colorRef; subpass.pDepthStencilAttachment=&depthRef;
-    VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    VkRenderPassCreateInfo rp{}; rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
     rp.attachmentCount=2; rp.pAttachments=attachments; rp.subpassCount=1; rp.pSubpasses=&subpass;
     if (!ok(vkCreateRenderPass(r.device,&rp,nullptr,&r.renderPass))) return false;
 
     VkPhysicalDeviceMemoryProperties depthMemoryProperties{};
     vkGetPhysicalDeviceMemoryProperties(r.physical,&depthMemoryProperties);
     for (size_t i=0;i<r.views.size();++i) {
-        VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        VkImageCreateInfo imageInfo{}; imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         imageInfo.imageType=VK_IMAGE_TYPE_2D; imageInfo.format=depthFormat;
         imageInfo.extent={r.extent.width,r.extent.height,1}; imageInfo.mipLevels=1; imageInfo.arrayLayers=1;
         imageInfo.samples=VK_SAMPLE_COUNT_1_BIT; imageInfo.tiling=VK_IMAGE_TILING_OPTIMAL;
@@ -631,12 +615,12 @@ bool createSwapchain(Renderer& r) {
         if(type==UINT32_MAX) for(uint32_t m=0;m<depthMemoryProperties.memoryTypeCount;++m)
             if(req.memoryTypeBits&(1u<<m)){type=m;break;}
         if(type==UINT32_MAX) return false;
-        VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        VkMemoryAllocateInfo allocation{}; allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
         allocation.allocationSize=req.size; allocation.memoryTypeIndex=type;
         VkDeviceMemory memory=VK_NULL_HANDLE;
         if(!ok(vkAllocateMemory(r.device,&allocation,nullptr,&memory))) return false;
         if(!ok(vkBindImageMemory(r.device,depthImage,memory,0))) return false;
-        VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        VkImageViewCreateInfo viewInfo{}; viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         viewInfo.image=depthImage; viewInfo.viewType=VK_IMAGE_VIEW_TYPE_2D; viewInfo.format=depthFormat;
         viewInfo.subresourceRange.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
         viewInfo.subresourceRange.levelCount=1; viewInfo.subresourceRange.layerCount=1;
@@ -644,7 +628,7 @@ bool createSwapchain(Renderer& r) {
         if(!ok(vkCreateImageView(r.device,&viewInfo,nullptr,&depthView))) return false;
         r.depthImages.push_back(depthImage); r.depthMemories.push_back(memory); r.depthViews.push_back(depthView);
         VkImageView fbViews[2]={r.views[i],depthView};
-        VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        VkFramebufferCreateInfo fi{}; fi.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         fi.renderPass=r.renderPass; fi.attachmentCount=2; fi.pAttachments=fbViews;
         fi.width=r.extent.width; fi.height=r.extent.height; fi.layers=1;
         VkFramebuffer fb=VK_NULL_HANDLE;
@@ -652,13 +636,13 @@ bool createSwapchain(Renderer& r) {
         r.framebuffers.push_back(fb);
     }
     VkDescriptorPoolSize texturePoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 257};
-    VkDescriptorPoolCreateInfo texturePoolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    VkDescriptorPoolCreateInfo texturePoolInfo{}; texturePoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     texturePoolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
     texturePoolInfo.maxSets = 257;
     texturePoolInfo.poolSizeCount = 1;
     texturePoolInfo.pPoolSizes = &texturePoolSize;
     if (!ok(vkCreateDescriptorPool(r.device, &texturePoolInfo, nullptr, &r.textureDescriptorPool))) return false;
-    VkSamplerCreateInfo samplerInfo{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    VkSamplerCreateInfo samplerInfo{}; samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     samplerInfo.magFilter = VK_FILTER_LINEAR;
     samplerInfo.minFilter = VK_FILTER_LINEAR;
     samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
@@ -674,14 +658,14 @@ bool createSwapchain(Renderer& r) {
     }
 
     setStatus("Graphics pipeline создан; создание command buffers и синхронизации...");
-    VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    VkCommandPoolCreateInfo pi{}; pi.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     pi.queueFamilyIndex = r.queueFamily; pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     if (!ok(vkCreateCommandPool(r.device, &pi, nullptr, &r.commandPool))) return false;
     r.commands.resize(count);
-    VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    VkCommandBufferAllocateInfo ai{}; ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     ai.commandPool = r.commandPool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = count;
     if (!ok(vkAllocateCommandBuffers(r.device, &ai, r.commands.data()))) return false;
-    VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    VkSemaphoreCreateInfo si{}; si.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     if (!ok(vkCreateSemaphore(r.device, &si, nullptr, &r.acquired))) return false;
     // Keep a presentation semaphore per swapchain image to avoid reusing one
     // while the presentation engine may still be waiting on it.
@@ -689,7 +673,7 @@ bool createSwapchain(Renderer& r) {
     for (uint32_t i = 0; i < count; ++i) {
         if (!ok(vkCreateSemaphore(r.device, &si, nullptr, &r.rendered[i]))) return false;
     }
-    VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    VkFenceCreateInfo fence{}; fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO; fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     if (!ok(vkCreateFence(r.device, &fence, nullptr, &r.fence))) return false;
     const uint8_t whitePixel[4] = {255,255,255,255};
     if (!createGpuTexture(r, -1, 1, 1, whitePixel, nullptr, r.fallbackTexture)) return false;
@@ -701,14 +685,14 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
     r.window = window;
     setStatus("Создание Vulkan instance...");
     const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
-    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    VkApplicationInfo app{}; app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "ELLA ENGINE Studio"; app.apiVersion = VK_API_VERSION_1_0;
-    VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    VkInstanceCreateInfo ici{}; ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ici.pApplicationInfo = &app; ici.enabledExtensionCount = 2; ici.ppEnabledExtensionNames = extensions;
     VkResult instanceResult = vkCreateInstance(&ici, nullptr, &r.instance);
     if (!ok(instanceResult)) { setStatus("ОШИБКА: vkCreateInstance " + std::to_string(instanceResult)); return false; }
     setStatus("Vulkan instance создан; создание Android surface...");
-    VkAndroidSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
+    VkAndroidSurfaceCreateInfoKHR sci{}; sci.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
     sci.window = window;
     VkResult surfaceResult = vkCreateAndroidSurfaceKHR(r.instance, &sci, nullptr, &r.surface);
     if (!ok(surfaceResult)) { setStatus("ОШИБКА: vkCreateAndroidSurfaceKHR " + std::to_string(surfaceResult)); return false; }
@@ -733,7 +717,7 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
     vkGetPhysicalDeviceProperties(r.physical, &selectedProps);
     setStatus(std::string("GPU выбран: ") + selectedProps.deviceName + "; создание VkDevice...");
     const float priority = 1.0f;
-    VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    VkDeviceQueueCreateInfo qci{}; qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
     qci.queueFamilyIndex = r.queueFamily; qci.queueCount = 1; qci.pQueuePriorities = &priority;
     uint32_t extensionCount = 0;
     if (!ok(vkEnumerateDeviceExtensionProperties(r.physical, nullptr, &extensionCount, nullptr))) return false;
@@ -743,7 +727,7 @@ bool createRenderer(Renderer& r, ANativeWindow* window) {
         [](const VkExtensionProperties& e) { return std::string(e.extensionName) == VK_KHR_SWAPCHAIN_EXTENSION_NAME; });
     if (!hasSwapchain) return false;
     const char* deviceExt[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-    VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    VkDeviceCreateInfo dci{}; dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = deviceExt;
     VkResult deviceResult = vkCreateDevice(r.physical, &dci, nullptr, &r.device);
@@ -769,7 +753,7 @@ bool createGpuTexture(Renderer& r, int objectId, int width, int height,
     const VkDeviceSize byteSize = static_cast<VkDeviceSize>(width) * static_cast<VkDeviceSize>(height) * 4u;
     VkBuffer staging = VK_NULL_HANDLE;
     VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
-    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    VkBufferCreateInfo bufferInfo{}; bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.size = byteSize;
     bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -786,7 +770,7 @@ bool createGpuTexture(Renderer& r, int objectId, int width, int height,
                 (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) { stagingType=i; break; }
     }
     if (stagingType==UINT32_MAX) { vkDestroyBuffer(r.device,staging,nullptr); return false; }
-    VkMemoryAllocateInfo stagingAlloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    VkMemoryAllocateInfo stagingAlloc{}; stagingAlloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     stagingAlloc.allocationSize=stagingReq.size; stagingAlloc.memoryTypeIndex=stagingType;
     if (!ok(vkAllocateMemory(r.device,&stagingAlloc,nullptr,&stagingMemory)) ||
         !ok(vkBindBufferMemory(r.device,staging,stagingMemory,0))) {
@@ -802,7 +786,7 @@ bool createGpuTexture(Renderer& r, int objectId, int width, int height,
 
     GpuTexture texture{};
     texture.width=width; texture.height=height; texture.source=source;
-    VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    VkImageCreateInfo imageInfo{}; imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     imageInfo.imageType=VK_IMAGE_TYPE_2D; imageInfo.format=VK_FORMAT_R8G8B8A8_UNORM;
     imageInfo.extent={static_cast<uint32_t>(width),static_cast<uint32_t>(height),1};
     imageInfo.mipLevels=1; imageInfo.arrayLayers=1; imageInfo.samples=VK_SAMPLE_COUNT_1_BIT;
@@ -821,23 +805,23 @@ bool createGpuTexture(Renderer& r, int objectId, int width, int height,
     if(imageType==UINT32_MAX) {
         destroyGpuTexture(r,texture);vkFreeMemory(r.device,stagingMemory,nullptr);vkDestroyBuffer(r.device,staging,nullptr);return false;
     }
-    VkMemoryAllocateInfo imageAlloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    VkMemoryAllocateInfo imageAlloc{}; imageAlloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     imageAlloc.allocationSize=imageReq.size;imageAlloc.memoryTypeIndex=imageType;
     if(!ok(vkAllocateMemory(r.device,&imageAlloc,nullptr,&texture.memory)) ||
        !ok(vkBindImageMemory(r.device,texture.image,texture.memory,0))) {
         destroyGpuTexture(r,texture);vkFreeMemory(r.device,stagingMemory,nullptr);vkDestroyBuffer(r.device,staging,nullptr);return false;
     }
-    VkCommandBufferAllocateInfo commandAlloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    VkCommandBufferAllocateInfo commandAlloc{}; commandAlloc.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     commandAlloc.commandPool=r.commandPool;commandAlloc.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;commandAlloc.commandBufferCount=1;
     VkCommandBuffer command=VK_NULL_HANDLE;
     if(!ok(vkAllocateCommandBuffers(r.device,&commandAlloc,&command))) {
         destroyGpuTexture(r,texture);vkFreeMemory(r.device,stagingMemory,nullptr);vkDestroyBuffer(r.device,staging,nullptr);return false;
     }
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VkCommandBufferBeginInfo begin{}; begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     bool recorded=ok(vkBeginCommandBuffer(command,&begin));
     if(recorded) {
-        VkImageMemoryBarrier toTransfer{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        VkImageMemoryBarrier toTransfer{}; toTransfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         toTransfer.srcAccessMask=0;toTransfer.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
         toTransfer.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;toTransfer.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         toTransfer.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toTransfer.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
@@ -847,7 +831,7 @@ bool createGpuTexture(Renderer& r, int objectId, int width, int height,
         VkBufferImageCopy copy{};copy.imageSubresource.aspectMask=VK_IMAGE_ASPECT_COLOR_BIT;
         copy.imageSubresource.layerCount=1;copy.imageExtent={static_cast<uint32_t>(width),static_cast<uint32_t>(height),1};
         vkCmdCopyBufferToImage(command,staging,texture.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
-        VkImageMemoryBarrier toShader{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        VkImageMemoryBarrier toShader{}; toShader.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         toShader.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;toShader.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
         toShader.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;toShader.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         toShader.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toShader.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
@@ -857,23 +841,23 @@ bool createGpuTexture(Renderer& r, int objectId, int width, int height,
     }
     VkResult submitted=VK_ERROR_INITIALIZATION_FAILED;
     if(recorded) {
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.commandBufferCount=1;submit.pCommandBuffers=&command;
+        VkSubmitInfo submit{}; submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;submit.commandBufferCount=1;submit.pCommandBuffers=&command;
         if(ok(vkQueueSubmit(r.queue,1,&submit,VK_NULL_HANDLE))) submitted=vkQueueWaitIdle(r.queue);
     }
     vkFreeCommandBuffers(r.device,r.commandPool,1,&command);
     vkFreeMemory(r.device,stagingMemory,nullptr);vkDestroyBuffer(r.device,staging,nullptr);
     if(!ok(submitted)) { destroyGpuTexture(r,texture); return false; }
 
-    VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    VkImageViewCreateInfo viewInfo{}; viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image=texture.image;viewInfo.viewType=VK_IMAGE_VIEW_TYPE_2D;viewInfo.format=VK_FORMAT_R8G8B8A8_UNORM;
     viewInfo.subresourceRange.aspectMask=VK_IMAGE_ASPECT_COLOR_BIT;viewInfo.subresourceRange.levelCount=1;viewInfo.subresourceRange.layerCount=1;
     if(!ok(vkCreateImageView(r.device,&viewInfo,nullptr,&texture.view))) {destroyGpuTexture(r,texture);return false;}
-    VkDescriptorSetAllocateInfo setAlloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    VkDescriptorSetAllocateInfo setAlloc{}; setAlloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     setAlloc.descriptorPool=r.textureDescriptorPool;setAlloc.descriptorSetCount=1;setAlloc.pSetLayouts=&r.textureSetLayout;
     if(!ok(vkAllocateDescriptorSets(r.device,&setAlloc,&texture.descriptor))) {destroyGpuTexture(r,texture);return false;}
     VkDescriptorImageInfo imageDescriptor{};imageDescriptor.sampler=r.textureSampler;
     imageDescriptor.imageView=texture.view;imageDescriptor.imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    VkWriteDescriptorSet write{}; write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     write.dstSet=texture.descriptor;write.dstBinding=0;write.descriptorCount=1;
     write.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;write.pImageInfo=&imageDescriptor;
     vkUpdateDescriptorSets(r.device,1,&write,0,nullptr);
@@ -992,13 +976,13 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     VkCommandBuffer cmd = renderer.commands[index];
     VkResult resetCommandResult = vkResetCommandBuffer(cmd, 0);
     if (!ok(resetCommandResult)) { setStatus("ОШИБКА кадра: vkResetCommandBuffer " + std::to_string(resetCommandResult)); return JNI_FALSE; }
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VkCommandBufferBeginInfo begin{}; begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     VkResult beginResult = vkBeginCommandBuffer(cmd, &begin);
     if (!ok(beginResult)) { setStatus("ОШИБКА кадра: vkBeginCommandBuffer " + std::to_string(beginResult)); return JNI_FALSE; }
     // Vertex data and texture uploads are prepared before acquiring a swapchain image.
     VkClearValue clears[2]{}; clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
-    VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    VkRenderPassBeginInfo pass{}; pass.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     pass.renderPass = renderer.renderPass; pass.framebuffer = renderer.framebuffers[index];
     pass.renderArea.extent = renderer.extent; pass.clearValueCount = 2; pass.pClearValues = clears;
     vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
@@ -1017,13 +1001,13 @@ Java_com_ella_ai_NativeEngineBridge_nativeRenderFrame(JNIEnv*, jobject) {
     vkCmdEndRenderPass(cmd);
     if (!ok(vkEndCommandBuffer(cmd))) return VK_FALSE;
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    VkSubmitInfo submit{}; submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.waitSemaphoreCount = 1; submit.pWaitSemaphores = &renderer.acquired;
     submit.pWaitDstStageMask = &stage; submit.commandBufferCount = 1; submit.pCommandBuffers = &cmd;
     const VkSemaphore renderFinished = renderer.rendered[index];
     submit.signalSemaphoreCount = 1; submit.pSignalSemaphores = &renderFinished;
     if (!ok(vkQueueSubmit(renderer.queue, 1, &submit, renderer.fence))) return VK_FALSE;
-    VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    VkPresentInfoKHR present{}; present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
     present.waitSemaphoreCount = 1; present.pWaitSemaphores = &renderFinished;
     present.swapchainCount = 1; present.pSwapchains = &renderer.swapchain; present.pImageIndices = &index;
     const VkResult result = vkQueuePresentKHR(renderer.queue, &present);
