@@ -42,6 +42,7 @@ jobs:
               "training/ella_multiview_colab.ipynb",
               "training/ella_video_annotation_colab.ipynb",
               "training/ella_image_asset_colab.ipynb",
+              "training/ella_semantic_parts_colab.ipynb",
           ):
               notebook = json.loads(Path(notebook_path).read_text(encoding="utf-8"))
               assert notebook.get("nbformat") == 4, notebook_path
