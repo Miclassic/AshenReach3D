@@ -293,7 +293,7 @@ object GlbImporter {
                 require(normals.isEmpty() || normals.size==positions.size) { "NORMAL count mismatch" }
                 require(uvs.isEmpty() || uvs.size==vertexCount*2) { "TEXCOORD_0 count mismatch" }
                 val indices = if(p.has("indices")) readIndices(p.getInt("indices"),vertexCount) else (0 until vertexCount).toList()
-                require(indices.isNotEmpty() && indices.size%3==0 && indices.size<=1_000_000) { "Primitive exceeds triangle/index limits (1,000,000 indices)" }
+                require(indices.isNotEmpty() && indices.size%3==0 && indices.size<=2_000_000) { "Primitive exceeds triangle/index limits (2,000,000 indices)" }
                 val matIndex=p.optInt("material",0).coerceIn(0,materials.lastIndex)
                 val mesh=MeshData(name=(m.optString("name","Mesh ${mi+1}")+" · часть ${pi+1}").take(80),
                     positions=positions,indices=indices,normals=normals,uvs=uvs)
