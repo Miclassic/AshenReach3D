@@ -40,12 +40,19 @@ object GlbImporter {
     ) {
         fun diagnosticText(): String {
             val largest = accessors.maxByOrNull { it.count }
-            val largestText = largest?.let {
-                "максимальный accessor #\${it.index}: count=\${it.count}, type=\${it.type}, componentType=\${it.componentType}, назначение=\${it.uses.joinToString().ifBlank { "не используется примитивом" }}"
-            } ?: "accessors отсутствуют"
+            val largestText = if (largest == null) {
+                "accessors отсутствуют"
+            } else {
+                val usage = largest.uses.joinToString().ifBlank { "не используется примитивом" }
+                "максимальный accessor #" + largest.index + ": count=" + largest.count +
+                    ", type=" + largest.type + ", componentType=" + largest.componentType + ", назначение=" + usage
+            }
             val overLimit = accessors.filter { it.count > 1_000_000 }
             val overText = if (overLimit.isEmpty()) "accessor count выше 1 000 000 нет" else
-                overLimit.joinToString("; ") { a -> "#\${a.index} count=\${a.count} (\${a.uses.joinToString().ifBlank { "неизвестное назначение" }})" }
+                overLimit.joinToString("; ") { item ->
+                    val usage = item.uses.joinToString().ifBlank { "неизвестное назначение" }
+                    "#" + item.index + " count=" + item.count + " (" + usage + ")"
+                }
             return "GLB JSON: meshes=$meshCount, primitives=$primitiveCount, triangles=$triangleCount; " +
                 "$largestText; $overText; нижняя оценка числовых данных=\${estimatedNumericBytes / (1024 * 1024)} МБ (без boxed-объектов Kotlin и временных копий)."
         }
