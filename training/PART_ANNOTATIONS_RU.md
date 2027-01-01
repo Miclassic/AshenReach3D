@@ -11,7 +11,7 @@
 - `asset_id` — путь к папке ассета относительно `--geometry-root` (например, `chair_001`).
 - `source_sha256` — SHA-256 исходного GLB из `parts_geometry.json`.
 - `usage` — `train` или `study_only`.
-- `license`, `license_verified`, `license_url` — сведения о разрешении на использование.
+- `license`, `license_verified`, `license_url`, `source_url`, `attribution` — сведения о разрешении и происхождении материала. Для CC-BY-4.0 атрибуция обязательна.
 - `review_status` — `draft` или `reviewed`; имя проверяющего обязательно.
 - `annotation_scope` — `all_parts` или `selected_parts`.
 - `parts` — part_id, semantic_label, label_ru, functional_role, description_ru и список evidence_mask_files.
@@ -34,7 +34,7 @@ python training/prepare_part_annotations.py \
 - `part_annotations_review.jsonl` — черновики, которые ещё нельзя использовать для обучения.
 - `part_annotations_study_only.jsonl` — материалы, разрешённые только для изучения, включая защищённые авторским правом материалы.
 
-Для train обязательны `review_status=reviewed`, `annotation_scope=all_parts`, метки для каждого mesh, реальные маски-доказательства, `license_verified=true`, HTTPS-ссылка и одна из лицензий CC0, CC0-1.0, CC-BY-4.0 или PUBLIC-DOMAIN. Атрибуционные требования CC-BY сохраняются; валидатор не устанавливает юридическую действительность лицензии.
+Для train обязательны `review_status=reviewed`, `annotation_scope=all_parts`, метки для каждого mesh, реальные маски-доказательства, `license_verified=true`, HTTPS-ссылки на лицензию и источник, атрибуция для CC-BY-4.0 и одна из лицензий CC0, CC0-1.0, CC-BY-4.0 или PUBLIC-DOMAIN. Атрибуционные требования CC-BY сохраняются; валидатор не устанавливает юридическую действительность лицензии.
 
 Черновик никогда не попадает в train. `study_only` никогда не попадает в train. Несовпадение SHA-256, неизвестный part_id, маска другой части, отсутствующий файл, некорректная связь или traversal пути приводят к ошибке.
 
