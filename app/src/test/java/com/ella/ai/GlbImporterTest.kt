@@ -139,6 +139,20 @@ class GlbImporterTest {
         assertTrue(analysis.diagnosticText().contains("#1 count=3000003"))
     }
 
+    @Test fun importsAndChunksHunyuanScaleIndexAccessor() {
+        val mesh = GlbImporter.read(highTriangleCountFixture(vertexCount = 3, indexCount = 1_620_000)).single().mesh
+        assertEquals(540_000, mesh.triangleCount)
+        assertEquals(1_620_000, mesh.indices.size)
+        val chunks = MeshChunker.split(mesh)
+        assertEquals(3, chunks.size)
+        assertEquals(540_000, chunks.sumOf { it.triangleCount })
+        assertTrue(chunks.all {
+            it.vertexCount <= MeshChunker.MAX_VERTICES &&
+                it.indices.size <= MeshChunker.MAX_INDICES &&
+                it.validate().isEmpty()
+        })
+    }
+
     @Test fun rejectsNonGlbInput() {
         try {
             GlbImporter.read(byteArrayOf(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20))
