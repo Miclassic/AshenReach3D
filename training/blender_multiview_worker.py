@@ -32,7 +32,8 @@ def reset_scene():
 def make_emission(name, color):
     material = bpy.data.materials.new(name)
     material.diffuse_color = (*color, 1.0)
-    material.use_nodes = True
+    if bpy.app.version < (5, 0, 0):
+        material.use_nodes = True
     nodes = material.node_tree.nodes
     nodes.clear()
     output = nodes.new("ShaderNodeOutputMaterial")
