@@ -122,6 +122,7 @@ def combine_reference_decision(proposal: dict[str, Any], reference: dict[str, An
         # insufficient, exclude the candidate rather than sending the user back
         # to a repetitive manual queue. A future batch can regenerate alternatives. 
         result["ai_decision"] = "reject"
+    return result
 
 
 def parse_json_object(text: str) -> dict[str, Any]:
