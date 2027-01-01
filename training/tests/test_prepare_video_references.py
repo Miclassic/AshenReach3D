@@ -63,6 +63,14 @@ class VideoReferenceExtractionTests(unittest.TestCase):
         self.assertTrue(all(row["license_verified"] is True for row in rows))
         self.assertTrue((self.output / "sample" / "video_report.json").is_file())
 
+    def test_repeated_extraction_replaces_own_manifest_rows(self):
+        self.extract()
+        self.extract()
+        manifest = self.output / "video_frames_train.jsonl"
+        rows = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len({row["id"] for row in rows}), 3)
+
     def test_study_only_video_does_not_enter_training_manifest(self):
         report = self.extract(
             usage="study_only",
