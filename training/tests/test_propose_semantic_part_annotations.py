@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from propose_semantic_part_annotations import build_record, choose_views, index_assets, normalize, parse_json, safe_path
+from prepare_part_annotations import validate_part_annotations
 
 class SemanticPartProposalTests(unittest.TestCase):
     def setUp(self):
@@ -75,6 +76,20 @@ class SemanticPartProposalTests(unittest.TestCase):
         self.assertEqual(record["usage"], "study_only")
         self.assertFalse(record["license_verified"])
         self.assertEqual(record["annotation_scope"], "all_parts")
+
+    def test_generated_draft_is_accepted_but_never_enters_training(self):
+        evidence = choose_views(self.asset, self.part_id)
+        label = normalize({"semantic_label": "chair_seat", "label_ru": "Сиденье",
+            "functional_role": "Опора", "description_ru": "Плоская деталь"},
+            self.part, evidence)
+        record = build_record(self.asset, [label], "Qwen/Qwen3-VL-4B-Instruct")
+        annotations = self.root / "draft.jsonl"
+        annotations.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+        training, review, study_only = validate_part_annotations(self.root, annotations)
+        self.assertEqual(training, [])
+        self.assertEqual(review, [])
+        self.assertEqual(len(study_only), 1)
+        self.assertEqual(study_only[0]["usage"], "study_only")
 
     def test_parser_accepts_json_fenced_in_markdown(self):
         fence = chr(96) * 3
