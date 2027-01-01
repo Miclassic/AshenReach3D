@@ -254,7 +254,7 @@ object GlbImporter {
             for (i in 0 until count) {
                 val at = (start + i.toLong() * stride).toInt()
                 val value = when (componentType) {
-                    5121 -> bin[at].toInt() and 0xff
+                    5121 -> bin.get(at).toInt() and 0xff
                     5123 -> bin.getShort(at).toInt() and 0xffff
                     5125 -> {
                         val unsigned = bin.getInt(at).toLong() and 0xffffffffL
