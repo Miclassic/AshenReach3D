@@ -54,6 +54,74 @@ PROMPT = """Ты — строгий художественный редакто�
 не ниже 4. Не оценивай лицензию, авторские права или разрешение на обучение."""
 
 
+REFERENCE_PROMPT = """Сравни КАНДИДАТА с тремя визуальными эталонами Ella, показанными перед ним.
+Эталоны — лучшие предварительные примеры из этой же партии, а не абсолютный стандарт.
+Оцени сходство по художественному языку: живописная поверхность, материальность,
+сдержанная тёпло-холодная палитра, выразительный силуэт, мягкие фаски, атмосферный свет,
+правдоподобная конструкция. Не требуй одинакового предмета или композиции: сравнивай
+стиль, а не сюжет. Не копируй детали эталонов и не считай сходство композиции достоинством.
+Если кандидат лучше эталонов по качеству, это допустимо. Отвергай шаблонный пластик,
+глянцевый CGI, фотореалистичную фотографию и грязный шум вместо живописи.
+Верни только JSON: {"reference_match":"yes"|"no"|"uncertain",
+"reference_score":1..5,"reason_ru":"краткое объяснение"}.
+5 — уверенно соответствует или превосходит эталоны; 3 — смешанное соответствие;
+1 — явно чуждый стиль. Не оценивай права и лицензии."""
+
+
+def select_reference_anchors(proposals: list[dict[str, Any]], max_refs: int = 3) -> list[str]:
+    """Choose diverse, high-scoring provisional visual anchors from this batch."""
+    ranked = sorted(proposals, key=lambda row: (
+        row.get("style_match") == "yes",
+        row.get("mean_score", 0),
+        row.get("painterly_surface", 0),
+        row.get("originality", 0),
+    ), reverse=True)
+    selected: list[str] = []
+    categories: set[str] = set()
+    for row in ranked:
+        name = row.get("file_name", "")
+        category = name.split("_", 1)[0].lower() if "_" in name else "other"
+        if name and category not in categories:
+            selected.append(name)
+            categories.add(category)
+        if len(selected) == max_refs:
+            break
+    for row in ranked:
+        name = row.get("file_name", "")
+        if name and name not in selected:
+            selected.append(name)
+        if len(selected) == max_refs:
+            break
+    return selected
+
+
+def combine_reference_decision(proposal: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
+    """Use visual exemplars to resolve borderline cases without relaxing core thresholds."""
+    score = reference.get("reference_score")
+    match = reference.get("reference_match")
+    if isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 5:
+        score, match = 3, "uncertain"
+    base = float(proposal.get("mean_score", 0))
+    combined = round(base * 0.65 + score * 0.35, 2)
+    result = dict(proposal)
+    result.update({
+        "reference_match": match,
+        "reference_score": score,
+        "reference_reason_ru": str(reference.get("reason_ru", ""))[:500],
+        "combined_score": combined,
+    })
+    if proposal.get("style_match") == "no" or (match == "no" and score <= 2):
+        result["ai_decision"] = "reject"
+    elif (proposal.get("style_match") == "yes" and match == "yes" and score >= 4
+          and combined >= 4.0
+          and min(proposal.get(field, 0) for field in SCORE_FIELDS) >= 3):
+        result["ai_decision"] = "accept"
+    elif combined < 3.2:
+        result["ai_decision"] = "reject"
+    else:
+        result["ai_decision"] = "manual_review"
+
+
 def parse_json_object(text: str) -> dict[str, Any]:
     if not isinstance(text, str):
         raise ValueError("model response must be text")
@@ -225,6 +293,23 @@ def infer_one(model, processor, process_vision_info, path: Path) -> tuple[dict[s
     return parse_json_object(response), response
 
 
+def infer_against_references(model, processor, process_vision_info, candidate: Path, references: list[Path]) -> dict[str, Any]:
+    content = []
+    for index, ref_path in enumerate(references, 1):
+        content.append({"type": "image", "image": ref_path.resolve().as_uri()})
+        content.append({"type": "text", "text": f"ЭТАЛОН E{index}"})
+    content.append({"type": "image", "image": candidate.resolve().as_uri()})
+    content.append({"type": "text", "text": "КАНДИДАТ ДЛЯ ОЦЕНКИ. " + REFERENCE_PROMPT})
+    messages = [{"role": "user", "content": content}]
+    prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    image_inputs, video_inputs = process_vision_info(messages, image_patch_size=16)
+    inputs = processor(text=[prompt], images=image_inputs, videos=video_inputs,
+                       padding=True, return_tensors="pt", do_resize=False).to(model.device)
+    generated = model.generate(**inputs, max_new_tokens=180, do_sample=False)
+    generated = generated[0][inputs["input_ids"].shape[-1]:]
+    return parse_json_object(processor.decode(generated, skip_special_tokens=True))
+
+
 def load_existing_proposals(output: Path, images: list[Path]) -> dict[str, dict[str, Any]]:
     """Resume only proposals whose source image hash and model identity still match."""
     if not output.is_file():
@@ -291,6 +376,64 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
             # Atomic checkpoint after every candidate; reruns skip completed files.
             write_proposals(output, images, proposals_by_name)
     proposals = [proposals_by_name[path.name] for path in images if path.name in proposals_by_name]
+    # Provisional visual anchors are selected from this batch's strongest first-pass examples.
+    reference_names = select_reference_anchors(proposals, max_refs=3)
+    reference_paths = [images_dir / name for name in reference_names]
+    reference_manifest = {
+        "format": "ella_provisional_visual_reference_pack",
+        "model_id": MODEL_ID,
+        "selection_method": "top first-pass style/score with filename-prefix diversity",
+        "reference_files": [
+            {"file_name": path.name, "image_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            for path in reference_paths
+        ],
+        "warning": "Provisional self-reference from this candidate batch; not an external gold-standard artwork."
+    }
+    (candidates / "visual_reference_manifest.json").write_text(
+        json.dumps(reference_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    reference_output = candidates / "ai_reference_review.jsonl"
+    existing_reference = {}
+    if reference_output.is_file():
+        for line_no, line in enumerate(reference_output.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if not isinstance(row, dict) or row.get("file_name") not in {p.name for p in images}:
+                raise ValueError(f"Invalid reference review row at line {line_no}")
+            existing_reference[row["file_name"]] = row
+    if proposals:
+        model, processor, process_vision_info = load_model()
+        reference_rows = []
+        for index, path in enumerate(images, 1):
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if path.name in existing_reference:
+                ref_row = existing_reference[path.name]
+                if ref_row.get("candidate_sha256") != digest:
+                    raise ValueError(f"Candidate changed since reference review: {path.name}")
+            else:
+                usable_refs = [ref for ref in reference_paths if ref.name != path.name] or reference_paths
+                try:
+                    raw_ref = infer_against_references(model, processor, process_vision_info, path, usable_refs)
+                    match, score = raw_ref.get("reference_match", "uncertain"), raw_ref.get("reference_score", 3)
+                    if match not in {"yes", "no", "uncertain"} or isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 5:
+                        match, score = "uncertain", 3
+                    ref_row = {"file_name": path.name, "candidate_sha256": digest,
+                               "reference_match": match, "reference_score": score,
+                               "reason_ru": str(raw_ref.get("reason_ru", ""))[:500], "model_id": MODEL_ID}
+                except Exception as exc:
+                    ref_row = {"file_name": path.name, "candidate_sha256": digest,
+                               "reference_match": "uncertain", "reference_score": 3,
+                               "reason_ru": f"Ошибка второго прохода: {str(exc)[:350]}", "model_id": MODEL_ID}
+                existing_reference[path.name] = ref_row
+                temporary_ref = reference_output.with_name(reference_output.name + ".tmp")
+                temporary_ref.write_text("".join(json.dumps(existing_reference[key], ensure_ascii=False) + "\n"
+                                                  for key in sorted(existing_reference)), encoding="utf-8")
+                temporary_ref.replace(reference_output)
+            reference_rows.append(ref_row)
+            print(f"[reference {index}/{len(images)}] {path.name}: {ref_row['reference_match']} ({ref_row['reference_score']}/5)")
+        reference_by_name = {row["file_name"]: row for row in reference_rows}
+        proposals = [combine_reference_decision(row, reference_by_name[row["file_name"]]) for row in proposals]
     applied = apply_proposals(candidates, proposals, auto_approve) if apply else None
     report = {
         "format": "ella_ai_art_review_report",
@@ -302,6 +445,8 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
         "pending_count": len(images) - len(proposals),
         "error_count": len(errors),
         "accepted_count": sum(row["ai_decision"] == "accept" for row in proposals),
+        "reference_anchor_files": reference_names,
+        "reference_evaluated_count": len(existing_reference),
         "manual_review_count": sum(row["ai_decision"] == "manual_review" for row in proposals),
         "rejected_count": sum(row["ai_decision"] == "reject" for row in proposals),
         "auto_approval_enabled": auto_approve,
