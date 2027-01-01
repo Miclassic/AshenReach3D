@@ -82,6 +82,8 @@ def index_geometry(geometry_root: Path) -> dict[str, tuple[Path, dict]]:
         if asset_id in result:
             raise ValueError(f"duplicate geometry asset_id: {asset_id}")
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            raise ValueError(f"{manifest_path}: manifest must be a JSON object")
         if manifest.get("format") != "ella_part_geometry_dataset" or manifest.get("version") != 1:
             raise ValueError(f"{manifest_path}: unsupported part geometry manifest")
         source_hash = manifest.get("source_sha256")
@@ -92,7 +94,8 @@ def index_geometry(geometry_root: Path) -> dict[str, tuple[Path, dict]]:
         if not isinstance(parts, list) or not parts or not isinstance(masks, list):
             raise ValueError(f"{manifest_path}: parts and visible_part_masks must be arrays")
         part_ids = [part.get("part_id") for part in parts if isinstance(part, dict)]
-        if len(part_ids) != len(parts) or len(set(part_ids)) != len(part_ids):
+        if (len(part_ids) != len(parts) or any(not isinstance(value, str) or not ID_PATTERN.fullmatch(value) for value in part_ids)
+                or len(set(part_ids)) != len(part_ids)):
             raise ValueError(f"{manifest_path}: invalid or duplicate part_id")
         masks_by_part: dict[str, dict[int, str]] = {}
         for mask in masks:
@@ -142,11 +145,11 @@ def validate_part_annotations(geometry_root: Path, annotations_path: Path):
         usage = annotation.get("usage")
         review_status = annotation.get("review_status")
         scope = annotation.get("annotation_scope")
-        if usage not in USAGES:
+        if not isinstance(usage, str) or usage not in USAGES:
             raise ValueError(f"{where}: usage must be one of {sorted(USAGES)}")
-        if review_status not in REVIEW_STATES:
+        if not isinstance(review_status, str) or review_status not in REVIEW_STATES:
             raise ValueError(f"{where}: review_status must be draft or reviewed")
-        if scope not in SCOPES:
+        if not isinstance(scope, str) or scope not in SCOPES:
             raise ValueError(f"{where}: annotation_scope must be all_parts or selected_parts")
         reviewer = required_text(annotation, "reviewer", where, 160)
         license_name = required_text(annotation, "license", where, 80)
@@ -158,6 +161,12 @@ def validate_part_annotations(geometry_root: Path, annotations_path: Path):
             not isinstance(license_url, str) or not license_url.startswith("https://")
         ):
             raise ValueError(f"{where}: license_url must be HTTPS or null")
+        source_url = annotation.get("source_url")
+        attribution = annotation.get("attribution")
+        if source_url is not None and (not isinstance(source_url, str) or not source_url.startswith("https://")):
+            raise ValueError(f"{where}: source_url must be HTTPS or null")
+        if attribution is not None and (not isinstance(attribution, str) or not attribution.strip()):
+            raise ValueError(f"{where}: attribution must be non-empty text or null")
 
         raw_parts = annotation.get("parts")
         if not isinstance(raw_parts, list) or not raw_parts:
@@ -247,6 +256,8 @@ def validate_part_annotations(geometry_root: Path, annotations_path: Path):
             "license": license_name,
             "license_verified": license_verified,
             "license_url": license_url,
+            "source_url": source_url,
+            "attribution": attribution,
             "review_status": review_status,
             "reviewer": reviewer,
             "annotation_scope": scope,
@@ -258,8 +269,10 @@ def validate_part_annotations(geometry_root: Path, annotations_path: Path):
         elif review_status == "draft":
             review_queue.append(normalized)
         else:
-            if license_name not in TRAIN_LICENSES or not license_verified or not license_url:
-                raise ValueError(f"{where}: training requires a verified CC0/CC-BY-4.0/public-domain license and HTTPS license_url")
+            if license_name not in TRAIN_LICENSES or not license_verified or not license_url or not source_url:
+                raise ValueError(f"{where}: training requires a verified CC0/CC-BY-4.0/public-domain license plus HTTPS license_url and source_url")
+            if license_name == "CC-BY-4.0" and not attribution:
+                raise ValueError(f"{where}: CC-BY-4.0 training records require attribution")
             training.append(normalized)
 
     return training, review_queue, study_only
