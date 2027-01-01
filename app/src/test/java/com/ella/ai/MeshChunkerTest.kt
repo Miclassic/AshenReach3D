@@ -44,6 +44,34 @@ class MeshChunkerTest {
     }
 
     @Test
+    fun validatesLargeNormalBuffersWithoutAllocatingPerVertexChunks() {
+        val vertexCount = 40_000
+        val positions = MutableList(vertexCount * 3) { 0f }
+        positions[3] = 1f
+        positions[7] = 1f
+        val normals = MutableList(vertexCount * 3) { index -> if (index % 3 == 2) 1f else 0f }
+        val mesh = MeshData(
+            name = "large validation fixture",
+            positions = positions,
+            indices = listOf(0, 1, 2),
+            normals = normals
+        )
+        assertTrue(mesh.validate().isEmpty())
+    }
+
+    @Test
+    fun reportsDegenerateTrianglesAsOneBoundedDiagnostic() {
+        val mesh = MeshData(
+            name = "degenerate",
+            positions = listOf(0f,0f,0f, 1f,0f,0f, 2f,0f,0f),
+            indices = listOf(0,1,2, 0,1,2)
+        )
+        val errors = mesh.validate()
+        assertEquals(1, errors.size)
+        assertTrue(errors.single().contains("2 degenerate triangles"))
+    }
+
+    @Test
     fun returnsOriginalMeshWhenAlreadyWithinNativeLimits() {
         val mesh = MeshData(
             name = "small",
