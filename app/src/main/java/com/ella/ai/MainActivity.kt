@@ -1255,11 +1255,24 @@ class MainActivity : Activity() {
                 runOnUiThread { appendLiveActivityLog("РЕЗЕРВНАЯ КОПИЯ", "Исходный GLB сохранён локально: " + target.name + ". Он останется доступен, если сегментация или художественный анализ завершатся ошибкой.") }
                 val glbAnalysis = GlbImporter.analyze(glb)
                 runOnUiThread { appendLiveActivityLog("GLB ANALYSIS", glbAnalysis.diagnosticText()) }
+                val runtime = Runtime.getRuntime()
+                val heapBeforeRead = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
+                runOnUiThread {
+                    appendLiveActivityLog("GLB READ START", "Начинаю разбор вершин, нормалей и индексов. Heap=" +
+                        heapBeforeRead + "/" + (runtime.maxMemory() / (1024L * 1024L)) + " МБ.")
+                }
                 val originalParts = GlbImporter.read(glb)
+                val heapAfterRead = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
                 val originalTriangles = originalParts.sumOf { it.mesh.triangleCount }
-                runOnUiThread { appendLiveActivityLog("ГЕОМЕТРИЯ", "Исходный GLB: узлов/примитивов=" + originalParts.size + ", треугольников=" + originalTriangles + ".") }
+                runOnUiThread {
+                    appendLiveActivityLog("GLB READ COMPLETE", "Разбор завершён: примитивов=" + originalParts.size +
+                        ", треугольников=" + originalTriangles + "; heap=" + heapAfterRead + "/" +
+                        (runtime.maxMemory() / (1024L * 1024L)) + " МБ.")
+                }
 
+                runOnUiThread { appendLiveActivityLog("P3-SAM START", "Передаю исходный GLB на выделение смысловых частей.") }
                 val segmentation = Hunyuan3dPartClient.segment(glb, token, progress)
+                runOnUiThread { appendLiveActivityLog("P3-SAM COMPLETE", "Разметка получена: граней=" + segmentation.faceIds.size + ".") }
                 val segments = MeshSemanticSegmenter.split(originalParts, segmentation.faceIds)
                 require(segments.size <= 256) { "После сегментации количество деталей превышает лимит Studio." }
                 require(segments.sumOf { it.triangleCount } == segmentation.segmentedFaceCount) {
