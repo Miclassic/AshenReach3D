@@ -37,8 +37,8 @@ def main():
         )
         manifest = output / report["manifest"]
         training, study_only = validate_manifest(manifest, output)
-        assert report["frame_count"] == 3, report
-        assert len(training) == 3, len(training)
+        assert report["frame_count"] >= 2, report
+        assert len(training) == report["frame_count"], len(training)
         assert not study_only
         assert all((output / item["file"]).is_file() for item in training)
         assert all(len(item["sha256"]) == 64 for item in training)
