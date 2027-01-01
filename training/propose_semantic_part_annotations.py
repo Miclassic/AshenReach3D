@@ -78,3 +78,73 @@ def choose_views(asset, part_id, limit=4):
         common = [common[i] for i in indexes]
     return [{"view": v, "rgb": asset["rgb"][v], "mask": asset["folder"] / asset["masks"][part_id][v],
              "mask_relative": asset["masks"][part_id][v]} for v in common]
+
+def make_evidence(rgb_path, mask_path, output_path):
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise RuntimeError("Pillow is required") from exc
+    with Image.open(rgb_path) as source, Image.open(mask_path) as mask_source:
+        rgb, mask = source.convert("RGB"), mask_source.convert("L")
+        if rgb.size != mask.size:
+            raise ValueError("RGB and mask dimensions do not match")
+        tint = Image.new("RGB", rgb.size, (0, 220, 255))
+        highlighted = Image.blend(rgb, tint, 0.42)
+        composite = Image.composite(highlighted, rgb, mask.point(lambda p: 255 if p >= 128 else 0))
+        composite.thumbnail((768, 768))
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        composite.save(output_path, format="PNG", optimize=True)
+    return output_path
+
+def parse_json(text):
+    if not isinstance(text, str):
+        raise ValueError("model output must be text")
+    cleaned = re.sub(r"\x60{3}(?:json)?", "", text, flags=re.I).replace("\x60\x60\x60", "").strip()
+    decoder = json.JSONDecoder()
+    for i, char in enumerate(cleaned):
+        if char not in "{[":
+            continue
+        try:
+            value, _ = decoder.raw_decode(cleaned[i:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, list):
+            value = value[0] if value and isinstance(value[0], dict) else {}
+        if isinstance(value, dict):
+            return value
+    raise ValueError("no JSON object in model response")
+
+def normalize(raw, part, evidence):
+    if not isinstance(raw, dict):
+        return None
+    def clean(key, limit):
+        value = raw.get(key)
+        return value.strip()[:limit] if isinstance(value, str) and value.strip() else None
+    fields = {"semantic_label": clean("semantic_label", 120), "label_ru": clean("label_ru", 160),
+              "functional_role": clean("functional_role", 300), "description_ru": clean("description_ru", 1200)}
+    if not all(fields.values()):
+        return None
+    confidence = raw.get("confidence")
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+        confidence = None
+    fields.update({"part_id": part["part_id"],
+                   "evidence_mask_files": list(dict.fromkeys(x["mask_relative"] for x in evidence)),
+                   "model_confidence_unverified": confidence,
+                   "uncertainty_ru": clean("uncertainty_ru", 700)})
+    return fields
+
+def build_record(asset, labels, model_id):
+    if not labels:
+        return None
+    return {"format": "ella_semantic_part_annotation_proposal", "version": 1,
+            "asset_id": asset["asset_id"], "source_file": asset["manifest"].get("source_file"),
+            "source_sha256": asset["manifest"]["source_sha256"],
+            "usage": "study_only", "license": "UNVERIFIED", "license_verified": False,
+            "license_url": None, "source_url": None, "attribution": None,
+            "review_status": "draft", "reviewer": "model-proposal:" + model_id,
+            "annotation_scope": "all_parts" if len(labels) == len(asset["parts"]) else "selected_parts",
+            "model_id": model_id, "parts": labels, "relations": [],
+            "limitations": ["Unreviewed proposals, not ground truth.",
+                            "Confidence is uncalibrated model self-assessment.",
+                            "Relations are not inferred in this pass.",
+                            "License is unverified; usage remains study_only."]}
