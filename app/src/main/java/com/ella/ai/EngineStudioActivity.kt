@@ -1103,22 +1103,28 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val glbBytes = project?.sceneGlb ?: bytes
             val sourceParts = GlbImporter.read(glbBytes)
             val semanticSegments = p3FaceIds?.let { MeshSemanticSegmenter.split(sourceParts, it) }
-            data class ImportablePart(val part: GlbImporter.Part, val semanticId: Int? = null)
-            val importParts = if (semanticSegments != null) {
+            data class ImportablePart(
+                val part: GlbImporter.Part,
+                val semanticId: Int? = null,
+                val sourceName: String = part.mesh.name,
+                val chunkIndex: Int = 0,
+                val chunkCount: Int = 1
+            )
+            val baseImportParts = if (semanticSegments != null) {
                 require(artPlan != null) { "Для сегментированной модели отсутствует художественный план." }
                 val template = sourceParts.first()
                 semanticSegments.map { segment ->
-                    ImportablePart(template.copy(
+                    val part = template.copy(
                         mesh = segment.mesh,
                         material = template.material.copy(name = "P3-SAM " + segment.id),
                         nodeIndex = -1, meshIndex = -1, primitiveIndex = -1,
                         sourceMesh = segment.mesh
-                    ), segment.id)
+                    )
+                    ImportablePart(part, segment.id, part.mesh.name)
                 }
-            } else sourceParts.map { ImportablePart(it, null) }
+            } else sourceParts.map { ImportablePart(it) }
             val importedRig = if (p3FaceIds == null) GlbRigImporter.read(glbBytes) else GlbRigImporter.Rig(emptyList(), emptyList(), emptyList())
             val rigDataJson = if (p3FaceIds == null) GlbRigImporter.toJsonString(importedRig) else ""
-            require(importParts.size <= 256 - sceneObjects.size) { "В сцене недостаточно места: максимум 256 объектов" }
             val artStyles = artPlan?.optJSONArray("parts")
             if (semanticSegments != null) {
                 require(artStyles != null && artStyles.length() == semanticSegments.size) {
@@ -1126,13 +1132,40 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 }
             }
             if (project != null) {
-                val importedNodeNames = importParts.map { it.part.mesh.name }
+                val importedNodeNames = baseImportParts.map { it.part.mesh.name }
                 val matches = project.parts.map { metadata ->
                     importedNodeNames.count { it == metadata.glbNodeName || it.startsWith(metadata.glbNodeName + " ·") }
                 }
                 require(matches.all { it == 1 } && importedNodeNames.size == project.parts.size) {
                     "manifest.json должен однозначно описывать каждый импортируемый GLB-узел и примитив"
                 }
+            }
+            val importParts = baseImportParts.flatMap { imported ->
+                val part = imported.part
+                val chunks = MeshChunker.split(part.mesh)
+                val hasSkinBinding = importedRig.meshSkinBindings.any { binding ->
+                    binding.nodeIndex == part.nodeIndex && binding.meshIndex == part.meshIndex &&
+                        binding.primitiveIndex == part.primitiveIndex
+                }
+                require(chunks.size == 1 || !hasSkinBinding) {
+                    "Слишком большая skinned-деталь " + part.mesh.name +
+                        ": её нельзя разбить без переноса skin-влияний."
+                }
+                chunks.mapIndexed { chunkIndex, chunk ->
+                    val chunkedPart = if (chunks.size == 1) part else part.copy(
+                        mesh = chunk, sourceMesh = chunk,
+                        nodeIndex = -1, meshIndex = -1, primitiveIndex = -1
+                    )
+                    imported.copy(
+                        part = chunkedPart,
+                        chunkIndex = chunkIndex,
+                        chunkCount = chunks.size
+                    )
+                }
+            }
+            require(importParts.size <= 256 - sceneObjects.size) {
+                "После безопасного разбиения потребуется " + importParts.size +
+                    " объектов; в сцене доступно " + (256 - sceneObjects.size) + " из лимита 256."
             }
             val assemblyId = "glb-import-${System.currentTimeMillis()}"
             val created = mutableListOf<StudioObject>()
@@ -1143,7 +1176,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     val id = maxOf(nextObjectId, 100).also { nextObjectId = it + 1 }
                     val material = part.material
                     val metadata = project?.parts?.firstOrNull { item ->
-                        part.mesh.name == item.glbNodeName || part.mesh.name.startsWith(item.glbNodeName + " ·")
+                        imported.sourceName == item.glbNodeName || imported.sourceName.startsWith(item.glbNodeName + " ·")
                     }
                     val artStyle = imported.semanticId?.let { segmentId ->
                         (0 until (artStyles?.length() ?: 0)).mapNotNull { artStyles?.optJSONObject(it) }
@@ -1158,7 +1191,10 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                     val hasUvs = part.mesh.uvs.isNotEmpty()
                     val obj = StudioObject(
                         id = id,
-                        name = artStyle?.optString("name")?.takeIf { it.isNotBlank() } ?: metadata?.name ?: part.mesh.name.ifBlank { "GLB · деталь ${index + 1}" }.take(80),
+                        name = (artStyle?.optString("name")?.takeIf { it.isNotBlank() } ?: metadata?.name ?: imported.sourceName.ifBlank { "GLB · деталь ${index + 1}" }).let { baseName ->
+                            if (imported.chunkCount > 1) (baseName + " · фрагмент " + (imported.chunkIndex + 1) + "/" + imported.chunkCount).take(80)
+                            else baseName.take(80)
+                        },
                         x = 0f, y = 0f, z = 0f,
                         rotationX = 0f, rotationY = 0f, rotationZ = 0f,
                         scale = 1f,
