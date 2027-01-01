@@ -1358,12 +1358,14 @@ class MainActivity : Activity() {
                 var originalParts = GlbImporter.read(glb, preserveSourceMesh = false)
                 val heapAfterRead = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
                 val originalTriangles = originalParts.sumOf { it.mesh.triangleCount }
+                val degenerateTriangles = originalParts.sumOf { it.mesh.degenerateTriangleCount() }
                 runOnUiThread {
                     updateLiveActivity("Геометрия разобрана", "Примитивов=" + originalParts.size +
                         ", треугольников=" + originalTriangles + ". Готовлю сегментацию.")
                     status.text = "Ella · геометрия разобрана"
                     appendLiveActivityLog("GLB READ COMPLETE", "Разбор завершён: примитивов=" + originalParts.size +
-                        ", треугольников=" + originalTriangles + "; heap=" + heapAfterRead + "/" +
+                        ", треугольников=" + originalTriangles + ", граней с нулевой площадью=" + degenerateTriangles +
+                        " (сохранены без удаления); heap=" + heapAfterRead + "/" +
                         (runtime.maxMemory() / (1024L * 1024L)) + " МБ.")
                 }
 
