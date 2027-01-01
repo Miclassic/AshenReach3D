@@ -2,9 +2,11 @@
 """End-to-end smoke test for timestamped video extraction using local FFmpeg."""
 import json
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from prepare_video_references import extract_video_references
 from validate_art_references import validate_manifest
 
