@@ -379,24 +379,42 @@ object GlbImporter {
             val primitive = instance.primitive
             val nodeName = instance.nodeName
             val matrix = instance.matrix
-            val mesh=primitive.mesh
-            val pos=mesh.positions.chunked(3).flatMap { v ->
-                val x=v[0];val y=v[1];val z=v[2]
-                val w=matrix[3]*x+matrix[7]*y+matrix[11]*z+matrix[15]
-                val d=if(kotlin.math.abs(w)>1e-8f) 1f/w else 1f
-                val p=listOf((matrix[0]*x+matrix[4]*y+matrix[8]*z+matrix[12])*d,
-                    (matrix[1]*x+matrix[5]*y+matrix[9]*z+matrix[13])*d,
-                    (matrix[2]*x+matrix[6]*y+matrix[10]*z+matrix[14])*d)
-                minX=minOf(minX,p[0]);minY=minOf(minY,p[1]);minZ=minOf(minZ,p[2])
-                maxX=maxOf(maxX,p[0]);maxY=maxOf(maxY,p[1]);maxZ=maxOf(maxZ,p[2]);p
+            val mesh = primitive.mesh
+            val pos = ArrayList<Float>(mesh.positions.size)
+            var offset = 0
+            while (offset + 2 < mesh.positions.size) {
+                val x = mesh.positions[offset]
+                val y = mesh.positions[offset + 1]
+                val z = mesh.positions[offset + 2]
+                val w = matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15]
+                val d = if (kotlin.math.abs(w) > 1e-8f) 1f / w else 1f
+                val px = (matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12]) * d
+                val py = (matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13]) * d
+                val pz = (matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14]) * d
+                minX = minOf(minX, px); minY = minOf(minY, py); minZ = minOf(minZ, pz)
+                maxX = maxOf(maxX, px); maxY = maxOf(maxY, py); maxZ = maxOf(maxZ, pz)
+                pos.add(px); pos.add(py); pos.add(pz)
+                offset += 3
             }
-            val normals=if(mesh.normals.isEmpty()) emptyList() else mesh.normals.chunked(3).flatMap { n ->
-                val x=matrix[0]*n[0]+matrix[4]*n[1]+matrix[8]*n[2]
-                val y=matrix[1]*n[0]+matrix[5]*n[1]+matrix[9]*n[2]
-                val z=matrix[2]*n[0]+matrix[6]*n[1]+matrix[10]*n[2]
-                val len=sqrt(x*x+y*y+z*z).coerceAtLeast(1e-8f);listOf(x/len,y/len,z/len)
+            val normals = if (mesh.normals.isEmpty()) emptyList() else ArrayList<Float>(mesh.normals.size).also { output ->
+                var normalOffset = 0
+                while (normalOffset + 2 < mesh.normals.size) {
+                    val x = matrix[0] * mesh.normals[normalOffset] +
+                        matrix[4] * mesh.normals[normalOffset + 1] +
+                        matrix[8] * mesh.normals[normalOffset + 2]
+                    val y = matrix[1] * mesh.normals[normalOffset] +
+                        matrix[5] * mesh.normals[normalOffset + 1] +
+                        matrix[9] * mesh.normals[normalOffset + 2]
+                    val z = matrix[2] * mesh.normals[normalOffset] +
+                        matrix[6] * mesh.normals[normalOffset + 1] +
+                        matrix[10] * mesh.normals[normalOffset + 2]
+                    val len = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-8f)
+                    output.add(x / len); output.add(y / len); output.add(z / len)
+                    normalOffset += 3
+                }
             }
-            Triple(mesh.copy(name=(nodeName+" · "+mesh.name).take(80),positions=pos,normals=normals),primitive.materialIndex,instance)
+            Triple(mesh.copy(name = (nodeName + " · " + mesh.name).take(80), positions = pos, normals = normals),
+                primitive.materialIndex, instance)
         }
         val extentX = maxX - minX
         val extentY = maxY - minY
@@ -421,23 +439,34 @@ object GlbImporter {
             0f,0f,scale,0f,
             -centerX*scale,-minY*scale,-centerZ*scale,1f
         )
-        return transformed.map { (mesh,materialIndex,instance) ->
-            val normalized = mesh.copy(
-                positions = mesh.positions.chunked(3).flatMap { v ->
-                    if (zUp) listOf(
-                        (v[0] - centerX) * scale,
-                        (v[2] - minZ) * scale,
-                        -(v[1] - centerY) * scale
-                    ) else listOf(
-                        (v[0] - centerX) * scale,
-                        (v[1] - minY) * scale,
-                        (v[2] - centerZ) * scale
-                    )
-                },
-                normals = if (zUp && mesh.normals.isNotEmpty()) mesh.normals.chunked(3).flatMap {
-                    listOf(it[0], it[2], -it[1])
-                } else mesh.normals
-            )
+        return transformed.map { (mesh, materialIndex, instance) ->
+            // These are private ArrayLists created above. Normalize them in place so a large
+            // Hunyuan mesh does not temporarily coexist with a second full set of boxed lists.
+            @Suppress("UNCHECKED_CAST")
+            val normalizedPositions = mesh.positions as MutableList<Float>
+            var positionOffset = 0
+            while (positionOffset + 2 < normalizedPositions.size) {
+                val x = normalizedPositions[positionOffset]
+                val y = normalizedPositions[positionOffset + 1]
+                val z = normalizedPositions[positionOffset + 2]
+                normalizedPositions[positionOffset] = (x - centerX) * scale
+                normalizedPositions[positionOffset + 1] = if (zUp) (z - minZ) * scale else (y - minY) * scale
+                normalizedPositions[positionOffset + 2] = if (zUp) -(y - centerY) * scale else (z - centerZ) * scale
+                positionOffset += 3
+            }
+            if (zUp && mesh.normals.isNotEmpty()) {
+                @Suppress("UNCHECKED_CAST")
+                val normalizedNormals = mesh.normals as MutableList<Float>
+                var normalOffset = 0
+                while (normalOffset + 2 < normalizedNormals.size) {
+                    val y = normalizedNormals[normalOffset + 1]
+                    val z = normalizedNormals[normalOffset + 2]
+                    normalizedNormals[normalOffset + 1] = z
+                    normalizedNormals[normalOffset + 2] = -y
+                    normalOffset += 3
+                }
+            }
+            val normalized = mesh
             val withNormals = if (normalized.normals.isEmpty())
                 ProceduralMeshFactory.withComputedNormals(normalized, smooth = true)
             else normalized
