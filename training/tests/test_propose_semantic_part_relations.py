@@ -69,6 +69,9 @@ class SemanticRelationProposalTests(unittest.TestCase):
         ImageDraw.Draw(mask_b_image).rectangle((40, 4, 60, 44), fill=255)
         mask_a_image.save(mask_a)
         mask_b_image.save(mask_b)
+        self.asset["rgb"] = {0: rgb_path}
+        self.asset["masks"]["seat"] = {0: self.masks["seat"][0]}
+        self.asset["masks"]["leg"] = {0: self.masks["leg"][0]}
         evidence = choose_pair_views(self.asset, "seat", "leg", 1)
         result = save_review_contact_sheet(evidence, self.root / "review", "chair",
                                            "seat", "leg")
