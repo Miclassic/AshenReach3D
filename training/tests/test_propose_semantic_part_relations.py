@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from propose_semantic_part_relations import (
-    candidate_pairs, choose_pair_views, load_resume_state, normalize_relation, read_annotations, write_checkpoint,
+    candidate_pairs, choose_pair_views, load_resume_state, normalize_relation, read_annotations,\n    save_review_contact_sheet, write_checkpoint,
 )
 
 
@@ -54,6 +54,27 @@ class SemanticRelationProposalTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+
+    def test_review_contact_sheet_persists_rgb_and_pair_overlay(self):
+        from PIL import Image
+        rgb_path = self.rgb[0]
+        Image.new("RGB", (64, 48), (90, 100, 110)).save(rgb_path)
+        mask_a = self.folder / self.masks["seat"][0]
+        mask_b = self.folder / self.masks["leg"][0]
+        Image.new("L", (64, 48), 0).save(mask_a)
+        Image.new("L", (64, 48), 0).save(mask_b)
+        Image.new("L", (64, 48), 255).save(mask_a)
+        Image.new("L", (64, 48), 255).save(mask_b)
+        evidence = choose_pair_views(self.asset, "seat", "leg", 1)
+        result = save_review_contact_sheet(evidence, self.root / "review", "chair",
+                                           "seat", "leg")
+        self.assertTrue(result.is_file())
+        self.assertGreater(result.stat().st_size, 0)
+        with Image.open(result) as sheet:
+            self.assertEqual(sheet.format, "JPEG")
+            self.assertEqual(sheet.size[0], 960)
+            self.assertGreater(sheet.size[1], 400)
 
     def test_candidate_pairs_prioritize_same_source_and_are_bounded(self):
         pairs = candidate_pairs(self.asset, {"seat", "leg", "wall"}, 1)
