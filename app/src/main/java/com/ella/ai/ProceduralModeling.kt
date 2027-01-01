@@ -493,25 +493,88 @@ object ProceduralMeshFactory {
 
     /** Cylindrical UV projection for arbitrary meshes; seams are kept at U=0/1. */
     fun withCylindricalUv(mesh: MeshData): MeshData {
-        val p=mesh.positions.chunked(3)
-        val minY=p.minOf{it[1]};val maxY=p.maxOf{it[1]}
-        val uvs=p.flatMap{v->
-            val u=(atan2(v[2],v[0])/(2f*PI.toFloat())+1f)%1f
-            listOf(u,((v[1]-minY)/(maxY-minY).coerceAtLeast(1e-6f)))
+        val positions = mesh.positions
+        val vertexCount = mesh.vertexCount
+        if (vertexCount == 0) return mesh.copy(uvs = emptyList())
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var offset = 1
+        while (offset < positions.size) {
+            val y = positions[offset]
+            minY = minOf(minY, y)
+            maxY = maxOf(maxY, y)
+            offset += 3
         }
-        return mesh.copy(uvs=uvs)
+        val height = (maxY - minY).coerceAtLeast(1e-6f)
+        val uvs = ArrayList<Float>(vertexCount * 2)
+        offset = 0
+        while (offset + 2 < positions.size) {
+            val x = positions[offset]
+            val y = positions[offset + 1]
+            val z = positions[offset + 2]
+            val u = (atan2(z, x) / (2f * PI.toFloat()) + 1f) % 1f
+            uvs.add(u)
+            uvs.add((y - minY) / height)
+            offset += 3
+        }
+        return mesh.copy(uvs = uvs)
     }
 
     fun withComputedNormals(mesh: MeshData, smooth: Boolean): MeshData {
-        val p=mesh.positions.chunked(3).map{Vec3(it[0],it[1],it[2])}
-        val sums=MutableList(p.size){Vec3(0f,0f,0f)}
-        for(i in mesh.indices.indices step 3){
-            val a=mesh.indices[i];val b=mesh.indices[i+1];val c=mesh.indices[i+2]
-            val n=(p[b]-p[a]).cross(p[c]-p[a]).normalized()
-            if(smooth){sums[a]=sums[a]+n;sums[b]=sums[b]+n;sums[c]=sums[c]+n}
-            else {sums[a]=n;sums[b]=n;sums[c]=n}
+        val vertexCount = mesh.vertexCount
+        val sumX = FloatArray(vertexCount)
+        val sumY = FloatArray(vertexCount)
+        val sumZ = FloatArray(vertexCount)
+        val positions = mesh.positions
+        val indices = mesh.indices
+        for (i in indices.indices step 3) {
+            val a = indices[i]
+            val b = indices[i + 1]
+            val c = indices[i + 2]
+            val pa = a * 3
+            val pb = b * 3
+            val pc = c * 3
+            val abx = positions[pb] - positions[pa]
+            val aby = positions[pb + 1] - positions[pa + 1]
+            val abz = positions[pb + 2] - positions[pa + 2]
+            val acx = positions[pc] - positions[pa]
+            val acy = positions[pc + 1] - positions[pa + 1]
+            val acz = positions[pc + 2] - positions[pa + 2]
+            var nx = aby * acz - abz * acy
+            var ny = abz * acx - abx * acz
+            var nz = abx * acy - aby * acx
+            val length = sqrt(nx * nx + ny * ny + nz * nz)
+            if (length > 1e-8f) {
+                val inverseLength = 1f / length
+                nx *= inverseLength; ny *= inverseLength; nz *= inverseLength
+            } else {
+                nx = 0f; ny = 1f; nz = 0f
+            }
+            if (smooth) {
+                sumX[a] += nx; sumY[a] += ny; sumZ[a] += nz
+                sumX[b] += nx; sumY[b] += ny; sumZ[b] += nz
+                sumX[c] += nx; sumY[c] += ny; sumZ[c] += nz
+            } else {
+                sumX[a] = nx; sumY[a] = ny; sumZ[a] = nz
+                sumX[b] = nx; sumY[b] = ny; sumZ[b] = nz
+                sumX[c] = nx; sumY[c] = ny; sumZ[c] = nz
+            }
         }
-        return mesh.copy(normals=sums.map{it.normalized()}.flatMap{it.floats()})
+        val normals = ArrayList<Float>(vertexCount * 3)
+        for (vertex in 0 until vertexCount) {
+            var nx = sumX[vertex]
+            var ny = sumY[vertex]
+            var nz = sumZ[vertex]
+            val length = sqrt(nx * nx + ny * ny + nz * nz)
+            if (length > 1e-8f) {
+                val inverseLength = 1f / length
+                nx *= inverseLength; ny *= inverseLength; nz *= inverseLength
+            } else {
+                nx = 0f; ny = 1f; nz = 0f
+            }
+            normals.add(nx); normals.add(ny); normals.add(nz)
+        }
+        return mesh.copy(normals = normals)
     }
 
     private fun signedArea(p:List<Pair<Float,Float>>):Float {
