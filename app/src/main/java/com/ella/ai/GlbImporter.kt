@@ -406,7 +406,7 @@ object GlbImporter {
                 offset += 3
             }
             @Suppress("UNCHECKED_CAST")
-            val normals = if (mesh.normals.isEmpty()) emptyList() else if (canTransformInPlace) {
+            val normals: MutableList<Float> = if (mesh.normals.isEmpty()) mutableListOf() else if (canTransformInPlace) {
                 mesh.normals as MutableList<Float>
             } else ArrayList<Float>(mesh.normals.size)
             var normalOffset = 0
