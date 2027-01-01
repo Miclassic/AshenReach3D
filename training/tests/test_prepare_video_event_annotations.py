@@ -102,7 +102,7 @@ class TemporalEventAnnotationTests(unittest.TestCase):
     def test_rejects_evidence_outside_event_window(self):
         event = dict(self.event, evidence_frame_ids=["street_0000"])
         with self.assertRaisesRegex(ValueError, "outside event interval"):
-            self.validate(event)
+            self.validate(event, evidence_tolerance_seconds=0.1)
 
     def test_training_requires_reviewed_annotation(self):
         event = dict(self.event, review_status="draft")
