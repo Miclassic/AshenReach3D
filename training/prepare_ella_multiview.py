@@ -54,7 +54,7 @@ def main(argv=None):
         "format": "ella_multiview_dataset", "version": 1,
         "views_per_asset": args.views, "resolution": args.resolution,
         "processed": len(files) - len(failures), "failed": failures,
-        "outputs": "per-asset folders with RGB PNG, silhouette PNG and multiview.json"
+        "outputs": "per-asset folders with RGB, silhouette, depth, camera-space normal PNG and multiview.json"
     }
     (args.output / "multiview_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
