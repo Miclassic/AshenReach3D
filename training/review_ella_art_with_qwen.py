@@ -237,7 +237,7 @@ def write_proposals(output: Path, images: list[Path], proposals_by_name: dict[st
     ordered = [proposals_by_name[path.name] for path in images if path.name in proposals_by_name]
     temporary = output.with_name(output.name + ".tmp")
     temporary.write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in ordered),
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in ordered),
         encoding="utf-8",
     )
     temporary.replace(output)
@@ -289,7 +289,7 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
         "warning": "Qwen3-VL artistic scores and decisions are uncalibrated model proposals, not expert validation. Rights and model-license checks remain separate mandatory gates.",
     }
     output.with_name(output.stem + "_report.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8",
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
     )
     return report
 
