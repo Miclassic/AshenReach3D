@@ -31,7 +31,8 @@ jobs:
         run: python3 -m unittest discover -s .github/ella_agent -p 'test_*.py' -v
       - name: Validate Ella AI training assets
         run: |
-          python3 -m py_compile training/prepare_ella_dataset.py
+          python3 -m py_compile training/prepare_ella_dataset.py training/collect_objaverse_subset.py
+          python3 -m unittest discover -s training/tests -p 'test_*.py' -v
           python3 - <<'PY'
           import json
           from pathlib import Path
