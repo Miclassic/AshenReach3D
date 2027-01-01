@@ -123,6 +123,8 @@ def extract_video_references(
     clip_id = safe_slug(video.stem)
     clip_dir = output_dir / clip_id
     clip_dir.mkdir(parents=True, exist_ok=True)
+    for stale_frame in clip_dir.glob("frame_*.jpg"):
+        stale_frame.unlink()
     video_hash = sha256_file(video)
     timestamps = sample_timestamps(duration, sample_fps, max_frames)
     records = []
@@ -161,9 +163,17 @@ def extract_video_references(
 
     manifest_name = "video_frames_train.jsonl" if usage == "train" else "video_frames_study_only.jsonl"
     manifest_path = output_dir / manifest_name
-    with manifest_path.open("a", encoding="utf-8") as stream:
-        for record in records:
-            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+    preserved = []
+    if manifest_path.is_file():
+        for line in manifest_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            existing = json.loads(line)
+            if not str(existing.get("id", "")).startswith(f"{clip_id}_"):
+                preserved.append(existing)
+    with manifest_path.open("w", encoding="utf-8") as stream:
+        for record in preserved + records:
+            stream.write(json.dumps(record, ensure_ascii=False) + "\\n")
 
     report = {
         "format": "ella_video_frame_extraction",
