@@ -60,11 +60,15 @@ data class MeshData(
         val indicesValid = this@MeshData.indices.all { it >= 0 && it < vertexCount }
         if (!indicesValid) add("An index is outside the vertex range")
         if (indicesValid && positions.size % 3 == 0 && this@MeshData.indices.size % 3 == 0) {
-            this@MeshData.indices.chunked(3).forEachIndexed { triangleIndex, triangle ->
-                val ia = triangle[0] * 3
-                val ib = triangle[1] * 3
-                val ic = triangle[2] * 3
-                val duplicateVertex = triangle[0] == triangle[1] || triangle[1] == triangle[2] || triangle[2] == triangle[0]
+            for (triangleIndex in 0 until this@MeshData.triangleCount) {
+                val base = triangleIndex * 3
+                val i0 = this@MeshData.indices[base]
+                val i1 = this@MeshData.indices[base + 1]
+                val i2 = this@MeshData.indices[base + 2]
+                val ia = i0 * 3
+                val ib = i1 * 3
+                val ic = i2 * 3
+                val duplicateVertex = i0 == i1 || i1 == i2 || i2 == i0
                 val abx = positions[ib] - positions[ia]
                 val aby = positions[ib + 1] - positions[ia + 1]
                 val abz = positions[ib + 2] - positions[ia + 2]
