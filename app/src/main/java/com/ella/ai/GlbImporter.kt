@@ -33,6 +33,88 @@ object GlbImporter {
         )
     )
 
+    data class AccessorInfo(val index: Int, val count: Int, val type: String, val componentType: Int, val uses: List<String>)
+    data class Analysis(
+        val meshCount: Int, val primitiveCount: Int, val triangleCount: Long,
+        val accessors: List<AccessorInfo>, val estimatedNumericBytes: Long
+    ) {
+        fun diagnosticText(): String {
+            val largest = accessors.maxByOrNull { it.count }
+            val largestText = largest?.let {
+                "максимальный accessor #\${it.index}: count=\${it.count}, type=\${it.type}, componentType=\${it.componentType}, назначение=\${it.uses.joinToString().ifBlank { "не используется примитивом" }}"
+            } ?: "accessors отсутствуют"
+            val overLimit = accessors.filter { it.count > 1_000_000 }
+            val overText = if (overLimit.isEmpty()) "accessor count выше 1 000 000 нет" else
+                overLimit.joinToString("; ") { a -> "#\${a.index} count=\${a.count} (\${a.uses.joinToString().ifBlank { "неизвестное назначение" }})" }
+            return "GLB JSON: meshes=$meshCount, primitives=$primitiveCount, triangles=$triangleCount; " +
+                "$largestText; $overText; нижняя оценка числовых данных=\${estimatedNumericBytes / (1024 * 1024)} МБ (без boxed-объектов Kotlin и временных копий)."
+        }
+    }
+
+    /** Reads only the GLB header and JSON chunk; vertex/index payloads are never decoded. */
+    fun analyze(bytes: ByteArray): Analysis {
+        require(bytes.size in 20..(64 * 1024 * 1024)) { "GLB size must be between 20 bytes and 64 MB" }
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        require(buffer.int == 0x46546C67) { "Файл не является GLB (glTF 2.0)" }
+        require(buffer.int == 2) { "Поддерживается только glTF 2.0" }
+        val declaredLength = buffer.int
+        require(declaredLength in 20..bytes.size) { "Повреждён заголовок GLB" }
+        var root: JSONObject? = null
+        while (buffer.position() + 8 <= declaredLength) {
+            val length = buffer.int
+            val type = buffer.int
+            require(length >= 0 && buffer.position().toLong() + length <= declaredLength) { "Повреждён chunk GLB" }
+            if (type == 0x4E4F534A) {
+                val chunk = ByteArray(length)
+                buffer.get(chunk)
+                root = JSONObject(String(chunk, Charsets.UTF_8).trimEnd('\u0000', ' ', '\n', '\r', '\t'))
+            } else buffer.position(buffer.position() + length)
+        }
+        val json = root ?: error("В GLB отсутствует JSON chunk")
+        val accessorsJson = json.optJSONArray("accessors") ?: JSONArray()
+        val uses = Array(accessorsJson.length()) { linkedSetOf<String>() }
+        val meshes = json.optJSONArray("meshes") ?: JSONArray()
+        var primitiveCount = 0
+        var triangleCount = 0L
+        for (meshIndex in 0 until meshes.length()) {
+            val primitives = meshes.optJSONObject(meshIndex)?.optJSONArray("primitives") ?: continue
+            for (primitiveIndex in 0 until primitives.length()) {
+                val primitive = primitives.optJSONObject(primitiveIndex) ?: continue
+                primitiveCount++
+                val attributes = primitive.optJSONObject("attributes")
+                if (attributes != null) {
+                    for (semantic in listOf("POSITION", "NORMAL", "TEXCOORD_0", "TANGENT", "COLOR_0", "JOINTS_0", "WEIGHTS_0")) {
+                        val index = attributes.optInt(semantic, -1)
+                        if (index in uses.indices) uses[index].add("mesh $meshIndex primitive $primitiveIndex $semantic")
+                    }
+                }
+                val positionIndex = attributes?.optInt("POSITION", -1) ?: -1
+                val count = if (primitive.has("indices")) {
+                    val index = primitive.optInt("indices", -1)
+                    if (index in 0 until accessorsJson.length()) accessorsJson.optJSONObject(index)?.optInt("count", 0) ?: 0 else 0
+                } else if (positionIndex in 0 until accessorsJson.length()) {
+                    accessorsJson.optJSONObject(positionIndex)?.optInt("count", 0) ?: 0
+                } else 0
+                if (count > 0) triangleCount += count.toLong() / 3L
+                val indexAccessor = primitive.optInt("indices", -1)
+                if (indexAccessor in uses.indices) uses[indexAccessor].add("mesh $meshIndex primitive $primitiveIndex INDICES")
+            }
+        }
+        val accessors = (0 until accessorsJson.length()).map { index ->
+            val accessor = accessorsJson.optJSONObject(index) ?: JSONObject()
+            AccessorInfo(index, accessor.optInt("count", -1), accessor.optString("type", "UNKNOWN"),
+                accessor.optInt("componentType", -1), uses[index].toList())
+        }
+        val numericBytes = accessors.sumOf { info ->
+            val components = when (info.type) {
+                "SCALAR" -> 1L; "VEC2" -> 2L; "VEC3" -> 3L; "VEC4" -> 4L
+                "MAT2" -> 4L; "MAT3" -> 9L; "MAT4" -> 16L; else -> 0L
+            }
+            if (info.count > 0) info.count.toLong() * components * 4L else 0L
+        }
+        return Analysis(meshes.length(), primitiveCount, triangleCount, accessors, numericBytes)
+    }
+
     private data class PrimitiveData(val mesh: MeshData, val materialIndex: Int)
     private data class NodeData(val mesh: Int, val matrix: FloatArray, val children: List<Int>, val name: String)
 
@@ -99,7 +181,9 @@ object GlbImporter {
             val size = componentSize(comp)
             val count = a.optInt("count", -1)
             val components = when(expected) { "SCALAR" -> 1; "VEC2" -> 2; "VEC3" -> 3; "VEC4" -> 4; else -> error("Unsupported accessor type") }
-            require(count in 1..1_000_000) { "Accessor count exceeds import limits (1,000,000)" }
+            require(count in 1..1_000_000) {
+                "Accessor #$index ($expected) count=$count exceeds import limit 1,000,000; inspect GLB ANALYSIS for its primitive/semantic."
+            }
             val elementBytes = size * components
             val stride = view.optInt("byteStride", elementBytes)
             require(stride >= elementBytes && stride <= 252) { "Invalid accessor stride" }
