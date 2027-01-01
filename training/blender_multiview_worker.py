@@ -190,6 +190,7 @@ def main():
 
             render_pass(scene, output / (stem + "_depth.png"), "depth", diagonal * 5.0)
             render_pass(scene, output / (stem + "_normal.png"), "normal", diagonal * 5.0)
+            scene.use_nodes = False
 
             scene.view_layers[0].material_override = mask_material
             scene.world.color = (0.0, 0.0, 0.0)
