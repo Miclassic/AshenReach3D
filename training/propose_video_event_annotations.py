@@ -168,6 +168,7 @@ def load_qwen(model_id=MODEL_ID, load_in_4bit=True):
 
 
 def propose_for_clip(model, processor, clip_id, frames, root: Path, max_frames: int, model_id: str):
+    from qwen_vl_utils import process_vision_info
     selected = choose_frames(frames, max_frames)
     content = []
     evidence_lines = []
