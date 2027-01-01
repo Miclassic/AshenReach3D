@@ -67,6 +67,15 @@ class TemporalEventAnnotationTests(unittest.TestCase):
         self.write_jsonl(self.annotations, [self.event if event is None else event])
         return validate_event_annotations(self.frames, self.annotations, **kwargs)
 
+    def test_clip_and_event_ids_allow_extractor_safe_slug_hyphens(self):
+        event = dict(self.event, event_id="street-side_event-001", clip_id="street-side")
+        frames = [dict(row, **{"id": row["id"].replace("street", "street-side"),
+                               "file": row["file"].replace("street/", "street-side/")})
+                  for row in self.frame_rows]
+        training, study = self.validate(event, frames)
+        self.assertEqual(len(training), 1)
+        self.assertEqual(training[0]["clip_id"], "street-side")
+
     def test_validated_event_preserves_time_state_and_evidence(self):
         training, study = self.validate()
         self.assertEqual(len(training), 1)
