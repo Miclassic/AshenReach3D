@@ -141,6 +141,7 @@ def load_qwen(model_id=MODEL_ID, load_in_4bit=True):
         import torch
         from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
         from transformers import BitsAndBytesConfig
+        from qwen_vl_utils import process_vision_info
     except ImportError as exc:
         raise RuntimeError(
             "Install the notebook dependencies first: transformers, accelerate, bitsandbytes, qwen-vl-utils"
@@ -194,9 +195,14 @@ def propose_for_clip(model, processor, clip_id, frames, root: Path, max_frames: 
         "Use null for unknown object_id, relation, or state pair."
     )
     messages = [{"role": "user", "content": content + [{"type": "text", "text": prompt}]}]
-    inputs = processor.apply_chat_template(
-        messages, add_generation_prompt=True, tokenize=True,
-        return_dict=True, return_tensors="pt",
+    # Use Qwen's documented media preprocessing path for local frame URIs.
+    text_prompt = processor.apply_chat_template(
+        messages, tokenize=False, add_generation_prompt=True,
+    )
+    image_inputs, video_inputs = process_vision_info(messages)
+    inputs = processor(
+        text=[text_prompt], images=image_inputs, videos=video_inputs,
+        padding=True, return_tensors="pt",
     ).to(model.device)
     generated = model.generate(**inputs, max_new_tokens=768, do_sample=False)
     generated = generated[0][inputs["input_ids"].shape[-1]:]
