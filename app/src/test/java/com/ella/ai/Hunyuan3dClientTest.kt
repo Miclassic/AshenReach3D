@@ -66,6 +66,34 @@ class Hunyuan3dClientTest {
         assertEquals(false, message.contains("Подробности:"))
     }
 
+
+    @Test fun extractsFileDataWrappedByGradioUpdateValue() {
+        val result = org.json.JSONArray().put(
+            JSONObject()
+                .put("__type__", "update")
+                .put("value", JSONObject()
+                    .put("path", "/tmp/gradio/abc/white_mesh.glb")
+                    .put("url", "https://tencent-hunyuan3d-2.hf.space/file=/tmp/gradio/abc/white_mesh.glb")
+                    .put("orig_name", "white_mesh.glb")
+                    .put("meta", JSONObject().put("_type", "gradio.FileData")))
+        )
+        val file = Hunyuan3dClient.extractOutputFile(result)
+        assertEquals("/tmp/gradio/abc/white_mesh.glb", file.getString("path"))
+        assertEquals("https://tencent-hunyuan3d-2.hf.space/file=/tmp/gradio/abc/white_mesh.glb", file.getString("url"))
+    }
+
+    @Test fun stillAcceptsDirectFileDataAndStringOutput() {
+        val direct = Hunyuan3dClient.extractOutputFile(
+            org.json.JSONArray().put(JSONObject().put("path", "/tmp/model.glb"))
+        )
+        assertEquals("/tmp/model.glb", direct.getString("path"))
+
+        val string = Hunyuan3dClient.extractOutputFile(
+            org.json.JSONArray().put("/tmp/model.glb")
+        )
+        assertEquals("/tmp/model.glb", string.getString("path"))
+    }
+
     @Test fun validatesGlbHeaderAndDeclaredLength() {
         val bytes = ByteArray(20)
         bytes[0] = 0x67; bytes[1] = 0x6c; bytes[2] = 0x54; bytes[3] = 0x46
