@@ -58,15 +58,17 @@ class SemanticRelationProposalTests(unittest.TestCase):
 
 
     def test_review_contact_sheet_persists_rgb_and_pair_overlay(self):
-        from PIL import Image
+        from PIL import Image, ImageDraw
         rgb_path = self.rgb[0]
         Image.new("RGB", (64, 48), (90, 100, 110)).save(rgb_path)
         mask_a = self.folder / self.masks["seat"][0]
         mask_b = self.folder / self.masks["leg"][0]
-        Image.new("L", (64, 48), 0).save(mask_a)
-        Image.new("L", (64, 48), 0).save(mask_b)
-        Image.new("L", (64, 48), 255).save(mask_a)
-        Image.new("L", (64, 48), 255).save(mask_b)
+        mask_a_image = Image.new("L", (64, 48), 0)
+        mask_b_image = Image.new("L", (64, 48), 0)
+        ImageDraw.Draw(mask_a_image).rectangle((4, 4, 24, 44), fill=255)
+        ImageDraw.Draw(mask_b_image).rectangle((40, 4, 60, 44), fill=255)
+        mask_a_image.save(mask_a)
+        mask_b_image.save(mask_b)
         evidence = choose_pair_views(self.asset, "seat", "leg", 1)
         result = save_review_contact_sheet(evidence, self.root / "review", "chair",
                                            "seat", "leg")
@@ -76,6 +78,12 @@ class SemanticRelationProposalTests(unittest.TestCase):
             self.assertEqual(sheet.format, "JPEG")
             self.assertEqual(sheet.size[0], 960)
             self.assertGreater(sheet.size[1], 400)
+            cyan_pixel = sheet.getpixel((590, 250))
+            magenta_pixel = sheet.getpixel((840, 250))
+            self.assertGreater(cyan_pixel[1], cyan_pixel[0])
+            self.assertGreater(cyan_pixel[2], cyan_pixel[0])
+            self.assertGreater(magenta_pixel[0], magenta_pixel[1])
+            self.assertGreater(magenta_pixel[2], magenta_pixel[1])
 
     def test_candidate_pairs_prioritize_same_source_and_are_bounded(self):
         pairs = candidate_pairs(self.asset, {"seat", "leg", "wall"}, 1)
