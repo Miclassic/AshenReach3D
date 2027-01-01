@@ -1101,7 +1101,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
             val isElla3d = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()
             val project = if (isElla3d) Ella3dProject.read(bytes) else null
             val glbBytes = project?.sceneGlb ?: bytes
-            val sourceParts = GlbImporter.read(glbBytes)
+            var sourceParts = GlbImporter.read(glbBytes)
             val semanticSegments = p3FaceIds?.let { MeshSemanticSegmenter.split(sourceParts, it) }
             data class ImportablePart(
                 val part: GlbImporter.Part,
@@ -1110,7 +1110,7 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 val chunkIndex: Int = 0,
                 val chunkCount: Int = 1
             )
-            val baseImportParts = if (semanticSegments != null) {
+            var baseImportParts = if (semanticSegments != null) {
                 require(artPlan != null) { "Для сегментированной модели отсутствует художественный план." }
                 val template = sourceParts.first()
                 semanticSegments.map { segment ->
@@ -1167,6 +1167,9 @@ class EngineStudioActivity : Activity(), SurfaceHolder.Callback {
                 "После безопасного разбиения потребуется " + importParts.size +
                     " объектов; в сцене доступно " + (256 - sceneObjects.size) + " из лимита 256."
             }
+            // Drop the unsplit source lists before uploading chunks to JNI to reduce peak Android heap use.
+            baseImportParts = emptyList()
+            sourceParts = emptyList()
             val assemblyId = "glb-import-${System.currentTimeMillis()}"
             val created = mutableListOf<StudioObject>()
             beginEdit()
