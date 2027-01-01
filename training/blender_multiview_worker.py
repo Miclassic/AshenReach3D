@@ -67,13 +67,13 @@ def configure_compositor(scene, mode, depth_far):
     render = tree.nodes.new("CompositorNodeRLayers")
     composite = tree.nodes.new("CompositorNodeComposite")
 
-    def remap(source, low, high):
+    def remap(source, low, high, output_low=0.0, output_high=1.0):
         node = tree.nodes.new("CompositorNodeMapRange")
         node.clamp = True
         node.inputs["From Min"].default_value = low
         node.inputs["From Max"].default_value = high
-        node.inputs["To Min"].default_value = 0.0
-        node.inputs["To Max"].default_value = 1.0
+        node.inputs["To Min"].default_value = output_low
+        node.inputs["To Max"].default_value = output_high
         tree.links.new(source, node.inputs["Value"])
         return node.outputs["Value"]
 
@@ -83,7 +83,7 @@ def configure_compositor(scene, mode, depth_far):
         depth = render.outputs.get("Depth") or render.outputs.get("Z")
         if depth is None:
             raise RuntimeError("Blender Render Layers node exposes no Depth/Z output")
-        value = remap(depth, 0.0, depth_far)
+        value = remap(depth, 0.0, depth_far, 1.0, 0.0)
         for channel in ("R", "G", "B"):
             tree.links.new(value, combine.inputs[channel])
     elif mode == "normal":
