@@ -51,6 +51,8 @@ class PartAnnotationTests(unittest.TestCase):
             "license": "CC-BY-4.0",
             "license_verified": True,
             "license_url": "https://example.org/license",
+            "source_url": "https://example.org/chair.glb",
+            "attribution": "Example artist, CC BY 4.0",
             "review_status": "reviewed",
             "reviewer": "human-reviewer",
             "annotation_scope": "all_parts",
@@ -131,6 +133,11 @@ class PartAnnotationTests(unittest.TestCase):
     def test_rejects_non_permissive_training_license(self):
         row = dict(self.annotation, license="ALL-RIGHTS-RESERVED")
         with self.assertRaisesRegex(ValueError, "training requires a verified"):
+            self.validate(row)
+
+    def test_cc_by_training_requires_attribution(self):
+        row = dict(self.annotation, attribution=None)
+        with self.assertRaisesRegex(ValueError, "require attribution"):
             self.validate(row)
 
     def test_rejects_relation_with_unknown_part(self):
