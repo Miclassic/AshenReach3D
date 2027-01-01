@@ -8,13 +8,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import random
 import re
 from pathlib import Path
-from urllib.parse import quote
 
 MODEL_ID = "Qwen/Qwen2.5-VL-7B-Instruct"
 MAX_SAFE_FRAMES = 8
+ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -63,6 +62,8 @@ def choose_frames(frames: list[dict], limit: int) -> list[dict]:
 
 
 def normalize_candidates(raw_events, clip_id, clip_frames, annotator):
+    if not ID_PATTERN.fullmatch(clip_id):
+        raise ValueError(f"clip {clip_id}: clip ID is not compatible with the event schema")
     allowed = {str(frame["id"]): frame for frame in clip_frames}
     if not allowed:
         return []
@@ -88,13 +89,17 @@ def normalize_candidates(raw_events, clip_id, clip_frames, annotator):
         except (KeyError, TypeError, ValueError):
             continue
         if (not math.isfinite(start) or not math.isfinite(end) or start < 0
-                or end < start or not subject or not action or not caption):
+                or end < start or not ID_PATTERN.fullmatch(subject)
+                or not ID_PATTERN.fullmatch(action) or not caption):
             continue
         if not isinstance(evidence, list):
             continue
         evidence = list(dict.fromkeys(str(item) for item in evidence if str(item) in allowed))
         if not evidence:
             continue
+        object_id = event.get("object_id")
+        if object_id is not None and (not isinstance(object_id, str) or not ID_PATTERN.fullmatch(object_id)):
+            object_id = None
         before = event.get("state_before")
         after = event.get("state_after")
         if (before is None) != (after is None):
@@ -107,7 +112,7 @@ def normalize_candidates(raw_events, clip_id, clip_frames, annotator):
             "end_seconds": end,
             "subject_id": subject,
             "action": action,
-            "object_id": event.get("object_id") if isinstance(event.get("object_id"), str) else None,
+            "object_id": object_id,
             "relation": event.get("relation") if isinstance(event.get("relation"), str) else None,
             "state_before": before.strip() if isinstance(before, str) else None,
             "state_after": after.strip() if isinstance(after, str) else None,
@@ -188,7 +193,7 @@ def propose_for_clip(model, processor, clip_id, frames, root: Path, max_frames: 
     response = processor.decode(generated, skip_special_tokens=True)
     raw_events = extract_json_payload(response)
     annotator = f"model:{MODEL_ID}"
-    return normalize_candidates(raw_events, clip_id, frames, annotator), response
+    return normalize_candidates(raw_events, clip_id, selected, annotator), response
 
 
 def main(argv=None):
