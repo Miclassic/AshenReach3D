@@ -60,15 +60,14 @@ class MeshChunkerTest {
     }
 
     @Test
-    fun reportsDegenerateTrianglesAsOneBoundedDiagnostic() {
+    fun reportsDegenerateTrianglesWithoutRejectingMeshStructure() {
         val mesh = MeshData(
             name = "degenerate",
             positions = listOf(0f,0f,0f, 1f,0f,0f, 2f,0f,0f),
             indices = listOf(0,1,2, 0,1,2)
         )
-        val errors = mesh.validate()
-        assertEquals(1, errors.size)
-        assertTrue(errors.single().contains("2 degenerate triangles"))
+        assertEquals(2, mesh.degenerateTriangleCount())
+        assertTrue(mesh.validate().isEmpty())
     }
 
     @Test
