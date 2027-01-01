@@ -204,6 +204,45 @@ def infer_one(model, processor, process_vision_info, path: Path) -> tuple[dict[s
     return parse_json_object(response), response
 
 
+def load_existing_proposals(output: Path, images: list[Path]) -> dict[str, dict[str, Any]]:
+    """Resume only proposals whose source image hash and model identity still match."""
+    if not output.is_file():
+        return {}
+    allowed = {path.name: path for path in images}
+    resumed = {}
+    for line_no, line in enumerate(output.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Resume file line {line_no} is invalid JSON") from exc
+        name = row.get("file_name") if isinstance(row, dict) else None
+        if name not in allowed or name in resumed:
+            raise ValueError(f"Resume file line {line_no} has an unknown or duplicate candidate")
+        if row.get("model_id") != MODEL_ID:
+            raise ValueError(f"Resume file line {line_no} uses a different model; start a new output file")
+        digest = hashlib.sha256(allowed[name].read_bytes()).hexdigest()
+        if row.get("image_sha256") != digest:
+            raise ValueError(f"Resume file line {line_no}: image changed since its AI review")
+        normalized = normalize_review({**row, "decision": row.get("ai_decision")}, name)
+        normalized["model_id"] = MODEL_ID
+        normalized["image_sha256"] = digest
+        resumed[name] = normalized
+    return resumed
+
+
+def write_proposals(output: Path, images: list[Path], proposals_by_name: dict[str, dict[str, Any]]) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ordered = [proposals_by_name[path.name] for path in images if path.name in proposals_by_name]
+    temporary = output.with_name(output.name + ".tmp")
+    temporary.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in ordered),
+        encoding="utf-8",
+    )
+    temporary.replace(output)
+
+
 def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict[str, Any]:
     images_dir = candidates / "images"
     if not images_dir.is_dir():
@@ -211,21 +250,26 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
     images = sorted(p for p in images_dir.iterdir() if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"})
     if not images:
         raise ValueError("No candidate images found.")
-    model, processor, process_vision_info = load_model()
-    proposals = []
+    proposals_by_name = load_existing_proposals(output, images)
+    resumed_count = len(proposals_by_name)
+    pending = [path for path in images if path.name not in proposals_by_name]
     errors = []
-    for index, path in enumerate(images, 1):
-        try:
-            raw, response = infer_one(model, processor, process_vision_info, path)
-            row = normalize_review(raw, path.name)
-            row["image_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-            proposals.append(row)
-            print(f"[{index}/{len(images)}] {path.name}: {row['ai_decision']} ({row['mean_score']})")
-        except Exception as exc:
-            errors.append({"file_name": path.name, "error": str(exc)[:500]})
-            print(f"[{index}/{len(images)}] {path.name}: manual_review — {exc}")
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in proposals), encoding="utf-8")
+    if pending:
+        model, processor, process_vision_info = load_model()
+        for index, path in enumerate(pending, 1):
+            try:
+                raw, response = infer_one(model, processor, process_vision_info, path)
+                row = normalize_review(raw, path.name)
+                row["model_id"] = MODEL_ID
+                row["image_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                proposals_by_name[path.name] = row
+                print(f"[{index}/{len(pending)}] {path.name}: {row['ai_decision']} ({row['mean_score']})")
+            except Exception as exc:
+                errors.append({"file_name": path.name, "error": str(exc)[:500]})
+                print(f"[{index}/{len(pending)}] {path.name}: manual_review — {exc}")
+            # Atomic checkpoint after every candidate; reruns skip completed files.
+            write_proposals(output, images, proposals_by_name)
+    proposals = [proposals_by_name[path.name] for path in images if path.name in proposals_by_name]
     applied = apply_proposals(candidates, proposals, auto_approve) if apply else None
     report = {
         "format": "ella_ai_art_review_report",
@@ -233,6 +277,8 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
         "model_id": MODEL_ID,
         "candidate_count": len(images),
         "evaluated_count": len(proposals),
+        "resumed_count": resumed_count,
+        "pending_count": len(images) - len(proposals),
         "error_count": len(errors),
         "accepted_count": sum(row["ai_decision"] == "accept" for row in proposals),
         "manual_review_count": sum(row["ai_decision"] == "manual_review" for row in proposals),
@@ -243,7 +289,7 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
         "warning": "Qwen3-VL artistic scores and decisions are uncalibrated model proposals, not expert validation. Rights and model-license checks remain separate mandatory gates.",
     }
     output.with_name(output.stem + "_report.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8",
     )
     return report
 
