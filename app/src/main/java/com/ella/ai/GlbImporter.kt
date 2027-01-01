@@ -54,7 +54,7 @@ object GlbImporter {
                     "#" + item.index + " count=" + item.count + " (" + usage + ")"
                 }
             return "GLB JSON: meshes=$meshCount, primitives=$primitiveCount, triangles=$triangleCount; " +
-                "$largestText; $overText; нижняя оценка числовых данных=\${estimatedNumericBytes / (1024 * 1024)} МБ (без boxed-объектов Kotlin и временных копий)."
+                "$largestText; $overText; нижняя оценка числовых данных=${estimatedNumericBytes / (1024 * 1024)} МБ (без boxed-объектов Kotlin и временных копий)."
         }
     }
 
