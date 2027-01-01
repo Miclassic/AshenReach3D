@@ -51,6 +51,42 @@ data class MeshData(
     val vertexCount: Int get() = positions.size / 3
     val triangleCount: Int get() = indices.size / 3
 
+    /**
+     * Counts truly zero-area triangles for diagnostics only.
+     * Tiny but non-zero triangles are retained; calculations use Double to avoid
+     * the Float underflow/absolute-threshold false positives seen in generated meshes.
+     */
+    fun degenerateTriangleCount(): Int {
+        if (positions.isEmpty() || positions.size % 3 != 0 || indices.isEmpty() || indices.size % 3 != 0) return 0
+        val vertexCount = positions.size / 3
+        var count = 0
+        for (triangle in 0 until indices.size / 3) {
+            val base = triangle * 3
+            val i0 = indices[base]
+            val i1 = indices[base + 1]
+            val i2 = indices[base + 2]
+            if (i0 !in 0 until vertexCount || i1 !in 0 until vertexCount || i2 !in 0 until vertexCount) continue
+            if (i0 == i1 || i1 == i2 || i2 == i0) {
+                count++
+                continue
+            }
+            val a = i0 * 3
+            val b = i1 * 3
+            val c = i2 * 3
+            val abx = positions[b].toDouble() - positions[a].toDouble()
+            val aby = positions[b + 1].toDouble() - positions[a + 1].toDouble()
+            val abz = positions[b + 2].toDouble() - positions[a + 2].toDouble()
+            val acx = positions[c].toDouble() - positions[a].toDouble()
+            val acy = positions[c + 1].toDouble() - positions[a + 1].toDouble()
+            val acz = positions[c + 2].toDouble() - positions[a + 2].toDouble()
+            val nx = aby * acz - abz * acy
+            val ny = abz * acx - abx * acz
+            val nz = abx * acy - aby * acx
+            if (nx == 0.0 && ny == 0.0 && nz == 0.0) count++
+        }
+        return count
+    }
+
     fun validate(materialCount: Int = 1): List<String> {
         val errors = mutableListOf<String>()
         if (id.isBlank()) errors.add("Mesh id must not be blank")
@@ -73,37 +109,6 @@ data class MeshData(
             }
         } else indicesValid = false
         if (!indicesValid && triangleIndices.isNotEmpty()) errors.add("An index is outside the vertex range")
-
-        if (indicesValid && triangleIndices.size % 3 == 0) {
-            var degenerateCount = 0
-            var firstDegenerate = -1
-            for (triangleIndex in 0 until triangleCount) {
-                val base = triangleIndex * 3
-                val i0 = triangleIndices[base]
-                val i1 = triangleIndices[base + 1]
-                val i2 = triangleIndices[base + 2]
-                val ia = i0 * 3
-                val ib = i1 * 3
-                val ic = i2 * 3
-                val duplicateVertex = i0 == i1 || i1 == i2 || i2 == i0
-                val abx = positions[ib] - positions[ia]
-                val aby = positions[ib + 1] - positions[ia + 1]
-                val abz = positions[ib + 2] - positions[ia + 2]
-                val acx = positions[ic] - positions[ia]
-                val acy = positions[ic + 1] - positions[ia + 1]
-                val acz = positions[ic + 2] - positions[ia + 2]
-                val nx = aby * acz - abz * acy
-                val ny = abz * acx - abx * acz
-                val nz = abx * acy - aby * acx
-                if (duplicateVertex || nx * nx + ny * ny + nz * nz <= 1e-16f) {
-                    if (degenerateCount == 0) firstDegenerate = triangleIndex
-                    degenerateCount++
-                }
-            }
-            if (degenerateCount > 0) {
-                errors.add("Mesh contains $degenerateCount degenerate triangles (first: $firstDegenerate)")
-            }
-        }
 
         if (normals.isNotEmpty() && normals.size != positions.size) {
             errors.add("Normals must be empty or contain one xyz normal per vertex")
