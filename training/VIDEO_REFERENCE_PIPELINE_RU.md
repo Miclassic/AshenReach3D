@@ -116,7 +116,7 @@ python training/prepare_video_event_annotations.py \
 
 Откройте `ella_video_annotation_colab.ipynb`, выберите GPU runtime (T4, если доступен), подключите Google Drive и укажите каталог с результатом `prepare_video_references.py`. Первый запуск ограничен одним клипом и четырьмя кадрами. После проверки памяти и качества можно увеличить число клипов; Colab Free не гарантирует постоянную доступность T4.
 
-Установленная модель: `Qwen/Qwen3-VL-4B-Instruct`. В карточке этой версии указана лицензия Apache-2.0. Для inference используется 4-битная загрузка NF4, FP16 compute и уменьшенный диапазон разрешения изображений. Это экспериментальная конфигурация для T4, а не гарантия отсутствия OOM или определённой скорости. См. официальную карточку модели: https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct
+По умолчанию используется `Qwen/Qwen3-VL-4B-Instruct` (Apache-2.0). Для сравнительного запуска можно выбрать `Qwen/Qwen2.5-VL-7B-Instruct` через `--model-id`. Загрузчик выбирает соответствующий класс Transformers и image patch size (16 для Qwen3, 14 для Qwen2.5). Для inference используется 4-битная загрузка NF4, FP16 compute и уменьшенный диапазон разрешения изображений. Это экспериментальная конфигурация для T4, а не гарантия отсутствия OOM или определённой скорости; реальный Colab T4 запуск ещё не выполнен. См. карточку модели: https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct
 
 Пример локального запуска после установки `transformers`, `accelerate`, `bitsandbytes` и `qwen-vl-utils`:
 
