@@ -241,17 +241,33 @@ internal object Hunyuan3dClient {
         }
     }
 
-    private fun extractOutputFile(result: JSONArray): JSONObject {
+    internal fun extractOutputFile(result: JSONArray): JSONObject {
         val first = result.opt(0)
-        val file = when (first) {
+        var file = when (first) {
             is JSONObject -> first
             is String -> JSONObject().put("path", first)
             else -> throw IllegalStateException("Hunyuan3D не вернул путь GLB в первом выходном параметре")
         }
+
+        // Gradio 4.44 serializes gr.update(value=...) as
+        // {"__type__":"update","value":<postprocessed component value>}.
+        // File outputs therefore keep FileData.path/url one level below "value".
+        repeat(3) {
+            if (file.optString("path").isNotBlank() || file.optString("url").isNotBlank()) {
+                return@repeat
+            }
+            val wrapped = file.opt("value")
+            file = when (wrapped) {
+                is JSONObject -> wrapped
+                is String -> JSONObject().put("path", wrapped)
+                else -> return@repeat
+            }
+        }
+
         val path = file.optString("path")
         val url = file.optString("url")
         require(path.isNotBlank() || url.startsWith("https://")) {
-            "Результат Gradio не содержит путь или HTTPS-ссылку на GLB"
+            "Результат Gradio не содержит путь или HTTPS-ссылку на GLB (проверены FileData и gr.update.value)"
         }
         return file
     }
