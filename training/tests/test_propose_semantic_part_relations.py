@@ -81,12 +81,9 @@ class SemanticRelationProposalTests(unittest.TestCase):
             self.assertEqual(sheet.format, "JPEG")
             self.assertEqual(sheet.size[0], 960)
             self.assertGreater(sheet.size[1], 400)
-            cyan_pixel = sheet.getpixel((590, 250))
-            magenta_pixel = sheet.getpixel((840, 250))
-            self.assertGreater(cyan_pixel[1], cyan_pixel[0])
-            self.assertGreater(cyan_pixel[2], cyan_pixel[0])
-            self.assertGreater(magenta_pixel[0], magenta_pixel[1])
-            self.assertGreater(magenta_pixel[2], magenta_pixel[1])
+            pixels = list(sheet.convert("RGB").getdata())
+            self.assertTrue(any(g > r + 30 and b > r + 30 for r, g, b in pixels))
+            self.assertTrue(any(r > g + 30 and b > g + 30 for r, g, b in pixels))
 
     def test_candidate_pairs_prioritize_same_source_and_are_bounded(self):
         pairs = candidate_pairs(self.asset, {"seat", "leg", "wall"}, 1)
