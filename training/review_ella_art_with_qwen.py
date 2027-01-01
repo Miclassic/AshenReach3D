@@ -80,7 +80,8 @@ def select_reference_anchors(proposals: list[dict[str, Any]], max_refs: int = 3)
     categories: set[str] = set()
     for row in ranked:
         name = row.get("file_name", "")
-        category = name.split("_", 1)[0].lower() if "_" in name else "other"
+        parts = name.lower().split("_")
+        category = parts[1] if len(parts) > 1 and parts[0].isdigit() else (parts[0] if parts else "other")
         if name and category not in categories:
             selected.append(name)
             categories.add(category)
@@ -218,7 +219,10 @@ def apply_proposals(candidates: Path, proposals: list[dict[str, Any]], auto_appr
             raise ValueError(f"Proposal references unknown candidate: {name}")
         row = by_name[name]
         # Never overwrite a score already entered by the user.
-        if all(isinstance(row.get(key), int) and not isinstance(row.get(key), bool) for key in SCORE_FIELDS):
+        if (all(isinstance(row.get(key), int) and not isinstance(row.get(key), bool) for key in SCORE_FIELDS)
+                and not isinstance(row.get("ai_review"), dict)):
+            # Preserve the user's original hand-entered scores, but allow a new
+            # reference pass to revise previous AI-only proposals.
             preserved += 1
             continue
         for key in SCORE_FIELDS:
