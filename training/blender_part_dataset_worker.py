@@ -76,6 +76,7 @@ def split_disconnected_meshes(source_objects):
 
         if len(components) <= 1:
             source_obj["ella_source_object_name"] = source_obj.name
+            source_obj["ella_source_mesh_name"] = source_obj.data.name
             source_obj["ella_component_index"] = 0
             source_obj["ella_component_count"] = max(1, len(components))
             source_obj["ella_segmentation_method"] = (
@@ -94,6 +95,7 @@ def split_disconnected_meshes(source_objects):
         for component_index, face_indices in enumerate(components):
             component_bm = bm.copy()
             component_bm.faces.ensure_lookup_table()
+            component_bm.faces.index_update()
             keep = set(face_indices)
             remove_faces = [face for face in component_bm.faces if face.index not in keep]
             if remove_faces:
@@ -124,11 +126,12 @@ def split_disconnected_meshes(source_objects):
             component_obj["ella_segmentation_method"] = "connected_face_component"
             result.append(component_obj)
 
+        # Keep the original node hidden rather than deleting it: other imported
+        # nodes may be parented to it, and their hierarchy must remain intact.
+        source_obj.hide_render = True
+        source_obj.hide_viewport = True
+        source_obj.hide_set(True)
         bm.free()
-        old_mesh = source_obj.data
-        bpy.data.objects.remove(source_obj, do_unlink=True)
-        if old_mesh.users == 0:
-            bpy.data.meshes.remove(old_mesh)
 
     return sorted(result, key=lambda obj: (obj.get("ella_source_object_name", obj.name),
                                            int(obj.get("ella_component_index", 0)), obj.name))
