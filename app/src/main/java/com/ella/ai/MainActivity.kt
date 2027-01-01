@@ -1263,7 +1263,7 @@ class MainActivity : Activity() {
                     appendLiveActivityLog("GLB READ START", "Начинаю разбор вершин, нормалей и индексов. Heap=" +
                         heapBeforeRead + "/" + (runtime.maxMemory() / (1024L * 1024L)) + " МБ.")
                 }
-                val originalParts = GlbImporter.read(glb, preserveSourceMesh = false)
+                var originalParts = GlbImporter.read(glb, preserveSourceMesh = false)
                 val heapAfterRead = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
                 val originalTriangles = originalParts.sumOf { it.mesh.triangleCount }
                 runOnUiThread {
@@ -1287,6 +1287,9 @@ class MainActivity : Activity() {
                     status.text = "Ella · разделение на детали"
                 }
                 val segments = MeshSemanticSegmenter.split(originalParts, segmentation.faceIds)
+                // The segmented meshes now own the geometry needed downstream; release the
+                // original full-resolution part buffers before preview and vision processing.
+                originalParts = emptyList()
                 require(segments.size <= 256) { "После сегментации количество деталей превышает лимит Studio." }
                 require(segments.sumOf { it.triangleCount } == segmentation.segmentedFaceCount) {
                     "Не все размеченные P3-SAM треугольники попали в редактируемые детали."
