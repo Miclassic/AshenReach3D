@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from propose_image_asset_annotations import extract_json_payload, normalize_proposals
+from propose_image_asset_annotations import extract_json_payload, normalize_proposals, model_family
 
 
 class ImageAssetProposalTests(unittest.TestCase):
@@ -25,6 +25,12 @@ class ImageAssetProposalTests(unittest.TestCase):
             "detail_level": "medium", "style_observations": "выразительный силуэт",
             "uncertainties": "задние соединения частично скрыты"
         }]
+
+    def test_model_family_dispatch(self):
+        self.assertEqual(model_family("Qwen/Qwen3-VL-4B-Instruct"), "qwen3")
+        self.assertEqual(model_family("Qwen/Qwen2.5-VL-7B-Instruct"), "qwen2.5")
+        with self.assertRaises(ValueError):
+            model_family("some/unknown-model")
 
     def test_extracts_json_array_from_fenced_output(self):
         self.assertEqual(extract_json_payload('Ответ:\n```json\n[{"name":"Стул"}]\n```'),
