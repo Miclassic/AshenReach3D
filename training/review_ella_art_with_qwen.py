@@ -190,10 +190,10 @@ def load_json_objects(path: Path) -> list[dict[str, Any]]:
             # Some Colab/JSON export paths store record separators as the
             # two literal characters backslash+n instead of a real newline.
             # Accept these only BETWEEN decoded objects, never inside strings.
-            if raw.startswith(r"\\r\\n", pos):
+            if raw.startswith(r"\r\n", pos):
                 pos += 4
                 continue
-            if raw.startswith(r"\\n", pos) or raw.startswith(r"\\r", pos):
+            if raw.startswith(r"\n", pos) or raw.startswith(r"\r", pos):
                 pos += 2
                 continue
             break
