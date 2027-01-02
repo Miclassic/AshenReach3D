@@ -63,6 +63,8 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         self.assertIn("train_text_to_image_lora.py", self.cells["train"])
         self.assertIn("--resume_from_checkpoint=latest", self.cells["train"])
         self.assertIn("--report_to=tensorboard", self.cells["train"])
+        ids = [cell.get("metadata", {}).get("id") for cell in self.notebook["cells"]]
+        self.assertLess(ids.index("manifest"), ids.index("infer"))
         self.assertIn("ella_model_manifest.json", self.cells["manifest"])
         self.assertIn("'training_config':RUN_CONFIG", self.cells["manifest"])
         self.assertIn("'training_config_sha256'", self.cells["manifest"])
