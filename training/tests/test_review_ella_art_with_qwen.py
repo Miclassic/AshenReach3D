@@ -81,6 +81,10 @@ class EllaQwenArtReviewTests(unittest.TestCase):
             path.write_text(json.dumps([first, second]), encoding="utf-8")
             self.assertEqual([row["file_name"] for row in load_json_objects(path)],
                              ["one.png", "two.png"])
+            # Handle files that contain literal backslash-n record separators.
+            path.write_text(json.dumps(first) + r"\\n" + json.dumps(second), encoding="utf-8")
+            self.assertEqual([row["file_name"] for row in load_json_objects(path)],
+                             ["one.png", "two.png"])
 
     def test_apply_creates_non_overwriting_backup_before_rewrite(self):
         with tempfile.TemporaryDirectory() as temp:
