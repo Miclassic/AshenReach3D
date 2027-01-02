@@ -171,24 +171,44 @@ def normalize_review(raw: dict[str, Any], file_name: str) -> dict[str, Any]:
 
 
 def load_json_objects(path: Path) -> list[dict[str, Any]]:
-    """Read JSONL or adjacent JSON objects without dropping existing reviews."""
-    raw = path.read_text(encoding="utf-8")
+    """Read JSONL, adjacent/comma-separated objects, or a JSON array safely."""
+    raw = path.read_text(encoding="utf-8-sig")
     decoder = json.JSONDecoder()
     rows: list[dict[str, Any]] = []
     pos = 0
+    array_mode = raw.lstrip().startswith("[")
+    if array_mode:
+        pos = raw.index("[") + 1
+
     while pos < len(raw):
-        while pos < len(raw) and raw[pos].isspace():
+        # Accept JSONL whitespace and commas between objects (including a
+        # pretty-printed JSON array). Never skip arbitrary invalid characters.
+        while pos < len(raw) and (raw[pos].isspace() or raw[pos] == ","):
             pos += 1
         if pos >= len(raw):
+            break
+        if array_mode and raw[pos] == "]":
+            pos += 1
+            if raw[pos:].strip():
+                raise ValueError(f"{path}: unexpected content after JSON array")
             break
         try:
             value, end = decoder.raw_decode(raw, pos)
         except json.JSONDecodeError as exc:
-            raise ValueError(f"{path}: invalid JSON near character {exc.pos}: {exc}") from exc
+            line_no = raw.count("\n", 0, exc.pos) + 1
+            excerpt = raw[max(0, exc.pos - 60):min(len(raw), exc.pos + 100)]
+            raise ValueError(
+                f"{path}: invalid JSON near character {exc.pos}, line {line_no}: "
+                f"{exc}; fragment={excerpt!r}. Source was not modified."
+            ) from exc
         if not isinstance(value, dict):
             raise ValueError(f"{path}: each review row must be a JSON object")
         rows.append(value)
         pos = end
+    else:
+        if array_mode:
+            raise ValueError(f"{path}: JSON array is missing its closing ']'")
+
     names = [row.get("file_name") for row in rows]
     if any(not isinstance(name, str) or not name for name in names):
         raise ValueError(f"{path}: a review row has a missing/invalid file_name")
@@ -237,6 +257,13 @@ def apply_proposals(candidates: Path, proposals: list[dict[str, Any]], auto_appr
         else:
             row["approved"] = False
         applied += 1
+    # Keep a byte-for-byte backup before replacing the user's review file.
+    backup = review_path.with_name(review_path.name + ".pre_qwen.bak")
+    suffix = 1
+    while backup.exists():
+        backup = review_path.with_name(review_path.name + f".pre_qwen.{suffix}.bak")
+        suffix += 1
+    backup.write_bytes(review_path.read_bytes())
     temporary = review_path.with_name(review_path.name + ".tmp")
     temporary.write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
