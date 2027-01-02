@@ -47,7 +47,7 @@ MyDrive/EllaAI/dataset/
 
 ## Запуск обучения
 
-1. Открой notebook: [Открыть Ella AI T4 notebook в Google Colab](https://colab.research.google.com/github/Miclassic/EllaEngine/blob/ella/painterly-dataset-studio/training/ella_ai_t4_colab.ipynb).
+1. Открой notebook: [Открыть Ella AI T4 notebook в Google Colab](https://colab.research.google.com/github/Miclassic/EllaEngine/blob/ella/lora-colab-dependency-preflight/training/ella_ai_t4_colab.ipynb).
 2. Сначала можно выполнить установку и CPU-preflight без GPU. Перед обучением выбери Runtime → Change runtime type → GPU (T4, если доступна).
 3. Убедись, что Dataset Studio создал `EllaAI/dataset` и quality gate прошёл.
 4. Запусти ячейки сверху вниз. Notebook проверит GPU, изображения, captions и rights manifest, затем реально обучит LoRA и сохранит веса, checkpoint и SHA-256 manifest в `MyDrive/EllaAI/output/`.
