@@ -69,7 +69,7 @@ class EllaDatasetReviewTests(unittest.TestCase):
             ["001_prop_lamp.png", "003_furniture_chair.png", "004_environment_dock.png"],
         )
 
-    def test_reference_pass_can_resolve_borderline_candidate(self):
+    def test_reference_pass_cannot_promote_borderline_candidate(self):
         proposal = {
             "file_name": "candidate.png", "mean_score": 4.0, "style_match": "yes",
             "silhouette_readability": 4, "material_readability": 4,
@@ -79,10 +79,11 @@ class EllaDatasetReviewTests(unittest.TestCase):
         result = combine_reference_decision(
             proposal, {"reference_match": "yes", "reference_score": 5, "reason_ru": "Согласованный стиль."}
         )
-        self.assertEqual(result["ai_decision"], "accept")
-        self.assertEqual(result["combined_score"], 4.35)
+        self.assertEqual(result["ai_decision"], "manual_review")
+        self.assertEqual(result["reference_score"], 5)
+        self.assertTrue(result["reference_is_informational_only"])
 
-    def test_uncertain_reference_is_excluded_automatically(self):
+    def test_uncertain_reference_preserves_manual_review(self):
         proposal = {
             "file_name": "candidate.png", "mean_score": 4.1, "style_match": "uncertain",
             "silhouette_readability": 4, "material_readability": 4,
@@ -92,9 +93,9 @@ class EllaDatasetReviewTests(unittest.TestCase):
         result = combine_reference_decision(
             proposal, {"reference_match": "uncertain", "reference_score": 3, "reason_ru": "Недостаточно уверенности."}
         )
-        self.assertEqual(result["ai_decision"], "reject")
+        self.assertEqual(result["ai_decision"], "manual_review")
 
-    def test_reference_mismatch_rejects_candidate(self):
+    def test_reference_mismatch_does_not_override_first_pass(self):
         proposal = {
             "file_name": "candidate.png", "mean_score": 4.2, "style_match": "yes",
             "silhouette_readability": 4, "material_readability": 4,
@@ -104,7 +105,7 @@ class EllaDatasetReviewTests(unittest.TestCase):
         result = combine_reference_decision(
             proposal, {"reference_match": "no", "reference_score": 1, "reason_ru": "Чуждый стиль."}
         )
-        self.assertEqual(result["ai_decision"], "reject")
+        self.assertEqual(result["ai_decision"], "manual_review")
 
     def test_prepare_creates_contact_sheet_and_review_template(self):
         with tempfile.TemporaryDirectory() as temp:
