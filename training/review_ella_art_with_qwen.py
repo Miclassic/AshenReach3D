@@ -415,6 +415,13 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
             row = json.loads(line)
             if not isinstance(row, dict) or row.get("file_name") not in valid_names:
                 raise ValueError(f"Invalid reference review row at line {line_no}")
+            candidate_path = images_dir / row["file_name"]
+            expected_hash = hashlib.sha256(candidate_path.read_bytes()).hexdigest()
+            if row.get("candidate_sha256") != expected_hash:
+                raise ValueError(
+                    f"Reference review at line {line_no} is stale for {row['file_name']}; "
+                    "candidate image changed. Remove or regenerate only the reference review file."
+                )
             existing_reference[row["file_name"]] = row
     reference_by_name = {name: row for name, row in existing_reference.items()}
     proposals = [
