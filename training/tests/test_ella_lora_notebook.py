@@ -65,7 +65,8 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
     def test_training_path_keeps_resume_and_manifest(self):
         self.assertIn("train_text_to_image_lora.py", self.cells["train"])
         self.assertIn("--resume_from_checkpoint=latest", self.cells["train"])
-        self.assertIn("'report_to': 'tensorboard'", self.cells["run_config"])\n        self.assertIn("'--report_to='+RUN_CONFIG['report_to']", self.cells["train"])
+        self.assertIn("'report_to': 'tensorboard'", self.cells["run_config"])
+        self.assertIn("'--report_to='+RUN_CONFIG['report_to']", self.cells["train"])
         ids = [cell.get("metadata", {}).get("id") for cell in self.notebook["cells"]]
         self.assertLess(ids.index("manifest"), ids.index("infer"))
         self.assertIn("ella_model_manifest.json", self.cells["manifest"])
