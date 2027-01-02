@@ -64,6 +64,8 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         self.assertIn("--resume_from_checkpoint=latest", self.cells["train"])
         self.assertIn("--report_to=tensorboard", self.cells["train"])
         self.assertIn("ella_model_manifest.json", self.cells["manifest"])
+        self.assertIn("'training_config':RUN_CONFIG", self.cells["manifest"])
+        self.assertIn("'training_config_sha256'", self.cells["manifest"])
 
 
 if __name__ == "__main__":
