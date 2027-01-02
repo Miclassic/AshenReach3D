@@ -11,10 +11,12 @@ SPEC.loader.exec_module(PREFLIGHT)
 
 
 class EllaLoRAPreflightTests(unittest.TestCase):
-    def test_training_cli_contract_matches_expected_flags(self):
+    def test_training_cli_contract_matches_expected_flags_and_save_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / "train.py"
-            script.write_text("print(" + repr(" ".join(sorted(PREFLIGHT.REQUIRED_FLAGS))) + ")\\n" + "\\n".join(PREFLIGHT.REQUIRED_SOURCE_MARKERS), encoding="utf-8")
+            source = "print(" + repr(" ".join(sorted(PREFLIGHT.REQUIRED_FLAGS))) + ")" + chr(10)
+            source += chr(10).join(PREFLIGHT.REQUIRED_SOURCE_MARKERS)
+            script.write_text(source, encoding="utf-8")
             self.assertEqual(PREFLIGHT.check_training_cli(script), [])
 
     def test_missing_training_script_fails_closed(self):
