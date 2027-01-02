@@ -25,6 +25,10 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         pip_check = source.index("'check']")
         self.assertLess(uninstall, install)
         self.assertLess(install, pip_check)
+        self.assertIn("capture_output=True", source)
+        self.assertIn("pip check diagnostics", source)
+        self.assertIn("pip_check.stdout", source)
+        self.assertIn("pip_check.stderr", source)
         for requirement in ("transformers==4.48.3", "huggingface_hub==0.36.2", "accelerate==1.3.0", "peft==0.14.0", "datasets==3.2.0", "bitsandbytes==0.45.1", "tensorboard"):
             self.assertIn(requirement, source)
 
