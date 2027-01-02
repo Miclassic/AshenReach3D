@@ -80,17 +80,23 @@ def append_candidates(root: Path, profile_path: Path, count: int, seed: int, ste
     # Recover files from an interrupted commit before validating the original set.
     if journal_path.exists():
         journal = load_json(journal_path)
-        original_rights = staging_dir / "rights_manifest.original.jsonl"
-        if original_rights.exists():
-            shutil.copy2(original_rights, rights_path)
-        staging_dir.mkdir(parents=True, exist_ok=True)
-        for filename in journal.get("filenames", []):
-            for suffix in (".png", ".txt"):
-                committed = images_dir / (Path(filename).stem + suffix)
-                staged = staging_dir / committed.name
-                if committed.exists() and not staged.exists():
-                    os.replace(committed, staged)
-        print("Recovered interrupted extension transaction; staged images will be reused.", flush=True)
+        current_manifest = load_json(root / "generation_manifest.json")
+        if current_manifest.get("extension_batches"):
+            # Manifest is the commit marker: the batch completed before interruption.
+            journal_path.unlink(missing_ok=True)
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        else:
+            original_rights = staging_dir / "rights_manifest.original.jsonl"
+            if original_rights.exists():
+                shutil.copy2(original_rights, rights_path)
+            staging_dir.mkdir(parents=True, exist_ok=True)
+            for filename in journal.get("filenames", []):
+                for suffix in (".png", ".txt"):
+                    committed = images_dir / (Path(filename).stem + suffix)
+                    staged = staging_dir / committed.name
+                    if committed.exists() and not staged.exists():
+                        os.replace(committed, staged)
+            print("Recovered interrupted extension transaction; staged images will be reused.", flush=True)
 
     manifest, existing_images, rights_rows = validate_existing(root)
     if manifest.get("extension_batches"):
@@ -156,12 +162,12 @@ def append_candidates(root: Path, profile_path: Path, count: int, seed: int, ste
         filename = f"{index:03d}_{category}_{slug(name)}.png"
         target = staging_dir / filename
         caption_path = target.with_suffix(".txt")
+        image_seed = seed + offset * 997
         if target.exists() and caption_path.exists() and target.stat().st_size > 0:
             print(f"[{offset + 1}/{count}] Reusing staged {filename}", flush=True)
         else:
             target.unlink(missing_ok=True)
             caption_path.unlink(missing_ok=True)
-            image_seed = seed + offset * 997
             generator = torch.Generator(device="cuda").manual_seed(image_seed)
             image = pipe(
                 f"{description} {style}", height=512, width=512,
