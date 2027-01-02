@@ -18,6 +18,11 @@ EXPECTED = {
     "datasets": "3.2.0",
     "bitsandbytes": "0.45.1",
 }
+REQUIRED_SOURCE_MARKERS = (
+    "accelerator.save_state(save_path)",
+    "accelerator.load_state(os.path.join(args.output_dir, path))",
+    "StableDiffusionPipeline.save_lora_weights(",
+)
 REQUIRED_FLAGS = {
     "--pretrained_model_name_or_path",
     "--train_data_dir",
@@ -90,7 +95,12 @@ def check_training_cli(training_script: Path) -> list[str]:
         return [f"training script --help exited {result.returncode}: {(result.stderr or result.stdout)[-4000:]}"]
     help_text = result.stdout
     missing = sorted(flag for flag in REQUIRED_FLAGS if flag not in help_text)
-    return [f"training script is missing expected CLI flags: {', '.join(missing)}"] if missing else []
+    errors = [f"training script is missing expected CLI flags: {', '.join(missing)}"] if missing else []
+    source = training_script.read_text(encoding="utf-8")
+    missing_source = [marker for marker in REQUIRED_SOURCE_MARKERS if marker not in source]
+    if missing_source:
+        errors.append("training script checkpoint/LoRA save contract changed: " + ", ".join(missing_source))
+    return errors
 
 
 def main() -> int:
