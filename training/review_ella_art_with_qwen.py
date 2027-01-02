@@ -97,31 +97,23 @@ def select_reference_anchors(proposals: list[dict[str, Any]], max_refs: int = 3)
 
 
 def combine_reference_decision(proposal: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
-    """Use visual exemplars to resolve borderline cases without relaxing core thresholds."""
+    """Attach an optional peer comparison without changing the first-pass decision.
+
+    References are selected from the same uncurated batch, so they are not a
+    calibrated gold standard and must never approve or reject a candidate.
+    """
     score = reference.get("reference_score")
     match = reference.get("reference_match")
     if isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 5:
         score, match = 3, "uncertain"
-    base = float(proposal.get("mean_score", 0))
-    combined = round(base * 0.65 + score * 0.35, 2)
     result = dict(proposal)
     result.update({
-        "reference_match": match,
+        "reference_match": match if match in {"yes", "no", "uncertain"} else "uncertain",
         "reference_score": score,
         "reference_reason_ru": str(reference.get("reason_ru", ""))[:500],
-        "combined_score": combined,
+        "reference_is_informational_only": True,
     })
-    if proposal.get("style_match") == "no" or (match == "no" and score <= 2):
-        result["ai_decision"] = "reject"
-    elif (proposal.get("style_match") == "yes" and match == "yes" and score >= 4
-          and combined >= 4.0
-          and min(proposal.get(field, 0) for field in SCORE_FIELDS) >= 3):
-        result["ai_decision"] = "accept"
-    else:
-        # The second pass is the automated tie-breaker. If the evidence is still
-        # insufficient, exclude the candidate rather than sending the user back
-        # to a repetitive manual queue. A future batch can regenerate alternatives. 
-        result["ai_decision"] = "reject"
+    # Preserve the independently thresholded first-pass decision verbatim.
     return result
 
 
@@ -410,48 +402,26 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
     (candidates / "visual_reference_manifest.json").write_text(
         json.dumps(reference_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    # Existing peer-comparison records are retained as diagnostics only. Do not
+    # run a second Qwen pass: same-batch anchors are not a calibrated standard,
+    # and this pass previously rejected otherwise acceptable first-pass results.
     reference_output = candidates / "ai_reference_review.jsonl"
-    existing_reference = {}
+    existing_reference: dict[str, dict[str, Any]] = {}
     if reference_output.is_file():
+        valid_names = {path.name for path in images}
         for line_no, line in enumerate(reference_output.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip():
                 continue
             row = json.loads(line)
-            if not isinstance(row, dict) or row.get("file_name") not in {p.name for p in images}:
+            if not isinstance(row, dict) or row.get("file_name") not in valid_names:
                 raise ValueError(f"Invalid reference review row at line {line_no}")
             existing_reference[row["file_name"]] = row
-    if proposals:
-        model, processor, process_vision_info = load_model()
-        reference_rows = []
-        for index, path in enumerate(images, 1):
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            if path.name in existing_reference:
-                ref_row = existing_reference[path.name]
-                if ref_row.get("candidate_sha256") != digest:
-                    raise ValueError(f"Candidate changed since reference review: {path.name}")
-            else:
-                usable_refs = [ref for ref in reference_paths if ref.name != path.name] or reference_paths
-                try:
-                    raw_ref = infer_against_references(model, processor, process_vision_info, path, usable_refs)
-                    match, score = raw_ref.get("reference_match", "uncertain"), raw_ref.get("reference_score", 3)
-                    if match not in {"yes", "no", "uncertain"} or isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 5:
-                        match, score = "uncertain", 3
-                    ref_row = {"file_name": path.name, "candidate_sha256": digest,
-                               "reference_match": match, "reference_score": score,
-                               "reason_ru": str(raw_ref.get("reason_ru", ""))[:500], "model_id": MODEL_ID}
-                except Exception as exc:
-                    ref_row = {"file_name": path.name, "candidate_sha256": digest,
-                               "reference_match": "uncertain", "reference_score": 3,
-                               "reason_ru": f"Ошибка второго прохода: {str(exc)[:350]}", "model_id": MODEL_ID}
-                existing_reference[path.name] = ref_row
-                temporary_ref = reference_output.with_name(reference_output.name + ".tmp")
-                temporary_ref.write_text("".join(json.dumps(existing_reference[key], ensure_ascii=False) + "\n"
-                                                  for key in sorted(existing_reference)), encoding="utf-8")
-                temporary_ref.replace(reference_output)
-            reference_rows.append(ref_row)
-            print(f"[reference {index}/{len(images)}] {path.name}: {ref_row['reference_match']} ({ref_row['reference_score']}/5)", flush=True)
-        reference_by_name = {row["file_name"]: row for row in reference_rows}
-        proposals = [combine_reference_decision(row, reference_by_name[row["file_name"]]) for row in proposals]
+    reference_by_name = {name: row for name, row in existing_reference.items()}
+    proposals = [
+        combine_reference_decision(row, reference_by_name[row["file_name"]])
+        if row["file_name"] in reference_by_name else row
+        for row in proposals
+    ]
     applied = apply_proposals(candidates, proposals, auto_approve) if apply else None
     report = {
         "format": "ella_ai_art_review_report",
@@ -465,6 +435,8 @@ def run(candidates: Path, output: Path, auto_approve: bool, apply: bool) -> dict
         "accepted_count": sum(row["ai_decision"] == "accept" for row in proposals),
         "reference_anchor_files": reference_names,
         "reference_evaluated_count": len(existing_reference),
+        "reference_pass_enabled": False,
+        "reference_pass_policy": "informational_only_no_gpu_inference",
         "manual_review_count": sum(row["ai_decision"] == "manual_review" for row in proposals),
         "rejected_count": sum(row["ai_decision"] == "reject" for row in proposals),
         "auto_approval_enabled": auto_approve,
