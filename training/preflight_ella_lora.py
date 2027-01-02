@@ -61,12 +61,18 @@ def check_versions() -> list[str]:
 
 def check_imports() -> list[str]:
     errors = []
-    modules = ("torch", "diffusers", "transformers", "accelerate", "peft", "datasets", "bitsandbytes")
+    modules = ("torch", "diffusers", "transformers", "accelerate", "peft", "datasets", "bitsandbytes", "tensorboard")
     for module in modules:
         try:
             importlib.import_module(module)
         except Exception as exc:  # report native/CUDA loader failures before training
             errors.append(f"import {module} failed: {type(exc).__name__}: {exc}")
+    try:
+        from accelerate.utils import LoggerType
+        LoggerType("tensorboard")
+        import torch.utils.tensorboard  # noqa: F401
+    except Exception as exc:
+        errors.append(f"TensorBoard tracker unavailable: {type(exc).__name__}: {exc}")
     return errors
 
 
