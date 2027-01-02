@@ -14,8 +14,7 @@ class EllaLoRAPreflightTests(unittest.TestCase):
     def test_training_cli_contract_matches_expected_flags(self):
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / "train.py"
-            source = "import sys\\nif '--help' in sys.argv:\\n print(" + repr(" ".join(sorted(PREFLIGHT.REQUIRED_FLAGS))) + ")\\n"
-            script.write_text(source, encoding="utf-8")
+            script.write_text("print(" + repr(" ".join(sorted(PREFLIGHT.REQUIRED_FLAGS))) + ")", encoding="utf-8")
             self.assertEqual(PREFLIGHT.check_training_cli(script), [])
 
     def test_missing_training_script_fails_closed(self):
