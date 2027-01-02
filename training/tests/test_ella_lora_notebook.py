@@ -58,7 +58,7 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         compile(source, str(self.path), "exec")
         self.assertIn("dataset_sha256", source)
         self.assertIn("saved_config != RUN_CONFIG", source)
-        self.assertIn("Найдены checkpoint без training_config.json", source)
+        self.assertIn("Найдены checkpoint без training_config.json", source)\n        self.assertIn("INVALID_CHECKPOINTS", source)
         self.assertIn("if CHECKPOINTS:", self.cells["train"])
 
     def test_training_path_keeps_resume_and_manifest(self):
