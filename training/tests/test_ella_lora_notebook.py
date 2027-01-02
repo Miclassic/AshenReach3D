@@ -34,7 +34,7 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
             for cell in notebook.get("cells", [])
         }
         self.assertIn("train_text_to_image_lora.py", cells["train"])
-        self.assertIn("--resume_from_checkpoint=latest", cells["train"])\n        self.assertIn("Reusing existing Diffusers v0.32.2 checkout.", cells["install"])\n        self.assertIn("preflight_ella_lora.py", cells["preflight"])\n        self.assertIn("--training-script", cells["preflight"])
+        self.assertIn("--resume_from_checkpoint=latest", cells["train"])\n        self.assertIn("Reusing existing Diffusers v0.32.2 checkout.", cells["install"])\n        self.assertIn("preflight_ella_lora.py", cells["preflight"])\n        self.assertIn("--training-script", cells["preflight"])\n\n    def test_install_cell_is_valid_python_without_literal_escape_artifacts(self):\n        path = Path(__file__).resolve().parents[1] / "ella_ai_t4_colab.ipynb"\n        notebook = json.loads(path.read_text(encoding="utf-8"))\n        install = next(cell for cell in notebook["cells"] if cell.get("metadata", {}).get("id") == "install")\n        source = "".join(install["source"])\n        self.assertNotIn("\\\\\\\\n", source)\n        compile(source, str(path), "exec")
         self.assertIn("ella_model_manifest.json", cells["manifest"])
 
 
