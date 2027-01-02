@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from training.review_ella_art_with_qwen import (
-    MODEL_ID, SCORE_FIELDS, apply_proposals, load_existing_proposals, normalize_review, parse_json_object,
+    MODEL_ID, SCORE_FIELDS, apply_proposals, combine_reference_decision, load_existing_proposals, normalize_review, parse_json_object,
 )
 
 
@@ -45,6 +45,29 @@ class EllaQwenArtReviewTests(unittest.TestCase):
             "style_match": "no", "decision": "accept",
         }, "mismatch.png")
         self.assertEqual(mismatch["ai_decision"], "reject")
+
+
+    def test_reference_comparison_never_overrides_first_pass_decision(self):
+        accepted = self.proposal("accepted.png", "accept")
+        manual = self.proposal("manual.png", "manual_review")
+        rejected = self.proposal("rejected.png", "reject")
+
+        # Even a negative peer comparison cannot erase a first-pass accept.
+        compared_accept = combine_reference_decision(
+            accepted, {"reference_match": "no", "reference_score": 1, "reason_ru": "different"}
+        )
+        self.assertEqual(compared_accept["ai_decision"], "accept")
+        self.assertTrue(compared_accept["reference_is_informational_only"])
+
+        # Uncertain or positive references cannot promote/reject other decisions.
+        compared_manual = combine_reference_decision(
+            manual, {"reference_match": "uncertain", "reference_score": 3}
+        )
+        self.assertEqual(compared_manual["ai_decision"], "manual_review")
+        compared_rejected = combine_reference_decision(
+            rejected, {"reference_match": "yes", "reference_score": 5}
+        )
+        self.assertEqual(compared_rejected["ai_decision"], "reject")
 
     def test_apply_preserves_existing_human_scores_and_auto_approves_only_accept(self):
         with tempfile.TemporaryDirectory() as temp:
