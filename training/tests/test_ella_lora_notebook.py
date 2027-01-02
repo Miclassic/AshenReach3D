@@ -29,7 +29,12 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         self.assertIn("pip check diagnostics", source)
         self.assertIn("pip_check.stdout", source)
         self.assertIn("pip_check.stderr", source)
-        for requirement in ("transformers==4.48.3", "huggingface_hub==0.36.2", "accelerate==1.3.0", "peft==0.14.0", "datasets==3.2.0", "bitsandbytes==0.45.1", "tensorboard"):
+        # Colab preinstalls these optional packages with constraints incompatible
+        # with the pinned training stack; Drive mount does not require gcsfs.
+        for package in ("gradio", "gradio-client", "hf-gradio", "gcsfs"):
+            self.assertIn("'" + package + "'", source)
+        self.assertIn("'jedi'", source)
+        for requirement in ("transformers==4.48.3", "huggingface_hub==0.36.2", "accelerate==1.3.0", "peft==0.14.0", "datasets==3.2.0", "bitsandbytes==0.45.1", "tensorboard", "jedi"):
             self.assertIn(requirement, source)
 
     def test_install_cell_is_valid_python_and_clone_is_idempotent(self):
