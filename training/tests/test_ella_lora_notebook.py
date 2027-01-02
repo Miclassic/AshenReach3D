@@ -55,6 +55,9 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         compile(source, str(self.path), "exec")
         self.assertIn("dataset_sha256", source)
         self.assertIn("saved_config != RUN_CONFIG", source)
+        for key in ("center_crop", "gradient_checkpointing", "use_8bit_adam", "lr_scheduler", "checkpoints_total_limit", "report_to", "validation_prompt", "validation_epochs"):
+            self.assertIn(f"'{key}'", source)
+            self.assertIn(f"RUN_CONFIG['{key}']", self.cells["train"])
         self.assertIn("Найдены checkpoint без training_config.json", source)
         self.assertIn("INVALID_CHECKPOINTS", source)
         self.assertIn("if CHECKPOINTS:", self.cells["train"])
