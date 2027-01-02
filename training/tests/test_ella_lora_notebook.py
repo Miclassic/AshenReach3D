@@ -28,7 +28,7 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         pip_check = source.index("'check']")
         self.assertLess(uninstall, install)
         self.assertLess(install, pip_check)
-        for requirement in ("transformers==4.48.3", "huggingface_hub==0.36.2", "accelerate==1.3.0", "peft==0.14.0", "datasets==3.2.0", "bitsandbytes==0.45.1"):
+        for requirement in ("transformers==4.48.3", "huggingface_hub==0.36.2", "accelerate==1.3.0", "peft==0.14.0", "datasets==3.2.0", "bitsandbytes==0.45.1", "tensorboard"):
             self.assertIn(requirement, source)
 
     def test_install_cell_is_valid_python_and_clone_is_idempotent(self):
@@ -47,7 +47,7 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
 
     def test_every_diffusers_training_flag_is_checked_by_preflight(self):
         flags = set(re.findall(r"'(--[a-zA-Z0-9_]+)(?:=|')", self.cells["train"]))
-        flags.discard("--mixed_precision")  # handled by accelerate launch, not the Diffusers script
+        flags.discard("--mixed_precision")
         self.assertTrue(flags)
         self.assertEqual(flags - PREFLIGHT.REQUIRED_FLAGS, set())
 
@@ -63,7 +63,8 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
 
     def test_training_path_keeps_resume_and_manifest(self):
         self.assertIn("train_text_to_image_lora.py", self.cells["train"])
-        self.assertIn("--resume_from_checkpoint=latest", self.cells["train"])\n        self.assertIn("--report_to=tensorboard", self.cells["train"])
+        self.assertIn("--resume_from_checkpoint=latest", self.cells["train"])
+        self.assertIn("--report_to=tensorboard", self.cells["train"])
         self.assertIn("ella_model_manifest.json", self.cells["manifest"])
 
 
