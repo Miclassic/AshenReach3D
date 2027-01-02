@@ -69,6 +69,31 @@ class EllaQwenArtReviewTests(unittest.TestCase):
         )
         self.assertEqual(compared_rejected["ai_decision"], "reject")
 
+    def test_load_json_objects_accepts_comma_separated_objects_and_json_array(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = {"file_name": "one.png", "approved": False}
+            second = {"file_name": "two.png", "approved": True}
+            path = root / "quality_review.jsonl"
+            path.write_text(json.dumps(first) + ",\\n" + json.dumps(second), encoding="utf-8")
+            self.assertEqual([row["file_name"] for row in load_json_objects(path)],
+                             ["one.png", "two.png"])
+            path.write_text(json.dumps([first, second]), encoding="utf-8")
+            self.assertEqual([row["file_name"] for row in load_json_objects(path)],
+                             ["one.png", "two.png"])
+
+    def test_apply_creates_non_overwriting_backup_before_rewrite(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "quality_review.jsonl"
+            original = json.dumps({"file_name": "ai.png", **{key: None for key in SCORE_FIELDS}})
+            path.write_text(original + "\\n", encoding="utf-8")
+            result = apply_proposals(root, [self.proposal("ai.png")], auto_approve=True)
+            backup = root / "quality_review.jsonl.pre_qwen.bak"
+            self.assertEqual(backup.read_text(encoding="utf-8"), original + "\\n")
+            self.assertTrue(json.loads(path.read_text(encoding="utf-8"))["approved"])
+            self.assertEqual(result["applied"], 1)
+
     def test_apply_preserves_existing_human_scores_and_auto_approves_only_accept(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
