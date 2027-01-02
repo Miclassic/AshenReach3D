@@ -41,10 +41,14 @@ MyDrive/EllaAI/dataset/
 
 Отдельно проверь условия базовой модели и права на использование её результатов по ссылке `model_card_url` в `generation_manifest.json`. Если условия действительно разрешают предполагаемое обучение, Dataset Studio позволяет записать одно явное решение для всей партии: отдельный скрипт проверяет, что все изображения происходят от одной модели, сохраняет название проверенных условий и выставляет права для каждого файла. Это не автоматическая юридическая проверка — решение и ответственность остаются за человеком; при сомнениях подтверждать нельзя. После этого оцени изображения по пяти художественным критериям. Только после обеих проверок команда финализации копирует одобренные изображения в `EllaAI/dataset` и записывает SHA-256 художественного отчёта. Обучающий notebook повторно проверяет этот отчёт и контрольные суммы.
 
+## Совместимость окружения Colab
+
+Ноутбук фиксирует версии Diffusers/Transformers/Accelerate/PEFT/Datasets/bitsandbytes и `huggingface_hub==0.36.2`. Перед установкой удаляются неиспользуемые `gradio`, `gradio-client`, `hf-gradio`, `gcsfs` и `bigframes`: первые пакеты могут конфликтовать с ограничением `huggingface-hub<1.0`, а связка `bigframes` → `gcsfs` → `fsspec` создаёт отдельный конфликт с закреплённой версией `fsspec`. Этот notebook не использует BigFrames или доступ к `gs://`; Google Drive подключается штатным `drive.mount`. После установки выполняется `pip check`. Затем `preflight_ella_lora.py` проверяет версии и импорты библиотек, допустимость TensorBoard-трекера в Accelerate, все используемые аргументы реального training script Diffusers v0.32.2, а также наличие в скрипте сохранения/загрузки checkpoint и финальных LoRA-весов. Preflight не скачивает базовую модель, не требует GPU и не запускает обучение. Повторный запуск переиспользует существующий checkout Diffusers. Перед продолжением обучения notebook вычисляет SHA-256 всего датасета и сверяет его с `training_config.json`: checkpoint разрешено возобновлять только при полном совпадении датасета и параметров. Неизвестные/повреждённые имена checkpoint блокируют resume. Итоговый `ella_model_manifest.json` сохраняет конфигурацию и её SHA-256.
+
 ## Запуск обучения
 
-1. Открой notebook: [Открыть Ella AI T4 notebook в Google Colab](https://colab.research.google.com/github/Miclassic/EllaEngine/blob/ella/painterly-dataset-studio/training/ella_ai_t4_colab.ipynb).
-2. В Colab выбери Runtime → Change runtime type → T4 GPU (если доступна).
+1. Открой notebook: [Открыть Ella AI T4 notebook в Google Colab](https://colab.research.google.com/github/Miclassic/EllaEngine/blob/ella/lora-colab-dependency-preflight/training/ella_ai_t4_colab.ipynb).
+2. Сначала можно выполнить установку и CPU-preflight без GPU. Перед обучением выбери Runtime → Change runtime type → GPU (T4, если доступна).
 3. Убедись, что Dataset Studio создал `EllaAI/dataset` и quality gate прошёл.
 4. Запусти ячейки сверху вниз. Notebook проверит GPU, изображения, captions и rights manifest, затем реально обучит LoRA и сохранит веса, checkpoint и SHA-256 manifest в `MyDrive/EllaAI/output/`.
 5. Последняя ячейка создаст несколько контрольных изображений для оценки результата.
