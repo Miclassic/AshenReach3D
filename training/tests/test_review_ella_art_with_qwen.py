@@ -75,7 +75,7 @@ class EllaQwenArtReviewTests(unittest.TestCase):
             first = {"file_name": "one.png", "approved": False}
             second = {"file_name": "two.png", "approved": True}
             path = root / "quality_review.jsonl"
-            path.write_text(json.dumps(first) + ",\\n" + json.dumps(second), encoding="utf-8")
+            path.write_text(json.dumps(first) + ",\n" + json.dumps(second), encoding="utf-8")
             self.assertEqual([row["file_name"] for row in load_json_objects(path)],
                              ["one.png", "two.png"])
             path.write_text(json.dumps([first, second]), encoding="utf-8")
@@ -87,10 +87,10 @@ class EllaQwenArtReviewTests(unittest.TestCase):
             root = Path(temp)
             path = root / "quality_review.jsonl"
             original = json.dumps({"file_name": "ai.png", **{key: None for key in SCORE_FIELDS}})
-            path.write_text(original + "\\n", encoding="utf-8")
+            path.write_text(original + "\n", encoding="utf-8")
             result = apply_proposals(root, [self.proposal("ai.png")], auto_approve=True)
             backup = root / "quality_review.jsonl.pre_qwen.bak"
-            self.assertEqual(backup.read_text(encoding="utf-8"), original + "\\n")
+            self.assertEqual(backup.read_text(encoding="utf-8"), original + "\n")
             self.assertTrue(json.loads(path.read_text(encoding="utf-8"))["approved"])
             self.assertEqual(result["applied"], 1)
 
