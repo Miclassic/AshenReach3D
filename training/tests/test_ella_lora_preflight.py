@@ -15,7 +15,7 @@ class EllaLoRAPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / "train.py"
             source = "print(" + repr(" ".join(sorted(PREFLIGHT.REQUIRED_FLAGS))) + ")" + chr(10)
-            source += chr(10).join(PREFLIGHT.REQUIRED_SOURCE_MARKERS)
+            source += chr(10).join("# " + marker for marker in PREFLIGHT.REQUIRED_SOURCE_MARKERS)
             script.write_text(source, encoding="utf-8")
             self.assertEqual(PREFLIGHT.check_training_cli(script), [])
 
