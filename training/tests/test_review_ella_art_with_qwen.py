@@ -82,7 +82,7 @@ class EllaQwenArtReviewTests(unittest.TestCase):
             self.assertEqual([row["file_name"] for row in load_json_objects(path)],
                              ["one.png", "two.png"])
             # Handle files that contain literal backslash-n record separators.
-            path.write_text(json.dumps(first) + r"\\n" + json.dumps(second), encoding="utf-8")
+            path.write_text(json.dumps(first) + r"\n" + json.dumps(second), encoding="utf-8")
             self.assertEqual([row["file_name"] for row in load_json_objects(path)],
                              ["one.png", "two.png"])
 
