@@ -1,11 +1,20 @@
+import importlib.util
 import json
+import re
 import unittest
 from pathlib import Path
 
 
+ROOT = Path(__file__).resolve().parents[1]
+MODULE_PATH = ROOT / "preflight_ella_lora.py"
+SPEC = importlib.util.spec_from_file_location("preflight_ella_lora", MODULE_PATH)
+PREFLIGHT = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(PREFLIGHT)
+
+
 class EllaLoRANotebookDependencyTests(unittest.TestCase):
     def setUp(self):
-        self.path = Path(__file__).resolve().parents[1] / "ella_ai_t4_colab.ipynb"
+        self.path = ROOT / "ella_ai_t4_colab.ipynb"
         self.notebook = json.loads(self.path.read_text(encoding="utf-8"))
         self.cells = {
             cell.get("metadata", {}).get("id"): "".join(cell.get("source", []))
@@ -35,6 +44,22 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         self.assertIn("--training-script", self.cells["preflight"])
         self.assertIn("if not torch.cuda.is_available()", self.cells["train"])
         self.assertIn("CPU preflight можно выполнить", self.cells["gpu"])
+
+    def test_every_diffusers_training_flag_is_checked_by_preflight(self):
+        flags = set(re.findall(r"'(--[a-zA-Z0-9_]+)(?:=|')", self.cells["train"]))
+        flags.discard("--mixed_precision")  # handled by accelerate launch, not the Diffusers script
+        self.assertTrue(flags)
+        self.assertEqual(flags - PREFLIGHT.REQUIRED_FLAGS, set())
+
+    def test_dataset_fingerprint_guards_checkpoint_resume(self):
+        ids = [cell.get("metadata", {}).get("id") for cell in self.notebook["cells"]]
+        self.assertLess(ids.index("run_config"), ids.index("train"))
+        source = self.cells["run_config"]
+        compile(source, str(self.path), "exec")
+        self.assertIn("dataset_sha256", source)
+        self.assertIn("saved_config != RUN_CONFIG", source)
+        self.assertIn("Найдены checkpoint без training_config.json", source)
+        self.assertIn("if CHECKPOINTS:", self.cells["train"])
 
     def test_training_path_keeps_resume_and_manifest(self):
         self.assertIn("train_text_to_image_lora.py", self.cells["train"])
