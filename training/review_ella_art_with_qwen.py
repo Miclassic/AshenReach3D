@@ -183,8 +183,20 @@ def load_json_objects(path: Path) -> list[dict[str, Any]]:
     while pos < len(raw):
         # Accept JSONL whitespace and commas between objects (including a
         # pretty-printed JSON array). Never skip arbitrary invalid characters.
-        while pos < len(raw) and (raw[pos].isspace() or raw[pos] == ","):
-            pos += 1
+        while pos < len(raw):
+            if raw[pos].isspace() or raw[pos] == ",":
+                pos += 1
+                continue
+            # Some Colab/JSON export paths store record separators as the
+            # two literal characters backslash+n instead of a real newline.
+            # Accept these only BETWEEN decoded objects, never inside strings.
+            if raw.startswith(r"\\r\\n", pos):
+                pos += 4
+                continue
+            if raw.startswith(r"\\n", pos) or raw.startswith(r"\\r", pos):
+                pos += 2
+                continue
+            break
         if pos >= len(raw):
             break
         if array_mode and raw[pos] == "]":
