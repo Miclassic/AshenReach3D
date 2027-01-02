@@ -34,7 +34,7 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
             for cell in notebook.get("cells", [])
         }
         self.assertIn("train_text_to_image_lora.py", cells["train"])
-        self.assertIn("--resume_from_checkpoint=latest", cells["train"])
+        self.assertIn("--resume_from_checkpoint=latest", cells["train"])\n        self.assertIn("Reusing existing Diffusers v0.32.2 checkout.", cells["install"])\n        self.assertIn("preflight_ella_lora.py", cells["preflight"])\n        self.assertIn("--training-script", cells["preflight"])
         self.assertIn("ella_model_manifest.json", cells["manifest"])
 
 
