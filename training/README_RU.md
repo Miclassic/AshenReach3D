@@ -43,12 +43,12 @@ MyDrive/EllaAI/dataset/
 
 ## Совместимость окружения Colab
 
-Ноутбук фиксирует совместимый набор версий Diffusers/Transformers и `huggingface_hub==0.36.2`. Перед установкой он удаляет неиспользуемые в этом сценарии `gradio` и `gradio-client`: их новые версии могут требовать `huggingface-hub>=1.16`, что несовместимо с ограничением `huggingface-hub<1.0` у выбранной версии Transformers. После установки выполняется `pip check`; при конфликте обучение не запускается. Это не требует GPU-вычислений, но Colab-сессия всё равно должна быть доступна. Следующая ячейка запускает `preflight_ella_lora.py`: проверяет точные версии пакетов, импорт PyTorch/Diffusers/Transformers/Accelerate/PEFT/Datasets/bitsandbytes и `--help` реального training script из закреплённого Diffusers v0.32.2. Эта проверка не скачивает базовую модель и не начинает обучение; наличие GPU только отображается. Повторный запуск установки переиспользует уже существующий checkout Diffusers вместо повторного `git clone`.
+Ноутбук фиксирует версии Diffusers/Transformers/Accelerate/PEFT/Datasets/bitsandbytes и `huggingface_hub==0.36.2`. Перед установкой удаляются неиспользуемые `gradio` и `gradio-client`, которые могут конфликтовать с ограничением `huggingface-hub<1.0`. После установки выполняется `pip check`. Затем `preflight_ella_lora.py` проверяет версии и импорты библиотек, допустимость TensorBoard-трекера в Accelerate, все используемые аргументы реального training script Diffusers v0.32.2, а также наличие в скрипте сохранения/загрузки checkpoint и финальных LoRA-весов. Preflight не скачивает базовую модель, не требует GPU и не запускает обучение. Повторный запуск переиспользует существующий checkout Diffusers. Перед продолжением обучения notebook вычисляет SHA-256 всего датасета и сверяет его с `training_config.json`: checkpoint разрешено возобновлять только при полном совпадении датасета и параметров. Неизвестные/повреждённые имена checkpoint блокируют resume. Итоговый `ella_model_manifest.json` сохраняет конфигурацию и её SHA-256.
 
 ## Запуск обучения
 
 1. Открой notebook: [Открыть Ella AI T4 notebook в Google Colab](https://colab.research.google.com/github/Miclassic/EllaEngine/blob/ella/painterly-dataset-studio/training/ella_ai_t4_colab.ipynb).
-2. В Colab выбери Runtime → Change runtime type → T4 GPU (если доступна).
+2. Сначала можно выполнить установку и CPU-preflight без GPU. Перед обучением выбери Runtime → Change runtime type → GPU (T4, если доступна).
 3. Убедись, что Dataset Studio создал `EllaAI/dataset` и quality gate прошёл.
 4. Запусти ячейки сверху вниз. Notebook проверит GPU, изображения, captions и rights manifest, затем реально обучит LoRA и сохранит веса, checkpoint и SHA-256 manifest в `MyDrive/EllaAI/output/`.
 5. Последняя ячейка создаст несколько контрольных изображений для оценки результата.
