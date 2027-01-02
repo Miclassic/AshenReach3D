@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from training.review_ella_art_with_qwen import (
-    MODEL_ID, SCORE_FIELDS, apply_proposals, combine_reference_decision, load_existing_proposals, normalize_review, parse_json_object,
+    MODEL_ID, SCORE_FIELDS, apply_proposals, combine_reference_decision, load_existing_proposals, load_json_objects, normalize_review, parse_json_object,
 )
 
 
