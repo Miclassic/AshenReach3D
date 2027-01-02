@@ -31,7 +31,7 @@ class EllaLoRANotebookDependencyTests(unittest.TestCase):
         self.assertIn("pip_check.stderr", source)
         # Colab preinstalls these optional packages with constraints incompatible
         # with the pinned training stack; Drive mount does not require gcsfs.
-        for package in ("gradio", "gradio-client", "hf-gradio", "gcsfs"):
+        for package in ("gradio", "gradio-client", "hf-gradio", "gcsfs", "bigframes"):
             self.assertIn("'" + package + "'", source)
         self.assertIn("'jedi'", source)
         for requirement in ("transformers==4.48.3", "huggingface_hub==0.36.2", "accelerate==1.3.0", "peft==0.14.0", "datasets==3.2.0", "bitsandbytes==0.45.1", "tensorboard", "jedi"):
