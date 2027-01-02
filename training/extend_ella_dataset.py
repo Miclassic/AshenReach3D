@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +72,26 @@ def append_candidates(root: Path, profile_path: Path, count: int, seed: int, ste
         raise ValueError(f"--count must be between 1 and {len(PROMPTS)}")
     if not 15 <= steps <= 60:
         raise ValueError("--steps must be between 15 and 60")
+    images_dir = root / "images"
+    staging_dir = root / ".extension_staging"
+    journal_path = root / ".extension_batch.json"
+    rights_path = root / "rights_manifest.jsonl"
+
+    # Recover files from an interrupted commit before validating the original set.
+    if journal_path.exists():
+        journal = load_json(journal_path)
+        original_rights = staging_dir / "rights_manifest.original.jsonl"
+        if original_rights.exists():
+            shutil.copy2(original_rights, rights_path)
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        for filename in journal.get("filenames", []):
+            for suffix in (".png", ".txt"):
+                committed = images_dir / (Path(filename).stem + suffix)
+                staged = staging_dir / committed.name
+                if committed.exists() and not staged.exists():
+                    os.replace(committed, staged)
+        print("Recovered interrupted extension transaction; staged images will be reused.", flush=True)
+
     manifest, existing_images, rights_rows = validate_existing(root)
     if manifest.get("extension_batches"):
         raise ValueError("An extension batch is already recorded. Refusing to append a duplicate batch.")
@@ -111,31 +133,46 @@ def append_candidates(root: Path, profile_path: Path, count: int, seed: int, ste
         "Not a photograph, not glossy plastic, not generic cartoon, no text, no watermark, no logo."
     )
 
+    start_index = len(existing_images) + 1
+    planned = [
+        f"{start_index + offset:03d}_{category}_{slug(name)}.png"
+        for offset, (category, name, _) in enumerate(PROMPTS[:count])
+    ]
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    backup_rights = staging_dir / "rights_manifest.original.jsonl"
+    if not journal_path.exists():
+        shutil.copy2(rights_path, backup_rights)
+        journal_path.write_text(json.dumps({"filenames": planned}, indent=2), encoding="utf-8")
+    elif load_json(journal_path).get("filenames") != planned:
+        raise ValueError("An interrupted batch with different parameters exists; refusing to mix batches.")
+
     pipe = StableDiffusionPipeline.from_pretrained(model_id, torch_dtype=torch.float16)
     pipe.enable_attention_slicing()
     pipe.enable_vae_slicing()
     pipe = pipe.to("cuda")
-    images_dir = root / "images"
     new_rights = []
-    start_index = len(existing_images) + 1
     for offset, (category, name, description) in enumerate(PROMPTS[:count]):
         index = start_index + offset
         filename = f"{index:03d}_{category}_{slug(name)}.png"
-        target = images_dir / filename
-        if target.exists() or target.with_suffix(".txt").exists():
-            raise ValueError(f"Refusing to overwrite existing candidate: {filename}")
-        image_seed = seed + offset * 997
-        generator = torch.Generator(device="cuda").manual_seed(image_seed)
-        image = pipe(
-            f"{description} {style}", height=512, width=512,
-            num_inference_steps=steps, guidance_scale=7.0, generator=generator
-        ).images[0]
-        image.save(target, format="PNG")
-        target.with_suffix(".txt").write_text(
-            f"{description} Category: {category}. Original Ella painterly stylized realism, "
-            "muted warm-cool palette, readable silhouette, material-specific wear and atmospheric light.",
-            encoding="utf-8"
-        )
+        target = staging_dir / filename
+        caption_path = target.with_suffix(".txt")
+        if target.exists() and caption_path.exists() and target.stat().st_size > 0:
+            print(f"[{offset + 1}/{count}] Reusing staged {filename}", flush=True)
+        else:
+            target.unlink(missing_ok=True)
+            caption_path.unlink(missing_ok=True)
+            image_seed = seed + offset * 997
+            generator = torch.Generator(device="cuda").manual_seed(image_seed)
+            image = pipe(
+                f"{description} {style}", height=512, width=512,
+                num_inference_steps=steps, guidance_scale=7.0, generator=generator
+            ).images[0]
+            image.save(target, format="PNG")
+            caption_path.write_text(
+                f"{description} Category: {category}. Original Ella painterly stylized realism, "
+                "muted warm-cool palette, readable silhouette, material-specific wear and atmospheric light.",
+                encoding="utf-8"
+            )
         previous = rights_rows[0] if rights_rows else {}
         inherited = bool(
             previous.get("rights_verified") is True
@@ -155,8 +192,20 @@ def append_candidates(root: Path, profile_path: Path, count: int, seed: int, ste
         })
         print(f"[{offset + 1}/{count}] {filename}", flush=True)
 
+    # Commit staged images only after every requested image and caption exists.
+    for filename in planned:
+        staged = staging_dir / filename
+        staged_caption = staged.with_suffix(".txt")
+        if not staged.is_file() or not staged_caption.is_file() or staged.stat().st_size == 0:
+            raise RuntimeError(f"Incomplete staged candidate: {filename}")
+        final_image = images_dir / filename
+        final_caption = final_image.with_suffix(".txt")
+        if final_image.exists() or final_caption.exists():
+            raise ValueError(f"Refusing to overwrite existing candidate: {filename}")
+        os.replace(staged, final_image)
+        os.replace(staged_caption, final_caption)
+
     all_rights = rights_rows + new_rights
-    rights_path = root / "rights_manifest.jsonl"
     temp_rights = rights_path.with_name(rights_path.name + ".tmp")
     temp_rights.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in all_rights), encoding="utf-8")
     temp_rights.replace(rights_path)
@@ -171,6 +220,8 @@ def append_candidates(root: Path, profile_path: Path, count: int, seed: int, ste
     temp_manifest = root / "generation_manifest.json.tmp"
     temp_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temp_manifest.replace(root / "generation_manifest.json")
+    journal_path.unlink(missing_ok=True)
+    shutil.rmtree(staging_dir, ignore_errors=True)
     return {
         "status": "appended",
         "previous_count": old_count,
